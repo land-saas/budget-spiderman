@@ -43,6 +43,6 @@ To iterate on a repeatable layout, select the **Bloom** object in the scene and 
 
 Author visual prefabs around their origin, with a roughly one-unit footprint in the XY plane. For strokes such as ground and rope, the X axis follows the line. To keep a separate version of a map, balance pass, or theme, duplicate its asset and assign the copy to the matching field on the **Bloom** scene object.
 
-Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**. The earlier prototype is available in [Flight.unity](Assets/Scenes/Flight.unity) and documented in [Twinline](docs/Twinline.md).
+Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**.
 
 Regular Risers and Skimmers use Bloom’s overhead zombie sprites. To try optional local art, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). Use a local theme copy with the Riser and Skimmer prefab fields cleared to preview the imported sprites. The importer saves the art in Git-ignored folders.

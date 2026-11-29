@@ -14,6 +14,24 @@ public static class BloomRelease
     private const string ThemePath = "Assets/Bloom Theme.asset";
     private const string GameplayPath = "Assets/Bloom Gameplay.asset";
 
+    [InitializeOnLoadMethod]
+    private static void ScheduleDefaultScene()
+    {
+        if (!Application.isBatchMode)
+            EditorApplication.delayCall += OpenDefaultScene;
+    }
+
+    private static void OpenDefaultScene()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || SceneManager.sceneCount != 1)
+            return;
+
+        var scene = SceneManager.GetActiveScene();
+        if (!scene.isDirty && string.IsNullOrEmpty(scene.path) &&
+            AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) != null)
+            EditorSceneManager.OpenScene(ScenePath);
+    }
+
     [MenuItem("Bloom/Open Game Scene")]
     public static void OpenScene()
     {
