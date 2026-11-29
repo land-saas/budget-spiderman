@@ -1,35 +1,48 @@
-# Woodland: editable 2.5D rope prototype
+# Bloom
 
-Open **this repository root folder** as a project in Unity Hub with **Unity 6000.6.9f1**. On first interactive import, the playable **WoodlandReference** scene opens automatically; press **Play**. If Unity is restoring an existing scene or you already have unsaved work, the helper deliberately leaves it alone. In that case, open `Assets/ReferenceWorld25D/WoodlandReference.unity` manually. It is also the enabled first build scene. Do not import it into the original 2D project: this edition uses URP, the Input System and 3D CharacterController physics. This replaces the earlier root 2D prototype; that version remains available in Git history.
+A 2D road-trip roguelite built in Unity 6000.6.9f1. Start in Crosswind, a top-down pixel-art town based on Echo Park’s angled streets, central junction, and lakeside park. Scavenge fuel, board the transport, and pick your next stop. The later stops and the Warden encounter use the side view.
 
-The automatic opener runs only once per local Library folder, never saves scene changes, and does not run in batch mode. Subsequent launches keep your own scene selection. Deleting Library resets that one-time check.
+Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Open Game Scene** in Unity.
 
-## Controls
-- WASD / arrows: walk; Shift: run; Space: jump.
-- Hold left mouse to automatically attach to the nearest sky anchor and build swing momentum; release to launch with your current velocity. WASD / arrows pump the swing and steer in flight. Click another ring to chain swings. Space performs a ground jump plus one air jump. R resets. The camera follows your altitude.
-- R: reset; N: toggle day/night.
+| Action | Keyboard / mouse | Xbox-style controller |
+| --- | --- | --- |
+| Walk and steer in Crosswind | WASD or arrows | Left stick |
+| Walk, steer, or pump the swing at later stops | A / D or left/right arrows | Left stick |
+| Dash toward aim in Crosswind, jump or air dash at later stops | Space | A |
+| Aim | Mouse | Right stick |
+| Manual melee strike (press or hold) | F or right click | Y |
+| Fire the rope in the aimed direction and hold through the swing | Hold left mouse button | Hold RT or RB |
+| Start siphoning a marked fuel reserve | E | X |
+| Open a case, then equip or use its contents | E | X |
+| Board inside the extraction ring | E | X |
+| Choose a route stop | A / D or arrows, then Space | Left stick, then A |
+| Pause | Esc | Start |
+| Change melee style after unlocking the heavy strike | Tab | Y |
 
-The grapple is a CharacterController adaptation, not the original game's Rigidbody2D joint simulation.
+Aim and press grapple to fire the hook in that direction. The hook catches an anchor when it passes close to one. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
 
-## Editing
-Scene objects are authored and editable, not recreated on Play. Terrain, dirt paths, disabled boundaries, cabin panels, trees, lighting, player/camera, backdrop and rope anchors have separate numbered hierarchy groups. Move the cabin facade parent as one camera-facing unit; its collider is separate. Change movement and grapple values on Explorer. The authored central region extends into procedural terrain during Play. The backdrop is decorative, not the walkable map.
+Crosswind keeps its streets and landmarks between runs. Building frontages, fuel caches, and equipment vary with the seed. You can swing over houses and spot fuel beyond them. Pause to see the fuel you’ve discovered.
 
-Older disabled artwork groups are retained within the scene for recovery; they do not run. Historical migration scripts and backup scenes are deliberately excluded from this edition to avoid automatic modifications on import.
+Swing through enemies to strike automatically, including just after letting go of the rope. Aim and use the manual strike whenever you want to attack from close range. A dash can also hit on contact. Dash or swing through the marked openings at later stops.
 
-## Public-safe artwork
-This is a public-safe variant, not an identical export of the private local scene. Paid character sprites and screenshot-derived trees/grass/props were replaced with original procedural pixel placeholders. All nine 14 × 16 character frames share the same style, dimensions and pivot. Shooting uses the native side-facing frame and restores the walking/idle frames on release. It is not a dedicated arm-extension animation. See `PUBLIC-ART.txt`. The original local scene and licensed assets are unchanged.
+Pass through solid gold fuel markers to collect them. In town, a gold ring marks a reserve. Land nearby and press **E** or **X** to start siphoning, then stay within reach until it fills. Gather four fuel to unlock the transport. Enemies keep coming until you board, so weigh another equipment case against leaving with what you have.
 
-## Validation
-`WoodlandValidation.Validate` checks scene load, missing scripts, nine matching character frames, firing geometry, left/right fire and release, out-of-range rejection and ground collision. It writes `Verification/result.txt` and a render when a graphics device is available. Run via Unity `-batchmode -projectPath <Woodland> -executeMethod WoodlandValidation.Validate -quit`.
+Press **E** beside a closed case to reveal its item, then press **E** again to use it. Cases contain a Repair kit, Reel for more swing power, Coil for faster attacks, or Capacitor for a shorter dash cooldown. You can install two parts, and a matching part improves it to rank II. Equipment, health, and stop rewards carry forward. A completed trip unlocks the heavy strike.
 
-Automated checks are not a full manual keyboard/mouse playtest or a platform player build. No multiplayer, save system or complete game progression is included.
+## Edit the Unity project
 
-## Momentum upgrade
-11 stationary golden sky rings form an editable route in `08 Sky anchors - editable swing route`. Reposition each object in the scene. On Explorer, tune reel speed, spring strength, radial damping, gravity, maximum air speed, and steering. Release preserves velocity, with no canned launch teleport or reset. `WoodlandMomentumSetup.Validate` tests moving attachment, release velocity continuity, ballistic travel, midair reattachment, repeated release and landing.
+Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity Hub with **6000.6.9f1**. In Unity, choose **Bloom → Open Game Scene**.
 
-## Extending traversal
-Left mouse automatically locks onto the **nearest sky anchor to the player** within 30 units; hold to reel at 9 units/s and build physical momentum, release to retain that velocity. WASD/arrows steer/pump. Space performs a ground jump, then one air jump; the air-jump allowance resets on landing, not on attaching/releasing. R resets. Invisible boundary colliders are disabled.
+- **Bloom → Edit Town Layout** opens Crosswind’s layout asset and Scene view tools. Choose what to edit, then drag its handles in the Scene view. The asset stores roads, the lake, authored houses, the player spawn, transport, fuel, and equipment locations. Press **Cmd/Ctrl+Z** to undo scene handle edits.
+- **Bloom → Edit Gameplay Settings** opens the balance asset. Expand a section to edit walking, grappling, dash, enemy pacing and health, melee, or fuel and siphoning. The opening town and the later side-view stops have separate movement settings.
+- **Bloom → Edit Theme** opens the visual asset. Pick the solid camera color and interface colors. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
 
-`09 Procedural extension - runtime chunks` streams a deterministic 5×5 neighborhood of 32-unit terrain chunks around the player, with golden anchors and decorative non-colliding pine silhouettes. Old chunks unload; the authored central town remains editable. Change the seed, materials, size and radius on that object. Generated chunks appear during Play and are not saved scene content. There is no floating-origin system, so extreme travel distances eventually encounter floating-point precision limits.
+Crosswind generates one grapple hook per house by default. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake hook positions for manual editing. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
 
-`WoodlandTravelSetup.Validate` checks jump limits, fast reel, nearest-anchor selection, removed air boundaries, bounded chunk counts and ground/anchors beyond the original map. These are automated simulation checks, not a manual full-game playtest.
+To iterate on a repeatable layout, select the **Bloom** object in the scene and enable **Start At Town In Editor**. Use the same run seed in the town editor. Later maps still generate procedurally. Run **Bloom → Validate Town Layout** after moving boundaries, pickups, or hooks.
+
+Author visual prefabs around their origin, with a roughly one-unit footprint in the XY plane. For strokes such as ground and rope, the X axis follows the line. To keep a separate version of a map, balance pass, or theme, duplicate its asset and assign the copy to the matching field on the **Bloom** scene object.
+
+Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**. The earlier prototype is available in [Flight.unity](Assets/Scenes/Flight.unity) and documented in [Twinline](docs/Twinline.md).
+
+Regular Risers and Skimmers use Bloom’s overhead zombie sprites. To try optional local art, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). Use a local theme copy with the Riser and Skimmer prefab fields cleared to preview the imported sprites. The importer saves the art in Git-ignored folders.

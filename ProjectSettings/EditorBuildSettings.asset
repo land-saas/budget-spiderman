@@ -6,6 +6,12 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/ReferenceWorld25D/WoodlandReference.unity
-    guid: 83594a1abc39f4679be4a585d55d7a2b
+    path: Assets/Scenes/Bloom.unity
+    guid: 7534933325f6d4999a2a0de888bd0b58
+  - enabled: 0
+    path: Assets/Scenes/Flight.unity
+    guid: bc79031c604ce492bb278b4b074f24b8
+  - enabled: 0
+    path: Assets/Scenes/AssetLibrary.unity
+    guid: 46fe2ed04fda340e8829cad30958e922
   m_configObjects: {}
