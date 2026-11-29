@@ -1,0 +1,148 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2a0ff57db28c4d7baa53456a74d1ff53, type: 3}
+  m_Name: Bloom Theme
+  m_EditorClassIdentifier: Assembly-CSharp::Bloom.BloomTheme
+  background: {r: 0.050980393, g: 0.0627451, b: 0.08627451, a: 1}
+  text: {r: 0.9647059, g: 0.95686275, b: 0.8980392, a: 1}
+  muted: {r: 0.6117647, g: 0.68235296, b: 0.77254903, a: 1}
+  guide: {r: 0.3529412, g: 0.4509804, b: 0.54509807, a: 0.8039216}
+  accent: {r: 0.4862745, g: 0.98039216, b: 0.7764706, a: 1}
+  warning: {r: 1, g: 0.4509804, b: 0.4862745, a: 1}
+  reward: {r: 1, g: 0.7529412, b: 0.3764706, a: 1}
+  overlay: {r: 0.024, g: 0.038, b: 0.07, a: 0.89}
+  visuals:
+  - kind: 0
+    shape: 3
+    color: {r: 0.4862745, g: 0.98039216, b: 0.7764706, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 1
+    shape: 0
+    color: {r: 0.3882353, g: 0.85490197, b: 0.70980394, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 2
+    shape: 1
+    color: {r: 0.92156863, g: 0.46666667, b: 0.49411765, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 3
+    shape: 0
+    color: {r: 0.95686275, g: 0.654902, b: 0.53333336, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 4
+    shape: 1
+    color: {r: 0.6901961, g: 0.6313726, b: 0.9372549, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 5
+    shape: 0
+    color: {r: 0.6901961, g: 0.6313726, b: 0.9372549, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 6
+    shape: 0
+    color: {r: 0.7490196, g: 0.54509807, b: 0.8980392, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 7
+    shape: 0
+    color: {r: 1, g: 0.45490196, b: 0.37254903, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 8
+    shape: 4
+    color: {r: 0.8392157, g: 0.93333334, b: 0.9137255, a: 0.8}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 9
+    shape: 1
+    color: {r: 1, g: 0.4509804, b: 0.4862745, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 10
+    shape: 0
+    color: {r: 0.9647059, g: 0.95686275, b: 0.8980392, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 11
+    shape: 0
+    color: {r: 1, g: 0.7529412, b: 0.3764706, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 12
+    shape: 1
+    color: {r: 0.6392157, g: 0.68235296, b: 0.74509805, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 13
+    shape: 1
+    color: {r: 0.4509804, g: 0.49019608, b: 0.54901963, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 14
+    shape: 0
+    color: {r: 0.5803922, g: 0.8509804, b: 0.9490196, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 15
+    shape: 0
+    color: {r: 0.7764706, g: 0.60784316, b: 0.94509804, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 16
+    shape: 0
+    color: {r: 0.84313726, g: 0.6901961, b: 0.98039216, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 17
+    shape: 0
+    color: {r: 0.67058825, g: 0.6666667, b: 1, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 18
+    shape: 1
+    color: {r: 0.5019608, g: 0.7882353, b: 0.7921569, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 19
+    shape: 2
+    color: {r: 0.62352943, g: 0.69803923, b: 0.75686276, a: 0.41960785}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 20
+    shape: 1
+    color: {r: 0.5686275, g: 0.7058824, b: 0.78431374, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 21
+    shape: 1
+    color: {r: 0.3137255, g: 0.44313726, b: 0.5529412, a: 0.69803923}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 22
+    shape: 1
+    color: {r: 0.5686275, g: 0.7058824, b: 0.78431374, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 23
+    shape: 1
+    color: {r: 0.9647059, g: 0.95686275, b: 0.8980392, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 24
+    shape: 2
+    color: {r: 0.9647059, g: 0.95686275, b: 0.8980392, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}

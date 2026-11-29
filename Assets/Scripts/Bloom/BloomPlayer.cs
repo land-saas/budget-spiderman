@@ -1,0 +1,1045 @@
+using System;
+using UnityEngine;
+
+namespace Bloom
+{
+    internal sealed class BloomPlayer
+    {
+        internal const float Radius = .36f;
+        internal const float GrappleRange = 10.5f;
+        internal const float StreetGrappleRange = 16f;
+        private const float MaxSpeed = 24f;
+        private const float GroundContactTolerance = .001f;
+        private const float StreetMovementTolerance = .0005f;
+        private const float BodyHeight = .78f;
+        private const float InputWindow = .13f;
+        private const float DividerRadius = Radius + .0375f;
+        private const float DividerSkin = .002f;
+        private const float DividerRebound = .32f;
+
+        private readonly Transform model;
+        private readonly BloomShape capsule;
+        private readonly BloomShape rope;
+        private readonly BloomShape ropeTip;
+        private readonly BloomTheme theme;
+        private readonly BloomGameplaySettings settings;
+        private readonly Vector3 capsuleScale;
+
+        private Vector2 worldAim, stickAim, lastMouse, streetMove, swingSteerInput;
+        private Vector2 shotOrigin, shotDirection, previousRopeTip;
+        private Vector2 streetFacing = Vector2.right;
+        private float move, facing = 1f, dashBuffer, dashCooldown, dashTime, dashProtection, hurtTime;
+        private float ropeBuffer, ropeLength, targetLength, ropeAge, winchSpeed, swingMomentum, dashMomentum, rescanAt;
+        private float shotDistance;
+        private float ropePower = 1f;
+        private float dashRecoveryMultiplier = 1f;
+        private float swingOrbitDirection = 1f;
+        private float streetAirCarry;
+        private bool grappleRecharged, ropeHeld, ignoreRope, interactQueued;
+        private bool meleeQueued, meleeHeld;
+        private bool mouseInitialized, gamepadAvailable, isStreetMap, reversingSwing;
+        private GamepadLayout padLayout;
+        private int menuStickDirection, menuDpadDirection;
+
+        internal event Action<Vector2> Grabbed, Released, Dodged;
+
+        internal Vector2 Position { get; private set; }
+        internal Vector2 PreviousPosition { get; private set; }
+        internal Vector2 Velocity { get; private set; }
+        internal Vector2 Aim { get; private set; } = Vector2.right;
+        internal Vector2? CurrentAnchor { get; private set; }
+        internal bool RopeInFlight { get; private set; }
+        internal Vector2 RopeTipPosition { get; private set; }
+        internal bool Attached => CurrentAnchor.HasValue;
+        internal bool Grounded { get; private set; }
+        internal bool StreetAirborne { get; private set; }
+        internal bool DashReady => dashCooldown <= 0f;
+        internal float DashCharge => 1f - Mathf.Clamp01(dashCooldown / DashRecoverySeconds);
+        internal float DashRecoverySeconds => Mathf.Max(settings.Dash.Duration, settings.Dash.Cooldown * dashRecoveryMultiplier);
+        internal float DashLaunchSpeed => settings.Dash.LaunchSpeed;
+        internal float CurrentGrappleRange => Grapple.Reach;
+        internal bool SwingingForMelee { get; private set; }
+        internal bool CarryingSwingMomentum => !Attached && swingMomentum > 0f;
+        internal float SwingCharge => Mathf.Clamp01(SwingReleaseVelocity.magnitude / SwingSpeedLimit);
+        internal Vector2 SwingReleaseVelocity
+        {
+            get
+            {
+                if (!Attached) return Vector2.zero;
+                Vector2 tangent = Perpendicular((Position - CurrentAnchor.Value).normalized);
+                return tangent * Vector2.Dot(Velocity, tangent);
+            }
+        }
+        internal bool DashStriking { get; private set; }
+        internal int StrikeId { get; private set; }
+        internal int MaxHealth => settings.Combat.SuitHealth;
+        internal int Health { get; private set; }
+        internal float HurtFlash => Mathf.Clamp01(hurtTime / settings.Combat.HitProtectionTime);
+        internal bool ControllerActive { get; private set; }
+        internal bool PausePressed { get; private set; }
+        internal bool ConfirmPressed { get; private set; }
+        internal bool BackPressed { get; private set; }
+        internal bool LoadoutPressed { get; private set; }
+        internal int MenuDirection { get; private set; }
+        private BloomGameplaySettings.GrappleTuning Grapple => isStreetMap ? settings.Street.Grapple : settings.Side.Grapple;
+        private float SwingSpeedLimit => Mathf.Min(MaxSpeed, Grapple.SpeedLimit * ropePower);
+        private float SwingMeleeSpeed => settings.Combat.SwingMeleeSpeed;
+        private bool RecoveringFromHit => hurtTime > 0f && hurtTime > settings.Combat.HitProtectionTime - .22f;
+        private Vector2 SwingSteering => isStreetMap ? streetMove : Vector2.right * move;
+
+        internal BloomPlayer(BloomPaint paint, BloomGameplaySettings settings = null)
+        {
+            this.settings = BloomGameplaySettings.Resolve(settings);
+            theme = paint.Theme;
+            rope = paint.Stroke(paint.Root, "Tension line", BloomVisualKind.Rope, Vector2.zero, Vector2.right, .045f, 34);
+            ropeTip = paint.Placeholder(paint.Root, "Rope Tip", BloomVisualKind.AimMarker,
+                Vector2.zero, Vector2.one * .21f, 37);
+            model = paint.Group(paint.Root, "Player");
+            var size = new Vector2(.70f, BodyHeight);
+            capsule = paint.Placeholder(model, "Player Body", BloomVisualKind.Player,
+                Vector2.up * (size.y * .5f - Radius), size, 43);
+            capsuleScale = capsule.transform.localScale;
+            Reset(Vector2.zero);
+        }
+
+        internal void Reset(Vector2 spawn, float floor = 0f, bool streetMap = false) =>
+            EnterStop(spawn, MaxHealth, floor, streetMap);
+
+        internal void EnterStop(Vector2 spawn, int carriedHealth, float floor = 0f, bool streetMap = false)
+        {
+            ClearInput();
+            model.gameObject.SetActive(true);
+            Position = spawn;
+            worldAim = spawn + new Vector2(1f, .8f);
+            Velocity = Vector2.zero;
+            Aim = Vector2.right;
+            Health = Mathf.Clamp(carriedHealth, 0, MaxHealth);
+            CurrentAnchor = null;
+            grappleRecharged = SwingingForMelee = DashStriking = Grounded = false;
+            facing = 1f;
+            StrikeId = 0;
+            dashCooldown = dashTime = dashProtection = hurtTime = ropeAge = 0f;
+            swingMomentum = dashMomentum = winchSpeed = ropeLength = targetLength = 0f;
+            streetAirCarry = 0f;
+            StreetAirborne = false;
+            ropePower = dashRecoveryMultiplier = 1f;
+            swingOrbitDirection = 1f;
+            reversingSwing = false;
+            streetFacing = Vector2.right;
+            ChangeMapMode(streetMap);
+            if (!streetMap) UpdateGroundContact(floor);
+            PreviousPosition = Position;
+            RopeTipPosition = previousRopeTip = Position;
+            Present(1f);
+        }
+
+        internal void Board()
+        {
+            ClearInput();
+            CurrentAnchor = null;
+            SwingingForMelee = DashStriking = false;
+            StreetAirborne = false;
+            streetAirCarry = swingMomentum = 0f;
+            model.gameObject.SetActive(false);
+            Present(1f);
+        }
+
+        internal void SetRopePower(float multiplier)
+        {
+            ropePower = Mathf.Clamp(multiplier, 1f, 1.60f);
+        }
+
+        internal void SetDashRecoveryMultiplier(float multiplier)
+        {
+            float previous = DashRecoverySeconds;
+            dashRecoveryMultiplier = Mathf.Clamp(multiplier, .55f, 1f);
+            dashCooldown *= DashRecoverySeconds / previous;
+        }
+
+        internal void ClearInput()
+        {
+            // A click that activates a menu button should stay in the menu.
+            ignoreRope = ropeHeld || Input.GetMouseButton(0) || ReadGamepadRope();
+            move = dashBuffer = ropeBuffer = 0f;
+            CancelRopeShot();
+            stickAim = streetMove = Vector2.zero;
+            ropeHeld = interactQueued = PausePressed = ConfirmPressed = BackPressed = LoadoutPressed = false;
+            meleeQueued = meleeHeld = false;
+            MenuDirection = 0;
+        }
+
+        internal bool ConsumeInteract()
+        {
+            bool interact = interactQueued;
+            interactQueued = false;
+            return interact;
+        }
+
+        internal bool ConsumeMelee()
+        {
+            bool attack = meleeQueued || meleeHeld;
+            meleeQueued = false;
+            return attack;
+        }
+
+        internal void ReadInput(Camera camera)
+        {
+            UpdateGamepadLayout();
+            bool left = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow);
+            bool right = Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow);
+            bool down = isStreetMap && (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow));
+            bool up = isStreetMap && (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow));
+            bool menuLeft = Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow);
+            bool menuRight = Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow);
+            bool keyboardDash = Input.GetKeyDown(KeyCode.Space);
+            bool keyboardInteract = Input.GetKeyDown(KeyCode.E);
+            bool attackPressed = Input.GetKeyDown(KeyCode.F) || Input.GetMouseButtonDown(1);
+            bool attackHeld = Input.GetKey(KeyCode.F) || Input.GetMouseButton(1);
+            bool keyboardPause = Input.GetKeyDown(KeyCode.Escape);
+            bool keyboardConfirm = keyboardDash || Input.GetKeyDown(KeyCode.Return) ||
+                Input.GetKeyDown(KeyCode.KeypadEnter);
+            bool keyboardLoadout = Input.GetKeyDown(KeyCode.Tab);
+            bool mouseHeld = Input.GetMouseButton(0);
+            bool mousePressed = Input.GetMouseButtonDown(0);
+            Vector2 mouseScreen = Input.mousePosition;
+            bool mouseMoved = mouseInitialized && (mouseScreen - lastMouse).sqrMagnitude > 4f;
+            lastMouse = mouseScreen;
+            mouseInitialized = true;
+
+            float padStickX = 0f, padStickY = 0f, padDpadX = 0f;
+            Vector2 rightStick = Vector2.zero;
+            bool padRope = false, padDash = false, padInteract = false;
+            bool padPause = false, padBack = false, padLoadout = false, padMelee = false;
+            if (gamepadAvailable)
+            {
+                bool playStation = padLayout == GamepadLayout.PlayStation;
+                bool macDriver = padLayout == GamepadLayout.MacDriver;
+                padStickX = Input.GetAxisRaw("Bloom Left X");
+                if (isStreetMap && !up && !down)
+                    padStickY = Input.GetAxisRaw("Vertical");
+                padDpadX = Input.GetAxisRaw("Bloom D-Pad X");
+                rightStick = playStation
+                    ? new Vector2(Input.GetAxisRaw("Bloom Axis 3"), -Input.GetAxisRaw("Bloom Axis 6"))
+                    : new Vector2(Input.GetAxisRaw("Bloom Axis 4"), -Input.GetAxisRaw("Bloom Axis 5"));
+                if (rightStick.sqrMagnitude < .24f * .24f)
+                    rightStick = Vector2.zero;
+                padRope = ReadGamepadRope();
+                KeyCode south = playStation ? KeyCode.JoystickButton1 : macDriver ? KeyCode.JoystickButton16 : KeyCode.JoystickButton0;
+                KeyCode west = playStation ? KeyCode.JoystickButton0 : macDriver ? KeyCode.JoystickButton18 : KeyCode.JoystickButton2;
+                KeyCode start = playStation ? KeyCode.JoystickButton9 : macDriver ? KeyCode.JoystickButton9 : KeyCode.JoystickButton7;
+                KeyCode east = playStation ? KeyCode.JoystickButton2 : macDriver ? KeyCode.JoystickButton17 : KeyCode.JoystickButton1;
+                KeyCode north = playStation ? KeyCode.JoystickButton3 : macDriver ? KeyCode.JoystickButton19 : KeyCode.JoystickButton3;
+                padDash = Input.GetKeyDown(south);
+                padInteract = Input.GetKeyDown(west);
+                padPause = Input.GetKeyDown(start);
+                padBack = Input.GetKeyDown(east);
+                padLoadout = Input.GetKeyDown(north);
+                padMelee = Input.GetKey(north);
+            }
+
+            float padMove = RemapStick(padStickX, .18f);
+            Vector2 padStreetMove = Vector2.ClampMagnitude(new Vector2(padMove, padStickY), 1f);
+            bool keyboardMoving = left || right || up || down;
+            int stickEdge = MenuEdge(padStickX, ref menuStickDirection);
+            int dpadEdge = MenuEdge(padDpadX, ref menuDpadDirection);
+            int padMenuDirection = dpadEdge != 0 ? dpadEdge : stickEdge;
+            MenuDirection = menuLeft || menuRight ? (menuRight ? 1 : 0) - (menuLeft ? 1 : 0) : padMenuDirection;
+
+            if (keyboardMoving || keyboardDash || keyboardInteract || keyboardPause || keyboardConfirm || keyboardLoadout ||
+                mousePressed || mouseMoved || attackPressed || attackHeld)
+                ControllerActive = false;
+            else if (padStreetMove.sqrMagnitude > .08f * .08f || rightStick != Vector2.zero || padRope || padDash || padInteract ||
+                padPause || padBack || padLoadout || padMelee || padMenuDirection != 0)
+                ControllerActive = true;
+
+            float horizontal = (right ? 1f : 0f) - (left ? 1f : 0f);
+            move = left || right ? horizontal : padMove;
+            streetMove = keyboardMoving
+                ? Vector2.ClampMagnitude(new Vector2(horizontal, (up ? 1f : 0f) - (down ? 1f : 0f)), 1f)
+                : padStreetMove;
+            stickAim = rightStick;
+            if (camera)
+                worldAim = camera.ScreenToWorldPoint(new Vector3(mouseScreen.x, mouseScreen.y, -camera.transform.position.z));
+            SetRopeHeld(mouseHeld || padRope, mousePressed);
+            if (keyboardDash || padDash)
+                dashBuffer = InputWindow;
+            interactQueued |= keyboardInteract || padInteract;
+            meleeQueued |= attackPressed || padLoadout;
+            meleeHeld = attackHeld || padMelee;
+            PausePressed = keyboardPause || padPause;
+            ConfirmPressed = keyboardConfirm || padDash;
+            BackPressed = keyboardPause || padBack;
+            LoadoutPressed = keyboardLoadout || padLoadout;
+        }
+
+        internal void SetTestInput(float move, Vector2 worldAim, bool ropeHeld, bool dashPressed = false,
+            bool interact = false, bool melee = false)
+        {
+            this.move = Mathf.Clamp(move, -1f, 1f);
+            streetMove = Vector2.right * this.move;
+            this.worldAim = worldAim;
+            ControllerActive = false;
+            SetRopeHeld(ropeHeld, false);
+            if (dashPressed)
+                dashBuffer = InputWindow;
+            interactQueued |= interact;
+            meleeQueued |= melee;
+        }
+
+        internal void SetTestStreetInput(Vector2 move, Vector2 worldAim, bool ropeHeld, bool dashPressed = false,
+            bool interact = false, bool melee = false)
+        {
+            SetTestInput(move.x, worldAim, ropeHeld, dashPressed, interact, melee);
+            streetMove = Vector2.ClampMagnitude(move, 1f);
+        }
+
+        private void SetRopeHeld(bool held, bool pressed)
+        {
+            if (ignoreRope)
+            {
+                if (!held)
+                    ignoreRope = false;
+                held = pressed = false;
+            }
+            if (pressed || held && !ropeHeld)
+                ropeBuffer = InputWindow;
+            if (!held && ropeHeld)
+                ropeBuffer = 0f;
+            ropeHeld = held;
+        }
+
+        private enum GamepadLayout { Standard, PlayStation, MacDriver }
+
+        private void UpdateGamepadLayout()
+        {
+            float now = Time.unscaledTime;
+            if (now < rescanAt)
+                return;
+            rescanAt = now + 1f;
+            gamepadAvailable = false;
+            padLayout = GamepadLayout.Standard;
+            foreach (string name in Input.GetJoystickNames())
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                    continue;
+                gamepadAvailable = true;
+                if (name.IndexOf("DualShock", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("DualSense", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("Wireless Controller", StringComparison.OrdinalIgnoreCase) >= 0)
+                    padLayout = GamepadLayout.PlayStation;
+                if ((Application.platform == RuntimePlatform.OSXEditor || Application.platform == RuntimePlatform.OSXPlayer) &&
+                    name.IndexOf("360", StringComparison.OrdinalIgnoreCase) >= 0)
+                    padLayout = GamepadLayout.MacDriver;
+                break;
+            }
+        }
+
+        private bool ReadGamepadRope()
+        {
+            if (!gamepadAvailable)
+                return false;
+            if (padLayout == GamepadLayout.PlayStation)
+                return Input.GetKey(KeyCode.JoystickButton7) || Input.GetKey(KeyCode.JoystickButton5);
+            if (padLayout == GamepadLayout.MacDriver)
+                return Input.GetAxisRaw("Bloom Axis 6") > .35f || Input.GetKey(KeyCode.JoystickButton14);
+            return Input.GetAxisRaw("Bloom Right Trigger") > .35f ||
+                   Input.GetAxisRaw("Bloom Axis 6") > .45f ||
+                   Input.GetKey(KeyCode.JoystickButton5);
+        }
+
+        private static float RemapStick(float value, float deadZone)
+        {
+            return Mathf.Sign(value) * Mathf.InverseLerp(deadZone, 1f, Mathf.Abs(value));
+        }
+
+        private static int MenuEdge(float value, ref int heldDirection)
+        {
+            // Hysteresis keeps a stick near its threshold from sending repeated menu actions.
+            int direction = value >= .56f ? 1 : value <= -.56f ? -1 :
+                Mathf.Abs(value) <= .32f ? 0 : heldDirection;
+            int edge = direction == heldDirection ? 0 : direction;
+            heldDirection = direction;
+            return edge;
+        }
+
+        internal bool Hurt(int damage, Vector2 source)
+        {
+            if (Health <= 0 || damage <= 0 || hurtTime > 0f || dashProtection > 0f)
+                return false;
+            Health = Mathf.Max(0, Health - damage);
+            hurtTime = settings.Combat.HitProtectionTime;
+            if (Attached)
+                ReleaseRope(true);
+            CancelRopeShot();
+            Vector2 repel = Position - source;
+            if (isStreetMap)
+            {
+                Vector2 direction = repel.sqrMagnitude > .015f * .015f ? repel.normalized : -StreetHeading();
+                Velocity = direction * Mathf.Max(6.5f, Velocity.magnitude * .52f);
+                if (StreetAirborne) streetAirCarry = Mathf.Max(streetAirCarry, .22f);
+            }
+            else
+            {
+                float horizontal = Mathf.Abs(repel.x) < .015f ? -facing : repel.x;
+                Velocity = new Vector2(Mathf.Sign(horizontal) * Mathf.Max(6.5f, Mathf.Abs(Velocity.x) * .52f), 6f);
+            }
+            dashTime = swingMomentum = dashMomentum = 0f;
+            SwingingForMelee = DashStriking = false;
+            Grounded = isStreetMap && !StreetAirborne;
+            return true;
+        }
+
+        internal void Restore(int amount)
+        {
+            Health = Mathf.Clamp(Health + Mathf.Max(0, amount), 0, MaxHealth);
+        }
+
+        internal void Step(float dt, BloomArena arena)
+        {
+            ChangeMapMode(arena.IsStreetMap);
+            PreviousPosition = Position;
+            hurtTime = Mathf.Max(0f, hurtTime - dt);
+            dashProtection = Mathf.Max(0f, dashProtection - dt);
+            dashCooldown = Mathf.Max(0f, dashCooldown - dt);
+            swingMomentum = Mathf.Max(0f, swingMomentum - dt);
+            dashMomentum = Mathf.Max(0f, dashMomentum - dt);
+            streetAirCarry = Mathf.Max(0f, streetAirCarry - dt);
+            if (Mathf.Abs(move) > .04f)
+                facing = Mathf.Sign(move);
+            if (isStreetMap && streetMove.sqrMagnitude > .01f)
+                streetFacing = streetMove.normalized;
+
+            if (isStreetMap)
+                UpdateStreetFlight(arena);
+            else
+                UpdateGroundContact(arena.Floor);
+            if (!ropeHeld)
+            {
+                if (Attached) ReleaseRope(false);
+                if (RopeInFlight) CancelRopeShot();
+            }
+
+            RefreshAim();
+            if (dashBuffer > 0f)
+            {
+                if (!isStreetMap && Grounded)
+                    TakeOff();
+                else if (DashReady)
+                    Dash();
+            }
+            if (!Attached && !RopeInFlight && dashTime <= 0f && !ignoreRope && ropeHeld && ropeBuffer > 0f)
+                FireRope();
+            if (RopeInFlight)
+                AdvanceRopeShot(arena, dt);
+
+            if (dashTime > 0f)
+                dashTime = Mathf.Max(0f, dashTime - dt);
+            else if (isStreetMap)
+            {
+                AccelerateOnStreet(dt);
+                AssistRoofLanding(arena, dt);
+            }
+            else
+                Accelerate(arena, dt);
+
+            Vector2 motion = Attached ? Swing(dt) : Velocity * dt;
+            bool hitStreetSolid = false;
+            if (isStreetMap)
+                hitStreetSolid = MoveOnStreet(arena, motion);
+            else
+                ApplyBounds(arena, MoveThroughDividers(arena, motion));
+            if (Attached)
+                ResolveRope(arena, hitStreetSolid);
+            if (isStreetMap)
+                UpdateStreetFlight(arena);
+            else
+            {
+                UpdateGroundContact(arena.Floor);
+                if (Grounded) swingMomentum = 0f;
+            }
+            if (RopeInFlight && !RopePathClear(arena, Position, RopeTipPosition, StreetAirborne))
+                CancelRopeShot();
+
+            bool canStrike = isStreetMap || !Grounded;
+            SwingingForMelee = canStrike && dashTime <= 0f && (Attached || swingMomentum > 0f) &&
+                HasSwingTravel(dt);
+            float dashSpeed = DashStriking ? 8.25f : 10.25f;
+            DashStriking = canStrike && (dashTime > 0f || !SwingingForMelee && dashMomentum > 0f &&
+                Velocity.sqrMagnitude >= dashSpeed * dashSpeed);
+            dashBuffer = Mathf.Max(0f, dashBuffer - dt);
+            ropeBuffer = Mathf.Max(0f, ropeBuffer - dt);
+        }
+
+        private void ChangeMapMode(bool streetMap)
+        {
+            if (isStreetMap != streetMap)
+            {
+                isStreetMap = streetMap;
+                capsule.transform.localPosition = streetMap ? Vector2.zero : Vector2.up * (BodyHeight * .5f - Radius);
+            }
+            if (streetMap) Grounded = !StreetAirborne;
+        }
+
+        private void UpdateStreetFlight(BloomArena arena)
+        {
+            // A released swing stays above the houses until the player has a safe place to land.
+            StreetAirborne = Attached || streetAirCarry > 0f ||
+                (StreetAirborne && !arena.Street.Walkable(Position, Radius));
+            Grounded = !StreetAirborne;
+        }
+
+        private void AssistRoofLanding(BloomArena arena, float dt)
+        {
+            if (!StreetAirborne || Attached || streetAirCarry > 0f || Velocity.sqrMagnitude > 4.25f * 4.25f)
+                return;
+
+            Vector2 exit = arena.Street.RoofExit(Position, Radius) - Position;
+            if (exit.sqrMagnitude < .00001f)
+                return;
+
+            Vector2 direction = exit.normalized;
+            float towardExit = Vector2.Dot(Velocity, direction);
+            if (towardExit < 4.5f)
+                Velocity += direction * Mathf.Min(4.5f - towardExit, 58f * dt);
+        }
+
+        private bool HasSwingTravel(float dt)
+        {
+            float required = SwingMeleeSpeed * dt;
+            Vector2 travel = Position - PreviousPosition;
+            if (!Attached)
+                return travel.sqrMagnitude >= required * required;
+
+            Vector2 radial = (Position - CurrentAnchor.Value).normalized;
+            return Mathf.Abs(Vector2.Dot(travel, Perpendicular(radial))) >= required;
+        }
+
+        private Vector2 StreetHeading()
+        {
+            return streetMove.sqrMagnitude > .01f ? streetMove.normalized :
+                Velocity.sqrMagnitude > .25f ? Velocity.normalized : streetFacing;
+        }
+
+        private void RefreshAim()
+        {
+            bool assisted = ControllerActive && stickAim == Vector2.zero;
+            Vector2 direction = ControllerActive ? stickAim : worldAim - Position;
+            if (assisted || direction.sqrMagnitude < .001f)
+                direction = isStreetMap ? StreetHeading() : new Vector2(facing * .70f, .71f);
+            Aim = direction.normalized;
+        }
+
+        private void FireRope()
+        {
+            RopeInFlight = true;
+            shotOrigin = RopeTipPosition = previousRopeTip = Position;
+            shotDirection = Aim;
+            shotDistance = ropeBuffer = 0f;
+        }
+
+        private void CancelRopeShot()
+        {
+            RopeInFlight = false;
+            ropeBuffer = 0f;
+        }
+
+        private void AdvanceRopeShot(BloomArena arena, float dt)
+        {
+            float range = CurrentGrappleRange;
+            float reachSquared = range * range;
+            float advance = Mathf.Min(Grapple.ShotSpeed * dt, range - shotDistance);
+            Vector2 from = RopeTipPosition;
+            previousRopeTip = from;
+            if (advance <= 0f || !RopePathClear(arena, Position, from, StreetAirborne))
+            {
+                CancelRopeShot();
+                return;
+            }
+
+            bool blocked = !CanExtendRope(arena, from, from + shotDirection * advance, reachSquared);
+            float clearDistance = advance;
+            if (blocked)
+            {
+                // Obstacles and targets share one swept interval, so an anchor behind a wall loses to the wall.
+                float blockedDistance = advance;
+                clearDistance = 0f;
+                for (int i = 0; i < 10; i++)
+                {
+                    float middle = (clearDistance + blockedDistance) * .5f;
+                    if (CanExtendRope(arena, from, from + shotDirection * middle, reachSquared))
+                        clearDistance = middle;
+                    else
+                        blockedDistance = middle;
+                }
+            }
+
+            Vector2? closest = null;
+            float firstHit = clearDistance + .0001f;
+            float radiusSquared = Grapple.LatchRadius * Grapple.LatchRadius;
+            foreach (Vector2 candidate in arena.Anchors)
+            {
+                Vector2 fromPlayer = candidate - Position;
+                Vector2 fromOrigin = candidate - shotOrigin;
+                if (fromPlayer.sqrMagnitude > reachSquared || fromPlayer.sqrMagnitude < .08f * .08f ||
+                    fromOrigin.sqrMagnitude > reachSquared || Vector2.Dot(fromOrigin, shotDirection) <= 0f)
+                    continue;
+
+                Vector2 offset = candidate - from;
+                float along = Vector2.Dot(offset, shotDirection);
+                float acrossSquared = Mathf.Max(0f, offset.sqrMagnitude - along * along);
+                if (acrossSquared > radiusSquared)
+                    continue;
+                float halfChord = Mathf.Sqrt(radiusSquared - acrossSquared);
+                float contact = Mathf.Max(0f, along - halfChord);
+                if (along + halfChord < 0f || contact > clearDistance || contact >= firstHit)
+                    continue;
+                Vector2 hit = from + shotDirection * contact;
+                if (!RopePathClear(arena, Position, candidate, StreetAirborne) ||
+                    !RopePathClear(arena, hit, candidate, StreetAirborne))
+                    continue;
+                firstHit = contact;
+                closest = candidate;
+            }
+
+            if (closest.HasValue)
+            {
+                RopeTipPosition = closest.Value;
+                CancelRopeShot();
+                AttachRope(arena, closest.Value);
+                return;
+            }
+
+            shotDistance += clearDistance;
+            RopeTipPosition = shotOrigin + shotDirection * shotDistance;
+            if (blocked || shotDistance >= range - .0001f)
+                CancelRopeShot();
+        }
+
+        private bool CanExtendRope(BloomArena arena, Vector2 from, Vector2 tip, float reachSquared) =>
+            tip.x >= arena.Left && tip.x <= arena.Right && tip.y >= arena.Floor && tip.y <= arena.Ceiling &&
+            (tip - Position).sqrMagnitude <= reachSquared &&
+            RopePathClear(arena, from, tip, StreetAirborne) && RopePathClear(arena, Position, tip, StreetAirborne);
+
+        private bool RopePathClear(BloomArena arena, Vector2 start, Vector2 end, bool ignoreRoofs) =>
+            isStreetMap ? arena.Street.ClearPath(start, end, ignoreRoofs) : arena.ClearPath(start, end);
+
+        private void Dash()
+        {
+            if (Attached)
+                ReleaseRope(true);
+            CancelRopeShot();
+
+            Vector2 direction = Aim;
+            if (ControllerActive && stickAim == Vector2.zero)
+            {
+                direction = isStreetMap ? StreetHeading() : Mathf.Abs(move) > .10f
+                    ? new Vector2(Mathf.Sign(move), .26f).normalized
+                    : new Vector2(facing * .35f, .94f).normalized;
+            }
+            Velocity = direction * Mathf.Clamp(Velocity.magnitude, DashLaunchSpeed, settings.Dash.MaximumSpeed);
+            dashTime = settings.Dash.Duration;
+            dashProtection = settings.Dash.Invulnerability;
+            dashCooldown = DashRecoverySeconds;
+            if (StreetAirborne) streetAirCarry = Mathf.Max(streetAirCarry, dashTime);
+            swingMomentum = 0f;
+            dashMomentum = .40f;
+            dashBuffer = 0f;
+            grappleRecharged = false;
+            SwingingForMelee = false;
+            DashStriking = true;
+            StrikeId++;
+            Dodged?.Invoke(Position);
+        }
+
+        private void TakeOff()
+        {
+            if (Attached)
+                ReleaseRope(true);
+
+            float horizontal = Velocity.x;
+            if (Mathf.Abs(move) > .01f)
+                horizontal = Mathf.MoveTowards(horizontal, move * settings.Side.RunSpeed, 2.8f);
+            Velocity = new Vector2(horizontal, settings.Side.HopSpeed);
+            Grounded = false;
+            dashBuffer = 0f;
+        }
+
+        private void UpdateGroundContact(float floor)
+        {
+            float height = floor + Radius;
+            Grounded = Position.y <= height + GroundContactTolerance && Velocity.y <= 0f;
+            if (!Grounded)
+                return;
+
+            Position = new Vector2(Position.x, height);
+            Velocity = new Vector2(Velocity.x, 0f);
+        }
+
+        private void AccelerateOnStreet(float dt)
+        {
+            if (Attached)
+                return;
+
+            Vector2 desired = streetMove * settings.Street.RunSpeed;
+            if (swingMomentum <= 0f && dashMomentum <= 0f)
+            {
+                float rate = RecoveringFromHit ? 15f : desired.sqrMagnitude > .01f ? settings.Street.RunAcceleration : settings.Street.Braking;
+                Velocity = Vector2.MoveTowards(Velocity, desired, rate * dt);
+                return;
+            }
+
+            if (desired.sqrMagnitude < .01f)
+            {
+                float drag = CarryingSwingMomentum ? settings.Street.SwingCoastDrag : 5f;
+                Velocity = Vector2.MoveTowards(Velocity, Vector2.zero, drag * dt);
+                return;
+            }
+
+            // Turning adjusts carry speed without snapping a released swing back to walking speed.
+            Vector2 direction = streetMove.normalized;
+            float along = Vector2.Dot(Velocity, direction);
+            bool swingCarry = CarryingSwingMomentum;
+            Vector2 side = Vector2.MoveTowards(Velocity - direction * along, Vector2.zero, (swingCarry ? 8f : 15f) * dt);
+            float speed = desired.magnitude;
+            float steering = swingCarry ? (along > speed ? settings.Street.SwingCoastDrag : 18f) : (along > speed ? 5f : 25f);
+            along = Mathf.MoveTowards(along, speed, steering * dt);
+            Vector2 adjusted = direction * along + side;
+            Velocity = swingCarry ? Vector2.ClampMagnitude(adjusted, Mathf.Max(Velocity.magnitude, speed)) : adjusted;
+        }
+
+        private void Accelerate(BloomArena arena, float dt)
+        {
+            float vx = Velocity.x;
+            if (!Attached)
+            {
+                float drift = settings.Side.RunSpeed * move;
+                if (Grounded)
+                {
+                    float acceleration = Mathf.Abs(move) < .01f ? settings.Side.Braking : settings.Side.RunAcceleration;
+                    if (Mathf.Abs(move) >= .01f && Mathf.Sign(vx) == Mathf.Sign(drift) && Mathf.Abs(vx) > Mathf.Abs(drift))
+                        acceleration = 15f;
+                    vx = Mathf.MoveTowards(vx, drift, acceleration * dt);
+                }
+                else if (Mathf.Abs(move) < .01f)
+                    vx *= 1f - .22f * dt;
+                else if (Mathf.Sign(vx) != Mathf.Sign(drift) || Mathf.Abs(vx) < Mathf.Abs(drift))
+                    vx = Mathf.MoveTowards(vx, drift, (RecoveringFromHit ? 8f : 18f) * dt);
+            }
+
+            float leftPull = EdgeWeight(Position.x - arena.Left, 2.7f);
+            float rightPull = EdgeWeight(arena.Right - Position.x, 2.7f);
+            vx += dt * (leftPull * (27f + Mathf.Max(0f, -vx) * 1.4f) -
+                        rightPull * (27f + Mathf.Max(0f, vx) * 1.4f));
+
+            float highPull = EdgeWeight(arena.Ceiling - Position.y, 2.3f);
+            float gravity = settings.Side.Gravity;
+            float verticalForce = Grounded && !Attached ? 0f :
+                -(Attached ? gravity * .92f : gravity) - highPull * (19f + Mathf.Max(0f, Velocity.y) * 1.3f);
+            Velocity = Vector2.ClampMagnitude(new Vector2(vx, Velocity.y + verticalForce * dt), MaxSpeed);
+        }
+
+        private static float EdgeWeight(float distance, float band)
+        {
+            return Mathf.Clamp01((band - distance) / (band - Radius));
+        }
+
+        private void AttachRope(BloomArena arena, Vector2 anchor)
+        {
+            CurrentAnchor = anchor;
+            ropeAge = 0f;
+            ropeBuffer = 0f;
+            ropeLength = Vector2.Distance(anchor, Position);
+            targetLength = Mathf.Max(.68f, ropeLength * .82f);
+            Vector2 tangent = Perpendicular((Position - anchor).normalized);
+            swingSteerInput = SwingSteering;
+            reversingSwing = false;
+            float carry = Vector2.Dot(Velocity, tangent);
+            float steer = Vector2.Dot(swingSteerInput, tangent);
+            float preferred = Mathf.Abs(steer) > .15f || isStreetMap ? steer : tangent.x * facing;
+            swingOrbitDirection = Mathf.Sign(Mathf.Abs(carry) > .35f ? carry : preferred);
+            if (isStreetMap)
+            {
+                StreetAirborne = true;
+                Grounded = false;
+                Vector2 probe = tangent * swingOrbitDirection * .95f;
+                if (!arena.Street.Walkable(Position + probe, Radius, ignoreRoofs: true) &&
+                    arena.Street.Walkable(Position - probe, Radius, ignoreRoofs: true))
+                    swingOrbitDirection = -swingOrbitDirection;
+            }
+            else if (Grounded && anchor.y > Position.y + .35f)
+            {
+                // Reel in enough to clear the floor without granting an instant jump on attachment.
+                float floorClearance = Mathf.Max(ropeLength * .68f, anchor.y - Position.y - .38f);
+                targetLength = Mathf.Max(.68f, Mathf.Min(targetLength, floorClearance));
+            }
+            if (dashCooldown > 0f && !grappleRecharged)
+            {
+                dashCooldown = Mathf.Max(0f, dashCooldown - .19f * dashRecoveryMultiplier);
+                grappleRecharged = true;
+            }
+            Grabbed?.Invoke(Position);
+        }
+
+        private void ReleaseRope(bool waitForRelease)
+        {
+            if (!Attached)
+                return;
+
+            swingMomentum = 0f;
+            if (!waitForRelease)
+            {
+                // The winch changes the rope length, but does not add an outward launch.
+                Velocity = SwingReleaseVelocity;
+                float speed = Velocity.magnitude;
+                if (speed >= SwingMeleeSpeed && (isStreetMap || !Grounded || Velocity.y > 0f))
+                {
+                    float earned = Mathf.InverseLerp(SwingMeleeSpeed, SwingSpeedLimit, speed);
+                    swingMomentum = Mathf.Lerp(.40f, Grapple.MaximumCarryTime, earned);
+                }
+            }
+            if (isStreetMap)
+                streetAirCarry = Mathf.Max(streetAirCarry, Mathf.Max(swingMomentum, settings.Street.RoofClearanceTime));
+            CurrentAnchor = null;
+            ropeAge = 0f;
+            if (waitForRelease)
+            {
+                ignoreRope |= ropeHeld;
+                ropeBuffer = 0f;
+            }
+            Released?.Invoke(Position);
+        }
+
+        private Vector2 Swing(float dt)
+        {
+            Vector2 radial = Position - CurrentAnchor.Value;
+            if (radial.sqrMagnitude < .001f)
+                return Velocity * dt;
+
+            ropeAge += dt;
+            float reelRate = Mathf.SmoothStep(0f, Grapple.ReelSpeed, Mathf.Clamp01(ropeAge / .24f));
+            float reeledLength = Mathf.MoveTowards(ropeLength, targetLength, reelRate * dt);
+            winchSpeed = (reeledLength - ropeLength) / dt;
+            ropeLength = reeledLength;
+            Vector2 tangent = Perpendicular(radial.normalized);
+            PumpSwing(tangent, dt);
+            Velocity = Vector2.ClampMagnitude(Velocity, MaxSpeed);
+
+            Vector2 next = radial + Velocity * dt;
+            if (next.sqrMagnitude > ropeLength * ropeLength)
+                return next.normalized * ropeLength - radial;
+            return Velocity * dt;
+        }
+
+        private void PumpSwing(Vector2 tangent, float dt)
+        {
+            Vector2 input = SwingSteering;
+            float steer = Vector2.Dot(input, tangent);
+            float tangentialSpeed = Vector2.Dot(Velocity, tangent);
+            float forward = tangentialSpeed * swingOrbitDirection;
+            if ((input - swingSteerInput).sqrMagnitude > .42f * .42f)
+            {
+                // A new opposing command can brake. A fixed input does not reverse each time the tangent turns.
+                swingSteerInput = input;
+                reversingSwing = steer * swingOrbitDirection < -.58f && forward > .9f;
+            }
+
+            if (reversingSwing)
+            {
+                if (forward > .85f)
+                {
+                    Velocity -= tangent * (swingOrbitDirection * Mathf.Min(forward, 26f * ropePower * dt));
+                    return;
+                }
+                swingOrbitDirection = -swingOrbitDirection;
+                reversingSwing = false;
+            }
+            else if (forward < -1.2f || (Mathf.Abs(tangentialSpeed) < .52f && Mathf.Abs(steer) > .32f))
+                swingOrbitDirection = Mathf.Sign(forward < -1.2f ? tangentialSpeed : steer);
+
+            BloomGameplaySettings.GrappleTuning grapple = Grapple;
+            float hold = Mathf.Clamp01(ropeAge / grapple.ThrustRampTime);
+            float automatic = Mathf.SmoothStep(grapple.InitialThrust, grapple.FullHoldThrust, hold);
+            float thrust = automatic + Mathf.Max(0f, steer * swingOrbitDirection) * grapple.DirectionalThrust;
+            float remaining = Mathf.Clamp01((SwingSpeedLimit - tangentialSpeed * swingOrbitDirection) / 5.5f);
+            Velocity += tangent * (swingOrbitDirection * thrust * ropePower * remaining * dt);
+        }
+
+        private static Vector2 Perpendicular(Vector2 direction) => new Vector2(-direction.y, direction.x);
+
+        private void ResolveRope(BloomArena arena, bool hitStreetSolid)
+        {
+            Vector2 anchor = CurrentAnchor.Value;
+            if (!RopePathClear(arena, Position, anchor, ignoreRoofs: true))
+            {
+                ReleaseRope(true);
+                return;
+            }
+
+            Vector2 radial = Position - anchor;
+            float distance = radial.magnitude;
+            if (distance < .0001f)
+                return;
+            if (hitStreetSolid && distance > ropeLength + .018f)
+            {
+                // Let the winch keep its last legal length while the wall blocks shortening.
+                ropeLength = distance;
+                winchSpeed = 0f;
+            }
+            if (distance > ropeLength + .40f)
+            {
+                ReleaseRope(true);
+                return;
+            }
+
+            Vector2 direction = radial / distance;
+            if (distance >= ropeLength - .018f)
+            {
+                // Remove separation relative to the winch, including the radial pull while it reels.
+                float away = Vector2.Dot(Velocity, direction) - winchSpeed;
+                if (away > 0f)
+                    Velocity -= direction * away;
+            }
+        }
+
+        private bool MoveOnStreet(BloomArena arena, Vector2 motion)
+        {
+            Vector2 next = arena.Street.Move(Position, motion, Radius, ignoreRoofs: StreetAirborne);
+            Vector2 travel = next - Position;
+            Vector2 blocked = motion - travel;
+            Position = next;
+            if (blocked.sqrMagnitude <= StreetMovementTolerance * StreetMovementTolerance)
+                return false;
+
+            Vector2 normal = blocked.normalized;
+            float inward = Vector2.Dot(Velocity, normal);
+            if (inward > 0f) Velocity -= normal * inward;
+            dashTime = dashMomentum = 0f;
+            if (Velocity.sqrMagnitude < SwingMeleeSpeed * SwingMeleeSpeed || Vector2.Dot(Velocity, travel) <= 0f)
+                swingMomentum = 0f;
+            return true;
+        }
+
+        private Vector2 MoveThroughDividers(BloomArena arena, Vector2 motion)
+        {
+            Vector2 point = Position;
+            // Sweep the remaining motion again to avoid skipping a lip after a rebound.
+            for (int contact = 0; contact < 3 && motion.sqrMagnitude > 1e-10f; contact++)
+            {
+                float time = 1f;
+                Vector2 normal = Vector2.zero;
+                foreach (BloomDivider divider in arena.Dividers)
+                {
+                    if (Mathf.Abs(point.x - divider.X) > DividerRadius + Mathf.Abs(motion.x) + DividerSkin)
+                        continue;
+                    FindDividerHit(divider, point, motion, ref time, ref normal);
+                }
+
+                if (normal == Vector2.zero)
+                    return point + motion;
+
+                point += time * motion + DividerSkin * normal;
+                Velocity = ReflectInward(Velocity, normal);
+                motion = (1f - time) * ReflectInward(motion, normal);
+                dashTime = swingMomentum = 0f;
+            }
+            return point;
+        }
+
+        private static void FindDividerHit(BloomDivider divider, Vector2 point, Vector2 motion,
+            ref float time, ref Vector2 normal)
+        {
+            if (Mathf.Abs(motion.x) > 1e-6f)
+            {
+                float side = -Mathf.Sign(motion.x);
+                float faceX = divider.X + side * DividerRadius;
+                float fraction = Mathf.Max(0f, (faceX - point.x) / motion.x);
+                float contactY = point.y + fraction * motion.y;
+                if ((point.x - faceX) * side >= -DividerSkin && fraction <= time &&
+                    (contactY <= divider.GapLow || contactY >= divider.GapHigh))
+                {
+                    time = fraction;
+                    normal = new Vector2(side, 0f);
+                }
+            }
+
+            FindLipHit(new Vector2(divider.X, divider.GapLow), point, motion, ref time, ref normal);
+            FindLipHit(new Vector2(divider.X, divider.GapHigh), point, motion, ref time, ref normal);
+        }
+
+        private static void FindLipHit(Vector2 tip, Vector2 point, Vector2 motion, ref float time, ref Vector2 normal)
+        {
+            Vector2 offset = point - tip;
+            float approach = Vector2.Dot(offset, motion);
+            if (approach >= 0f)
+                return;
+            float speed = motion.sqrMagnitude;
+            float edgeDistance = offset.sqrMagnitude - DividerRadius * DividerRadius;
+            float discriminant = approach * approach - speed * edgeDistance;
+            if (discriminant <= 0f)
+                return;
+
+            float fraction = Mathf.Max(0f, (-approach - Mathf.Sqrt(discriminant)) / speed);
+            if (fraction > time)
+                return;
+
+            time = fraction;
+            normal = (offset + motion * fraction).normalized;
+        }
+
+        private static Vector2 ReflectInward(Vector2 value, Vector2 outward)
+        {
+            float inward = Mathf.Min(0f, Vector2.Dot(value, outward));
+            return value - (1f + DividerRebound) * inward * outward;
+        }
+
+        private void ApplyBounds(BloomArena arena, Vector2 next)
+        {
+            float left = arena.Left + Radius;
+            float right = arena.Right - Radius;
+            float bottom = arena.Floor + Radius;
+            float top = arena.Ceiling - Radius;
+            Position = new Vector2(Mathf.Clamp(next.x, left, right), Mathf.Clamp(next.y, bottom, top));
+            bool floorHit = next.y <= bottom && Velocity.y < 0f;
+            if (next == Position && !floorHit)
+                return;
+
+            float vx = Velocity.x;
+            float vy = Velocity.y;
+            if (next.x < left)
+                vx = Mathf.Max(3.4f, Mathf.Abs(vx) * .44f);
+            else if (next.x > right)
+                vx = -Mathf.Max(3.4f, Mathf.Abs(vx) * .44f);
+            if (floorHit)
+                vy = 0f;
+            else if (next.y > top)
+                vy = -Mathf.Max(3.8f, Mathf.Abs(vy) * .43f);
+
+            Velocity = new Vector2(vx, vy);
+            dashTime = swingMomentum = 0f;
+        }
+
+        internal void Present(float stepAlpha)
+        {
+            Vector2 center = Vector2.Lerp(PreviousPosition, Position, stepAlpha);
+            model.position = center;
+            float liftScale = StreetAirborne ? 1.13f : 1f;
+            capsule.transform.localScale = new Vector3(capsuleScale.x * liftScale, capsuleScale.y * liftScale, capsuleScale.z);
+            Color stateColor = SwingingForMelee || DashStriking ? theme.Reward : theme.GetColor(BloomVisualKind.Player);
+            capsule.color = Color.Lerp(stateColor, theme.Text, HurtFlash * .64f);
+
+            rope.enabled = Attached || RopeInFlight;
+            ropeTip.enabled = RopeInFlight;
+            if (Attached || RopeInFlight)
+            {
+                Vector2 end = CurrentAnchor ?? Vector2.Lerp(previousRopeTip, RopeTipPosition, stepAlpha);
+                Vector2 offset = end - center;
+                Vector2 start = center + Vector2.ClampMagnitude(offset, Radius);
+                float charge = SwingCharge;
+                rope.color = Color.Lerp(theme.GetColor(BloomVisualKind.Rope), theme.Reward, charge);
+                BloomPaint.PlaceSegment(rope, start, end, Mathf.Lerp(.044f, .10f, charge));
+                if (RopeInFlight) ropeTip.transform.position = end;
+            }
+        }
+
+    }
+}

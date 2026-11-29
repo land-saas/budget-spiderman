@@ -1,0 +1,255 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f9e8ed2fa35648d29ea745487607893c, type: 3}
+  m_Name: Crosswind
+  m_EditorClassIdentifier: Assembly-CSharp::Bloom.BloomTownDefinition
+  Width: 80
+  Height: 68
+  Spawn: {x: -8.1, y: 37}
+  Exit: {x: 32.65, y: 26}
+  Roads:
+  - Name: Sunset
+    Width: 4.85
+    Primary: 1
+    Points:
+    - {x: -40, y: 30.3}
+    - {x: -32, y: 29.3}
+    - {x: -26, y: 26.1}
+    - {x: -20.7, y: 25.6}
+    - {x: -14.2, y: 28.4}
+    - {x: -9, y: 31.9}
+    - {x: -5, y: 34}
+    - {x: 3.3, y: 32.05}
+    - {x: 12.2, y: 29.4}
+    - {x: 24.25, y: 27.45}
+    - {x: 40, y: 25.4}
+  - Name: Laurel
+    Width: 4.36
+    Primary: 1
+    Points:
+    - {x: -13, y: 68}
+    - {x: -11.8, y: 60}
+    - {x: -8.15, y: 49.4}
+    - {x: -5.75, y: 42.8}
+    - {x: -5, y: 34}
+    - {x: -7.65, y: 27.15}
+    - {x: -10.85, y: 20.2}
+    - {x: -12.6, y: 11.4}
+    - {x: -13.4, y: 0}
+  - Name: Bend
+    Width: 3.68
+    Primary: 1
+    Points:
+    - {x: -9, y: 68}
+    - {x: -11.8, y: 60}
+    - {x: -14.93, y: 47.5}
+    - {x: -18.6, y: 35}
+    - {x: -20.7, y: 25.6}
+    - {x: -23.95, y: 10}
+    - {x: -25.95, y: 0}
+  - Name: Olive
+    Width: 2.55
+    Primary: 0
+    Points:
+    - {x: -40, y: 54.9}
+    - {x: -31.8, y: 53.9}
+    - {x: -23, y: 52.05}
+    - {x: -15.8, y: 51.6}
+    - {x: -8.8, y: 50.6}
+    - {x: 2.35, y: 52.6}
+    - {x: 12, y: 55.4}
+    - {x: 20.55, y: 58.7}
+  - Name: Fountain
+    Width: 2.52
+    Primary: 0
+    Points:
+    - {x: -40, y: 44.25}
+    - {x: -30.95, y: 43.85}
+    - {x: -23, y: 44.06}
+    - {x: -15.8, y: 44.02}
+    - {x: -5.75, y: 42.8}
+    - {x: 2, y: 43.3}
+    - {x: 12.2, y: 46.3}
+    - {x: 20, y: 49.05}
+    - {x: 29.15, y: 46.2}
+    - {x: 40, y: 41.55}
+  - Name: Foothill
+    Width: 2.3
+    Primary: 0
+    Points:
+    - {x: -40, y: 62.6}
+    - {x: -32, y: 61.9}
+    - {x: -22.5, y: 60.05}
+    - {x: -11.8, y: 60}
+    - {x: 0.7, y: 61.8}
+    - {x: 10.1, y: 64.65}
+    - {x: 19.4, y: 66.45}
+  - Name: Haven
+    Width: 2.5
+    Primary: 0
+    Points:
+    - {x: -33, y: 68}
+    - {x: -31.94, y: 58}
+    - {x: -31.75, y: 53.9}
+    - {x: -30.95, y: 43.85}
+    - {x: -31.6, y: 35.3}
+    - {x: -32, y: 29.3}
+    - {x: -30.15, y: 16.4}
+    - {x: -30.4, y: 0}
+  - Name: Pine
+    Width: 2.3
+    Primary: 0
+    Points:
+    - {x: -23.9, y: 68}
+    - {x: -22.55, y: 60.1}
+    - {x: -23, y: 52.05}
+    - {x: -23, y: 44.06}
+    - {x: -22.85, y: 36.4}
+    - {x: -24.5, y: 27}
+    - {x: -24.5, y: 21.4}
+    - {x: -22.65, y: 17.1}
+  - Name: Paloma
+    Width: 2.7
+    Primary: 0
+    Points:
+    - {x: 5, y: 68}
+    - {x: 4.1, y: 62.83}
+    - {x: 4.25, y: 53.1}
+    - {x: 5.1, y: 47.95}
+    - {x: 5.45, y: 39.25}
+    - {x: 5.1, y: 31.25}
+    - {x: 10.06, y: 24.35}
+    - {x: 13.5, y: 20.2}
+    - {x: 15.8, y: 12}
+    - {x: 16.03, y: 0}
+  - Name: Vista
+    Width: 2.6
+    Primary: 0
+    Points:
+    - {x: 17, y: 68}
+    - {x: 16.5, y: 61.2}
+    - {x: 15.95, y: 56.8}
+    - {x: 15.8, y: 47.65}
+    - {x: 15.15, y: 39}
+    - {x: 14.25, y: 29.05}
+    - {x: 17.4, y: 23.25}
+    - {x: 21.45, y: 19.2}
+    - {x: 26.6, y: 12.2}
+    - {x: 28.5, y: 0}
+  - Name: Hill Terrace
+    Width: 2.3
+    Primary: 0
+    Points:
+    - {x: 20.55, y: 58.7}
+    - {x: 27.3, y: 55.55}
+    - {x: 32.1, y: 50.2}
+    - {x: 35.25, y: 46}
+    - {x: 40, y: 45.4}
+  - Name: Parkside
+    Width: 2.59
+    Primary: 0
+    Points:
+    - {x: -40, y: 15.5}
+    - {x: -30.15, y: 16.4}
+    - {x: -22.65, y: 17.1}
+    - {x: -13.9, y: 17.9}
+    - {x: -10.45, y: 17.8}
+    - {x: -4.55, y: 15.45}
+    - {x: -2, y: 8.2}
+    - {x: -1.75, y: 0}
+  - Name: Shore
+    Width: 2.72
+    Primary: 0
+    Points:
+    - {x: -9.37, y: 23.4}
+    - {x: 0.1, y: 24.85}
+    - {x: 5.6, y: 25.3}
+    - {x: 11.8, y: 23.14}
+    - {x: 17.2, y: 19.5}
+    - {x: 24.95, y: 15.65}
+    - {x: 34.05, y: 15}
+    - {x: 40, y: 12.2}
+  - Name: Cedar
+    Width: 2.45
+    Primary: 0
+    Points:
+    - {x: 34.35, y: 44}
+    - {x: 32.55, y: 37.7}
+    - {x: 32.3, y: 32}
+    - {x: 32.1, y: 26.45}
+    - {x: 32.7, y: 19}
+    - {x: 34.05, y: 15}
+    - {x: 32.7, y: 7}
+    - {x: 31.6, y: 0}
+  Lake:
+  - {x: 2.7, y: 0}
+  - {x: 1.58, y: 5.4}
+  - {x: 0.78, y: 11.6}
+  - {x: 1.38, y: 16.85}
+  - {x: 3.03, y: 21.2}
+  - {x: 6.18, y: 22.35}
+  - {x: 9.65, y: 20.42}
+  - {x: 11.68, y: 16.1}
+  - {x: 12, y: 10.8}
+  - {x: 10.65, y: 5.4}
+  - {x: 8.6, y: 0}
+  Hillside:
+  - {x: 20.6, y: 68}
+  - {x: 40, y: 68}
+  - {x: 40, y: 42.7}
+  - {x: 34.65, y: 45.5}
+  - {x: 30.05, y: 50.48}
+  - {x: 25.7, y: 56.3}
+  AreaEdges:
+  - -1.8
+  - 13.8
+  - 27.5
+  Landmarks:
+  - {x: -8.7, y: 35.45}
+  - {x: 6.75, y: 31.25}
+  - {x: 19.4, y: 44.65}
+  - {x: 32.55, y: 25.95}
+  Buildings:
+  - Center: {x: -11.4, y: 39}
+    Size: {x: 3.5, y: 2.75}
+    Rotation: -10.313241
+    Style: 0
+  GenerateFrontages: 1
+  GenerateAnchors: 1
+  CustomAnchors: []
+  FuelSites:
+  - Position: {x: -4.22, y: 35.2}
+    Jitter: 0.28
+  - Position: {x: 4.06, y: 30.65}
+    Jitter: 0.83
+  - Position: {x: 17.35, y: 27.1}
+    Jitter: 0.83
+  - Position: {x: 32.2, y: 36.63}
+    Jitter: 0.83
+  - Position: {x: -23.38, y: 49.3}
+    Jitter: 0.83
+  - Position: {x: 8.6, y: 55.55}
+    Jitter: 0.83
+  - Position: {x: 21.95, y: 48.34}
+    Jitter: 0.83
+  - Position: {x: 33.28, y: 14.96}
+    Jitter: 0.83
+  SupplySites:
+  - Position: {x: -8.85, y: 32.55}
+    Jitter: 0.24
+  - Position: {x: 7.95, y: 41}
+    Jitter: 0.72
+  - Position: {x: 21.42, y: 19.04}
+    Jitter: 0.72
+  - Position: {x: 36.47, y: 25.84}
+    Jitter: 0.72
+  JitterLoot: 1

@@ -1,0 +1,278 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+
+namespace Bloom
+{
+    internal sealed class BloomShape
+    {
+        private static readonly int TintProperty = Shader.PropertyToID("_Color");
+        private static readonly MaterialPropertyBlock TintBlock = new MaterialPropertyBlock();
+        private readonly Transform root;
+        private readonly MeshRenderer renderer;
+        private Color tint = Color.white;
+
+        internal BloomShape(MeshRenderer renderer) : this(renderer.transform, renderer)
+        {
+        }
+
+        internal BloomShape(Transform root, MeshRenderer renderer = null)
+        {
+            this.root = root;
+            this.renderer = renderer;
+        }
+
+        internal Transform transform => root;
+
+        internal bool enabled
+        {
+            get => renderer != null ? renderer.enabled : root.gameObject.activeSelf;
+            set
+            {
+                if (renderer != null) renderer.enabled = value;
+                else if (root.gameObject.activeSelf != value) root.gameObject.SetActive(value);
+            }
+        }
+
+        internal Color color
+        {
+            get => tint;
+            set
+            {
+                if (tint.Equals(value)) return;
+                tint = value;
+                if (renderer == null) return;
+                TintBlock.SetColor(TintProperty, tint);
+                renderer.SetPropertyBlock(TintBlock);
+            }
+        }
+    }
+
+    internal sealed class BloomPaint
+    {
+        internal static readonly Color Mint = new Color32(124, 250, 198, 255);
+        internal static readonly Color Gold = new Color32(255, 192, 96, 255);
+        internal static readonly Color Ink = new Color32(15, 20, 34, 255);
+        internal static readonly Color White = new Color32(246, 244, 229, 255);
+
+        internal Transform Root { get; }
+        internal BloomTheme Theme { get; }
+
+        private readonly Material flat;
+        private readonly Material primitiveFlat;
+        private readonly Mesh line;
+        private readonly Mesh circle;
+        private readonly Mesh outline;
+        private readonly Mesh arc;
+
+        internal BloomPaint(Transform root, BloomTheme theme)
+        {
+            Theme = theme;
+            Root = Group(root, "Bloom World");
+            var shader = Resources.Load<Shader>("FlatInk");
+            if (shader == null) throw new InvalidOperationException("Bloom requires the FlatInk shader.");
+            flat = new Material(shader) { name = "Bloom Geometry", hideFlags = HideFlags.HideAndDontSave };
+            var primitiveShader = Resources.Load<Shader>("BloomPrimitive");
+            if (primitiveShader == null) throw new InvalidOperationException("Bloom requires the primitive shader.");
+            primitiveFlat = new Material(primitiveShader) { name = "Bloom Primitive", hideFlags = HideFlags.HideAndDontSave };
+            line = Polygon("Line", new[] { new Vector2(-.5f, -.5f), new Vector2(.5f, -.5f),
+                new Vector2(.5f, .5f), new Vector2(-.5f, .5f) });
+            const int sides = 64;
+            var disc = new Vector2[sides];
+            for (int i = 0; i < sides; i++)
+            {
+                float angle = i * (Mathf.PI * 2 / sides);
+                disc[i] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * .5f;
+            }
+            circle = Polygon("Disc", disc);
+            outline = Annulus("Ring", disc, closed: true);
+
+            var sweep = new Vector2[37];
+            for (int i = 0; i < sweep.Length; i++)
+            {
+                float angle = Mathf.Lerp(-75f, 75f, i / (float)(sweep.Length - 1)) * Mathf.Deg2Rad;
+                sweep[i] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * .5f;
+            }
+            arc = Annulus("Arc", sweep, closed: false);
+        }
+
+        internal Transform Group(Transform parent, string name)
+        {
+            var child = new GameObject(name);
+            child.transform.SetParent(parent, false);
+            return child.transform;
+        }
+
+        internal BloomShape Disc(Transform parent, string name, Vector2 position, Vector2 size,
+            Color color, int order, float angle = 0f)
+        {
+            return Shape(circle, parent, name, position, size, color, order, angle);
+        }
+
+        internal BloomShape Ring(Transform parent, string name, Vector2 position, Vector2 size,
+            Color color, int order, float angle = 0f)
+        {
+            return Shape(outline, parent, name, position, size, color, order, angle);
+        }
+
+        internal BloomShape Capsule(Transform parent, string name, Vector2 position, Vector2 size,
+            Color color, int order)
+        {
+            var mesh = Resources.GetBuiltinResource<Mesh>("Capsule.fbx");
+            if (mesh == null) throw new InvalidOperationException("Unity's built-in Capsule mesh is unavailable.");
+            var root = Group(parent, name);
+            root.localPosition = position;
+            root.localScale = new Vector3(size.x, size.y, 1f);
+            var shape = Shape(mesh, root, "Capsule", Vector2.zero, Vector2.one, Color.white, order, 0f);
+            var meshSize = mesh.bounds.size;
+            shape.transform.localScale = new Vector3(1f / meshSize.x, 1f / meshSize.y, .06f);
+            var renderer = shape.transform.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = primitiveFlat;
+            return new BloomShape(root, renderer) { color = color };
+        }
+
+        internal BloomShape Segment(Transform parent, string name, Vector2 a, Vector2 b,
+            float width, Color color, int order)
+        {
+            var renderer = Shape(line, parent, name, Vector2.zero, Vector2.one, color, order, 0);
+            PlaceSegment(renderer, a, b, width);
+            return renderer;
+        }
+
+        internal BloomShape Stroke(Transform parent, string name, BloomVisualKind kind, Vector2 a, Vector2 b,
+            float width, int order)
+        {
+            var renderer = Placeholder(parent, name, kind, Vector2.zero, Vector2.one, order);
+            PlaceSegment(renderer, a, b, width);
+            return renderer;
+        }
+
+        internal BloomShape Placeholder(Transform parent, string name, BloomVisualKind kind, Vector2 position,
+            Vector2 size, int order)
+        {
+            var style = Theme.GetStyle(kind);
+            var replacement = style.Prefab;
+            if (replacement != null)
+                return Prefab(parent, name, position, size, order, replacement, style.PrefabScale);
+            if (style.Shape == BloomPrimitive.Capsule)
+                return Capsule(parent, name, position, size, style.Color, order);
+            Mesh mesh = style.Shape switch
+            {
+                BloomPrimitive.Square => line,
+                BloomPrimitive.Ring => outline,
+                BloomPrimitive.Arc => arc,
+                _ => circle
+            };
+            return Shape(mesh, parent, name, position, size, style.Color, order, 0f);
+        }
+
+        private BloomShape Prefab(Transform parent, string name, Vector2 position, Vector2 size,
+            int order, GameObject prefab, Vector2 prefabScale)
+        {
+            var root = Group(parent, name);
+            root.localPosition = position;
+            root.localScale = new Vector3(size.x, size.y, 1f);
+
+            var child = Object.Instantiate(prefab, root).transform;
+            child.localPosition = Vector3.zero;
+            child.localScale = Vector3.Scale(child.localScale, new Vector3(prefabScale.x, prefabScale.y, 1f));
+            foreach (var collider in child.GetComponentsInChildren<Collider2D>(true))
+                collider.enabled = false;
+            foreach (var body in child.GetComponentsInChildren<Rigidbody2D>(true))
+                body.simulated = false;
+            foreach (var renderer in child.GetComponentsInChildren<Renderer>(true))
+                renderer.sortingOrder += order;
+
+            return new BloomShape(root);
+        }
+
+        internal static void PlaceSegment(BloomShape renderer, Vector2 a, Vector2 b, float width)
+        {
+            var line = b - a;
+            var transform = renderer.transform;
+            transform.localPosition = (a + b) * 0.5f;
+            transform.localScale = new Vector3(line.magnitude, width, 1);
+            transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(line.y, line.x) * Mathf.Rad2Deg);
+        }
+
+        internal void Dispose()
+        {
+            Object.Destroy(line);
+            Object.Destroy(circle);
+            Object.Destroy(outline);
+            Object.Destroy(arc);
+            Object.Destroy(flat);
+            Object.Destroy(primitiveFlat);
+        }
+
+        private BloomShape Shape(Mesh mesh, Transform parent, string name, Vector2 position,
+            Vector2 size, Color color, int order, float angle)
+        {
+            var transform = Group(parent, name);
+            transform.localPosition = position;
+            transform.localScale = new Vector3(size.x, size.y, 1);
+            transform.localRotation = Quaternion.Euler(0, 0, angle);
+            transform.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = transform.gameObject.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = flat;
+            renderer.sortingOrder = order;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.lightProbeUsage = LightProbeUsage.Off;
+            renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            renderer.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+            return new BloomShape(renderer) { color = color };
+        }
+
+        private static Mesh Polygon(string name, Vector2[] outline)
+        {
+            var vertices = new Vector3[outline.Length];
+            var triangles = new int[(outline.Length - 2) * 3];
+            for (int i = 0; i < outline.Length; i++)
+                vertices[i] = outline[i];
+            for (int i = 1; i < outline.Length - 1; i++)
+            {
+                int index = (i - 1) * 3;
+                triangles[index] = 0;
+                triangles[index + 1] = i;
+                triangles[index + 2] = i + 1;
+            }
+            return MeshFrom(name, vertices, triangles);
+        }
+
+        private static Mesh Annulus(string name, Vector2[] perimeter, bool closed)
+        {
+            var vertices = new Vector3[perimeter.Length * 2];
+            var triangles = new int[(closed ? perimeter.Length : perimeter.Length - 1) * 6];
+            for (int i = 0; i < perimeter.Length; i++)
+            {
+                int outer = i * 2;
+                int next = (outer + 2) % vertices.Length;
+                vertices[outer] = perimeter[i];
+                vertices[outer + 1] = perimeter[i] * .885f;
+                int triangle = i * 6;
+                if (triangle == triangles.Length) break;
+                triangles[triangle] = outer;
+                triangles[triangle + 1] = next;
+                triangles[triangle + 2] = outer + 1;
+                triangles[triangle + 3] = outer + 1;
+                triangles[triangle + 4] = next;
+                triangles[triangle + 5] = next + 1;
+            }
+            return MeshFrom(name, vertices, triangles);
+        }
+
+        private static Mesh MeshFrom(string name, Vector3[] vertices, int[] triangles)
+        {
+            var colors = new Color32[vertices.Length];
+            Array.Fill(colors, new Color32(255, 255, 255, 255));
+            var mesh = new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
+            mesh.vertices = vertices;
+            mesh.colors32 = colors;
+            mesh.triangles = triangles;
+            mesh.UploadMeshData(true);
+            return mesh;
+        }
+    }
+}

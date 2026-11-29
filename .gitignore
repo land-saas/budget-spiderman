@@ -22,3 +22,9 @@ UserSettings/
 *.zip
 .env
 .env.*
+
+# Local third-party sprite imports
+/Assets/Art/Enemies/
+/Assets/Art/Enemies.meta
+/Assets/Resources/BloomLocalEnemyArt/
+/Assets/Resources/BloomLocalEnemyArt.meta

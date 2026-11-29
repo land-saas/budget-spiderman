@@ -29,8 +29,9 @@ public static class TwinlineSetup
         }
         if(!File.Exists(ScenePath)) CreateScene();
         var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-        if(!scene.isDirty && string.IsNullOrEmpty(scene.path)) EditorSceneManager.OpenScene(ScenePath);
-        EditorSceneManager.playModeStartScene=AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath);
+        const string bloomScene = "Assets/Scenes/Bloom.unity";
+        var defaultScene = AssetDatabase.LoadAssetAtPath<SceneAsset>(bloomScene) == null ? ScenePath : bloomScene;
+        if(!scene.isDirty && string.IsNullOrEmpty(scene.path)) EditorSceneManager.OpenScene(defaultScene);
         if(!File.Exists(request)) return;
         File.Delete(request);
         try

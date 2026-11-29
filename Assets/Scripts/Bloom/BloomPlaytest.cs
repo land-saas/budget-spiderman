@@ -1,0 +1,1317 @@
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+using System;
+using System.Collections;
+using System.IO;
+using UnityEngine;
+
+namespace Bloom
+{
+    // Drives the same input queues and simulation as the shipped player.
+    internal sealed class BloomPlaytest : MonoBehaviour
+    {
+        private const float Tick = 1f / 120f;
+        private BloomGame game;
+        private string output;
+        private int failures;
+        private BloomStreetLayout navigationStreet;
+        private Vector2 navigationTarget, navigationWaypoint;
+        private int navigationTicks;
+
+#if BLOOM_PLAYTEST
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void StartFromCommandLine()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int index = Array.IndexOf(args, "-bloom-playtest");
+            if (index < 0 || index + 1 == args.Length) return;
+            var game = FindAnyObjectByType<BloomGame>();
+            if (game == null) return;
+            var runner = game.gameObject.AddComponent<BloomPlaytest>();
+            runner.StartChecks(game, args[index + 1]);
+        }
+#endif
+
+        internal void StartChecks(BloomGame root, string folder)
+        {
+            game = root;
+            output = folder;
+            Directory.CreateDirectory(output);
+            game.DriveTest = true;
+            Application.runInBackground = true;
+            AudioListener.pause = true;
+            StartCoroutine(Checks());
+        }
+
+        private IEnumerator Checks()
+        {
+            yield return null;
+            Check(game.State == BloomGame.Phase.Title, "Title loads");
+            Check(game.GetComponentsInChildren<MeshFilter>().Length == 0, "The title opens on a plain background");
+            Check(game.Theme.name == "Bloom Theme" && game.View.clearFlags == CameraClearFlags.SolidColor
+                && game.View.backgroundColor == game.Theme.Background,
+                "The playable scene references the editable theme and uses its solid camera color");
+            CheckThemeReplacement();
+            CheckMeshArt("The default scene limits sprites to the town map and regular enemies");
+            CheckEnemySpriteAssignments();
+            yield return Capture("Bloom-title.png");
+
+            var player = game.Player;
+            var arena = game.Arena;
+            var combat = game.Combat;
+            const int swingSeed = 28417;
+            game.StartRun(swingSeed);
+            var course = game.Route;
+            Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 0 && game.Stop == BloomStopKind.Town
+                && arena.IsStreetMap && arena.Street.MapTexture != null && arena.Street.MapTexture.filterMode == FilterMode.Point
+                && arena.Dividers.Length == 0,
+                "A new trip starts in the top-down pixel-art town");
+            Check(course.Options(1) == 2 && course.StopAt(1, 0) != course.StopAt(1, 1),
+                "The post-town route keeps two distinct choices");
+            yield return Capture("Bloom-town-street.png");
+            yield return Capture("Bloom-town.png", overview: true);
+            CheckBasicPlayer();
+            yield return Capture("Bloom-player.png", playerZoom: 2.3f);
+
+            combat.AddTestRiser(Vector2.Lerp(arena.Spawn, arena.CacheSites[0], .68f));
+            combat.Render();
+            var riserBody = game.transform.Find("Bloom World/Enemies/Riser/Body");
+            bool hasRiserArt = game.Theme.GetStyle(BloomVisualKind.Riser).Prefab != null;
+            var riserSprite = riserBody?.GetComponentInChildren<SpriteRenderer>();
+            var riserMesh = riserBody?.GetComponentInChildren<MeshRenderer>();
+            Check(arena.IsStreetMap && (hasRiserArt
+                ? riserSprite != null && riserSprite.enabled && riserSprite.gameObject.activeInHierarchy && riserSprite.sprite != null
+                : riserMesh != null && riserMesh.enabled && riserMesh.gameObject.activeInHierarchy && riserSprite == null),
+                hasRiserArt ? "A regular enemy renders with its sprite in the top-down town"
+                    : "A regular enemy renders with its primitive in a clean checkout");
+            yield return Capture("Bloom-top-down-enemy.png", playerZoom: 5.4f);
+
+            var firstHooks = (Vector2[])arena.Anchors.Clone();
+            var firstCaches = (Vector2[])arena.CacheSites.Clone();
+            var mainRoad = arena.Street.Roads[0].Points;
+            Vector2 firstExit = arena.Exit;
+            game.StartRun(swingSeed + 1);
+            Check(game.Stop == BloomStopKind.Town && SameLayout(mainRoad, arena.Street.Roads[0].Points)
+                && !SameLayout(firstCaches, arena.CacheSites),
+                "A fresh seed changes loot while preserving the street layout");
+            yield return null;
+            game.StartRun(swingSeed);
+            Check(SameLayout(firstCaches, arena.CacheSites) && SameLayout(firstHooks, arena.Anchors) && firstExit == arena.Exit,
+                "The same seed recreates caches, roof hooks and transport position");
+            Check(arena.Anchors.Length > 0 && arena.Anchors.Length == arena.Street.Buildings.Length &&
+                arena.Street.Walkable(arena.Spawn, BloomPlayer.Radius),
+                "The opening town has a walkable spawn and one grapple hook per house");
+
+            for (int i = 0; i < 480 && combat.Fuel == 0; i++)
+                Navigate(arena.CacheSites[0], travel: false);
+            Check(combat.Fuel > 0, "The opening fuel cache is reachable through the streets");
+
+            game.StartRun(swingSeed);
+            bool attackedWithoutInput = false;
+            bool liveEnemyInReach = false;
+            for (int i = 0; i < 730; i++)
+            {
+                Step(0, player.Position + Vector2.right);
+                attackedWithoutInput |= combat.PlayerSwung;
+                liveEnemyInReach |= combat.NearestEnemyPosition is Vector2 nearby
+                    && Vector2.Distance(player.Position, nearby) <= combat.MeleeReach;
+            }
+            Check(liveEnemyInReach && !attackedWithoutInput && combat.Kills == 0,
+                "Standing near enemies does not attack automatically");
+            for (int i = 0; i < 500 && combat.Kills == 0 && game.State == BloomGame.Phase.Playing; i++)
+            {
+                if (combat.NearestEnemyPosition is Vector2 target)
+                    Navigate(target, travel: false);
+                if (combat.PlayerMeleeHit)
+                    yield return Capture("Bloom-melee.png");
+            }
+            Check(combat.Kills > 0, "An aimed melee strike kills an enemy through the normal input path");
+            yield return CheckSwingMelee(swingSeed);
+            yield return CheckRoofFlight(swingSeed);
+            CheckStreetHooks(swingSeed);
+            yield return CheckFreelyAimedRope(swingSeed);
+            CheckStreetMomentum(swingSeed);
+            yield return CheckFuelScavenging(swingSeed);
+
+            bool navigable = true;
+            foreach (BloomStopKind kind in Enum.GetValues(typeof(BloomStopKind)))
+            {
+                foreach (int seed in new[] { 13137, 45381, 75171 })
+                {
+                    arena.Generate(seed, kind);
+                    if (arena.IsStreetMap)
+                        navigable &= Array.TrueForAll(arena.CacheSites, point => arena.Street.Walkable(point, BloomPlayer.Radius))
+                            && Array.TrueForAll(arena.SupplySites, point => arena.Street.Walkable(point, BloomPlayer.Radius));
+                    else
+                        navigable &= IsConnected(arena) && CoversField(arena) && SitesInRooms(arena)
+                            && Vector2.Distance(arena.Spawn, arena.Anchors[0]) < BloomPlayer.GrappleRange;
+                }
+                yield return null;
+            }
+            Check(navigable, "Each generated layout connects its grapple routes and spreads loot across its areas");
+
+            CheckSideHoldOnly(swingSeed);
+            game.StartSideTest(swingSeed);
+            Check(player.Position == arena.Spawn && player.Health == player.MaxHealth && combat.Level == 1
+                && combat.Fuel == 0 && combat.FuelRequired == BloomRoute.FuelFor(game.Stop),
+                "The selected stop starts with the advertised fuel goal and a full suit");
+            Vector2 grip = arena.Anchors[0];
+            float floor = arena.Floor + BloomPlayer.Radius;
+            player.EnterStop(arena.Spawn + Vector2.up * 2.7f, player.Health);
+            float lowPoint = player.Position.y;
+            for (int i = 0; i < 360; i++)
+            {
+                StepPlayer(0, grip);
+                lowPoint = Mathf.Min(lowPoint, player.Position.y);
+            }
+            Check(player.Grounded && Mathf.Abs(player.Position.y - floor) < .002f
+                && lowPoint >= floor - .001f && player.Velocity.sqrMagnitude < .0001f,
+                "Falling lands on solid ground and the investigator stands still");
+            float startX = player.Position.x;
+            for (int i = 0; i < 60; i++) StepPlayer(1, grip);
+            Check(player.Grounded && player.Position.x > startX + 1.8f,
+                "Horizontal input walks on the ground without taking off");
+
+            game.StartSideTest(swingSeed);
+            Vector2 launch = player.Position;
+            Vector2 aim = launch + new Vector2(4, 7);
+            Step(1, aim, dash: true);
+            for (int i = 0; i < 13; i++) Step(1, aim);
+            Check(!player.Grounded && player.Position.y > launch.y + .7f && player.DashReady,
+                "Space takes off from the ground with the air dash still available");
+            Vector2 beforeDash = player.Position;
+            Step(1, aim, dash: true);
+            for (int i = 0; i < 17; i++)
+            {
+                Step(1, aim);
+                if (i == 9) yield return Capture("Bloom-player-dash.png", playerZoom: 2.3f);
+            }
+            Check(player.Position.y > beforeDash.y + 1.35f && !player.DashReady
+                && player.Position.x > beforeDash.x + .7f, "Air dash follows aim and spends its charge");
+            for (int i = 0; i < 90; i++) Step(0, aim);
+            Check(player.DashReady, "Air dash recharges in flight");
+
+            game.StartSideTest(swingSeed);
+            Step(1, grip);
+            int openingFlight = CatchRope(grip, Vector2.right, advanceRun: true);
+            Check(openingFlight > 1, "An aimed throw travels before latching onto the opening node");
+            float fastest = 0f;
+            for (int i = 0; i < 88 && player.Attached; i++)
+            {
+                Step(1, grip, rope: true);
+                fastest = Mathf.Max(fastest, player.Velocity.magnitude);
+                if (i == 59)
+                {
+                    yield return Capture("Bloom-swing.png");
+                    yield return Capture("Bloom-player-swing.png", playerZoom: 3.7f);
+                    CheckRopeAttachment();
+                }
+            }
+            Vector2 releaseVelocity = player.Velocity;
+            bool wasAttached = player.Attached;
+            Step(1, grip);
+            Check(wasAttached && !player.Attached && fastest > 8f
+                && Vector2.Dot(releaseVelocity, player.Velocity) > releaseVelocity.sqrMagnitude * .83f,
+                "Forward pumping builds speed and releasing preserves momentum");
+            Vector2 secondGrip = grip;
+            float nearest = BloomPlayer.GrappleRange;
+            foreach (var candidate in arena.Anchors)
+            {
+                float distance = Vector2.Distance(candidate, player.Position);
+                if (distance < .65f || distance >= nearest || candidate == grip || !arena.ClearPath(player.Position, candidate)) continue;
+                secondGrip = candidate;
+                nearest = distance;
+            }
+            Check(secondGrip != grip && CatchRope(secondGrip, Vector2.right, advanceRun: true) > 0,
+                "A fresh aimed throw can chain onto another node in flight");
+
+            game.Pause();
+            Vector2 pausePosition = player.Position;
+            float pauseTime = game.Elapsed;
+            Step(1, secondGrip);
+            Check(game.State == BloomGame.Phase.Paused && player.Position == pausePosition && game.Elapsed == pauseTime,
+                "Pause freezes the aerial simulation");
+            yield return Capture("Bloom-town-overview.png");
+            game.Resume();
+
+            arena.Generate(37185, BloomStopKind.Reservoir);
+            var wall = arena.Dividers[0];
+            var blocked = new Vector2(wall.X - .65f, wall.GapLow - .8f);
+            int hitPoints = player.Health;
+            player.EnterStop(blocked, hitPoints);
+            StepPlayer(1, blocked + Vector2.right * 7f, dash: true);
+            for (int i = 0; i < 5; i++) StepPlayer(1, blocked + Vector2.right * 7f);
+            Check(player.Position.x < wall.X - BloomPlayer.Radius && player.Velocity.x < 0f
+                && player.Health == hitPoints, "A solid partition deflects the dash without damaging the suit");
+            var opening = new Vector2(wall.X - 1.1f, (wall.GapLow + wall.GapHigh) * .5f);
+            player.EnterStop(opening, hitPoints);
+            StepPlayer(1, opening + Vector2.right * 6f, dash: true);
+            for (int i = 0; i < 18; i++) StepPlayer(1, opening + Vector2.right * 6f);
+            Check(player.Position.x > wall.X + .8f && arena.AreaAt(player.Position.x) == 1,
+                "Dashing through a generated opening reaches the next area at a later stop");
+
+            game.StartRun(37185);
+            int visible = 0;
+            for (int i = 0; i < game.Fuel.Count; i++)
+                if (game.Fuel.PositionAt(i, true).HasValue) visible++;
+            Check(visible > 0 && visible < game.Fuel.Count, "A stop reveals nearby fuel and leaves distant caches to discover");
+            var firstCache = arena.CacheSites[0];
+            player.EnterStop(firstCache, hitPoints, arena.Floor, streetMap: true);
+            for (int i = 0; i < 15; i++) Step(0, firstCache);
+            Check(combat.Fuel == 1 && game.Fuel.CollectedCount == 1, "Flying through a cache collects its fuel only once");
+            var loot = arena.SupplySites[0];
+            player.EnterStop(loot, hitPoints, arena.Floor, streetMap: true);
+            for (int i = 0; i < 52; i++) Step(0, loot);
+            Check(game.Gear.NearbyAction == "OPEN CASE" && game.Gear.EquipmentCount == 0,
+                "A sealed equipment case can be reached in town");
+            yield return Capture("Bloom-case-closed.png", playerZoom: 2.35f);
+            Step(0, loot, interact: true);
+            for (int i = 0; i < 28; i++) Step(0, loot);
+            Check(game.Gear.OpenedCount == 1 && game.Gear.UsedCount == 0 && game.Gear.EquipmentCount == 0
+                && game.Gear.NearbyAction != "OPEN CASE", "One interaction opens the case and reveals the equipment");
+            CheckMeshArt("Town pickups and characters retain their editable placeholder meshes");
+            yield return Capture("Bloom-case-open.png", playerZoom: 2.35f);
+            Step(0, loot, interact: true);
+            Check(game.Gear.EquipmentCount == 1 && game.Gear.UsedCount == 1 &&
+                (game.Gear.SwingBonus > 0 || game.Gear.FireMultiplier > 1 || game.Gear.DashMultiplier < 1),
+                "A second interaction equips the item and applies its effect");
+            int originalLootSeed = game.Route.SeedAt(0, 0);
+            game.Gear.BeginStop(originalLootSeed);
+            OpenAndUse(loot);
+            Check(game.Gear.EquipmentCount == 1 && game.Gear.RankAt(0) == 2,
+                "A duplicate part upgrades the installed item instead of occupying a second slot");
+            game.Gear.BeginStop(originalLootSeed);
+            OpenAndUse(loot);
+            Check(game.Gear.RankAt(0) == 2 && game.Gear.UsedCount == 0,
+                "A rank II part leaves further duplicates available and keeps its capped rank");
+
+            BloomItem? originalItem = game.Gear.At(0);
+            for (int i = 1; i <= 25 && (game.Gear.EquipmentCount < 2 || game.Gear.At(0) == originalItem); i++)
+            {
+                game.Gear.BeginStop(originalLootSeed + i);
+                var item = game.Gear.ItemAt(0);
+                if (item != originalItem && item != game.Gear.At(1))
+                    OpenAndUse(loot);
+            }
+            Check(game.Gear.EquipmentCount == 2 && game.Gear.At(0) != originalItem,
+                "A third distinct part replaces the oldest equipped item");
+
+            int repair = -1;
+            for (int i = 0; i < game.Gear.Count; i++)
+                if (game.Gear.ItemAt(i) == BloomItem.Repair) repair = i;
+            if (repair >= 0)
+            {
+                var position = arena.SupplySites[repair];
+                player.EnterStop(position, 2, arena.Floor, streetMap: true);
+                OpenAndUse(position);
+            }
+            Check(repair >= 0 && player.Health == 4, "A repair case restores two suit points");
+            player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
+            Step(0, arena.Exit, interact: true);
+            Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
+
+            game.StartRun(swingSeed);
+            for (int i = 0; i < 7 && game.State == BloomGame.Phase.Playing; i++)
+            {
+                player.Hurt(1, player.Position + Vector2.right);
+                for (int j = 0; j < 125 && game.State == BloomGame.Phase.Playing; j++)
+                    Step(0, player.Position + Vector2.up);
+            }
+            Check(game.State == BloomGame.Phase.Lost, "A depleted suit triggers the loss screen");
+            game.StartRun();
+            Check(game.State == BloomGame.Phase.Playing && game.Stop == BloomStopKind.Town
+                && player.Health == player.MaxHealth && combat.Kills == 0 && game.Gear.EquipmentCount == 0
+                && game.Gear.OpenedCount == 0 && course.Seed != swingSeed, "Retry resets the run and generates a fresh route");
+
+            var completedBranches = new System.Collections.Generic.HashSet<BloomStopKind>();
+            for (int seed = 28417; seed < 28437 && completedBranches.Count < 4; seed++)
+            {
+                var example = new BloomRoute();
+                example.Generate(seed);
+                for (int option = 0; option < 2; option++)
+                    if (completedBranches.Add(example.StopAt(1, option)))
+                        yield return SimulateCampaign(seed, option, completedBranches.Count == 1);
+            }
+            Check(completedBranches.Count == 4, "All four selectable stops are covered by full trips");
+
+            Debug.Log(failures == 0 ? "BLOOM_PLAYTEST_OK" : $"BLOOM_PLAYTEST_FAILED ({failures} checks)");
+            AudioListener.pause = false;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit(failures == 0 ? 0 : 1);
+#endif
+        }
+
+        private int DiscoveredFuelCount()
+        {
+            int found = 0;
+            for (int i = 0; i < game.Fuel.Count; i++)
+                if (game.Fuel.PositionAt(i, true).HasValue) found++;
+            return found;
+        }
+
+        private IEnumerator CheckSwingMelee(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var arena = game.Arena;
+            var combat = game.Combat;
+            Vector2 hook = Vector2.zero;
+            Vector2 steer = Vector2.zero;
+            Vector2 target = Vector2.zero;
+            int contactTick = -1;
+            var trace = new Vector2[144];
+            foreach (Vector2 candidate in arena.Anchors)
+            {
+                Vector2 radial = (arena.Spawn - candidate).normalized;
+                if (Vector2.Distance(arena.Spawn, candidate) >= BloomPlayer.GrappleRange ||
+                    !arena.ClearPath(arena.Spawn, candidate)) continue;
+                Vector2 tangent = new Vector2(-radial.y, radial.x);
+                foreach (Vector2 direction in new[] { tangent, -tangent })
+                {
+                    player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
+                    player.SetTestStreetInput(Vector2.zero, candidate, false);
+                    int caughtAt = -1;
+                    for (int i = 0; i < trace.Length; i++)
+                    {
+                        player.SetTestStreetInput(direction, candidate, true);
+                        player.Step(Tick, arena);
+                        trace[i] = player.Position;
+                        if (player.CurrentAnchor != candidate)
+                        {
+                            if (caughtAt >= 0 || !player.RopeInFlight) break;
+                            continue;
+                        }
+                        if (caughtAt < 0) caughtAt = i;
+                        if (i - caughtAt < 32 || !player.SwingingForMelee ||
+                            Vector2.Distance(trace[i - 24], player.Position) < 1.45f ||
+                            !arena.Street.Walkable(player.Position, .44f)) continue;
+                        hook = candidate;
+                        steer = direction;
+                        target = player.Position;
+                        contactTick = i;
+                        break;
+                    }
+                    if (contactTick >= 0) break;
+                }
+                if (contactTick >= 0) break;
+            }
+            Check(contactTick >= 0, "A roof-edge hook supports a moving swing on the opening street");
+            if (contactTick < 0) yield break;
+
+            bool roofBlocksTravel = false;
+            bool groundDashBlocked = false;
+            foreach (var building in arena.Street.Buildings)
+            {
+                Vector2 edge = building.Outline[1] - building.Outline[0];
+                Vector2 normal = new Vector2(-edge.y, edge.x).normalized;
+                Vector2 facade = building.Outline[0] + edge * .5f;
+                Vector2 approach = facade + normal * .8f;
+                Vector2 inside = facade - normal * .45f;
+                if (!arena.Street.Walkable(approach, BloomPlayer.Radius) || arena.Street.Walkable(inside, 0f)) continue;
+                Vector2 blocked = arena.Street.Move(approach, inside - approach, BloomPlayer.Radius);
+                float clearance = Vector2.Dot(blocked - facade, normal);
+                roofBlocksTravel = arena.Street.Walkable(blocked, BloomPlayer.Radius) && clearance >= BloomPlayer.Radius - .005f
+                    && clearance < .55f;
+                player.EnterStop(approach, player.MaxHealth, arena.Floor, streetMap: true);
+                groundDashBlocked = true;
+                for (int i = 0; i < 45; i++)
+                {
+                    player.SetTestStreetInput(-normal, inside, false, dashPressed: i == 0);
+                    player.Step(Tick, arena);
+                    groundDashBlocked &= !player.StreetAirborne &&
+                        Vector2.Dot(player.Position - facade, normal) >= BloomPlayer.Radius - .005f;
+                }
+                break;
+            }
+            Check(roofBlocksTravel, "A solid roof stops the player at its facade");
+            Check(groundDashBlocked, "A ground dash still stops at the house facade");
+
+            game.StartRun(seed);
+            bool attackedOnEmptySwing = false;
+            for (int i = 0; i <= contactTick - 24; i++)
+            {
+                StepStreet(steer, hook, rope: true);
+                attackedOnEmptySwing |= combat.PlayerSwung;
+            }
+            Check(!attackedOnEmptySwing, "An empty street swing does not attack");
+            combat.AddTestRiser(target);
+            for (int i = contactTick - 23; i <= contactTick + 8; i++)
+            {
+                StepStreet(steer, hook, rope: true);
+                if (combat.PlayerAutomaticMeleeHit) break;
+            }
+            Check(player.Attached && combat.PlayerAutomaticMeleeHit && combat.MeleeActive && combat.Kills == 1,
+                "A roof-edge swing kills an enemy automatically with no manual attack input");
+            yield return Capture("Bloom-street-swing.png");
+
+            game.StartRun(seed);
+            for (int i = 0; i <= contactTick; i++) StepStreet(steer, hook, rope: true);
+            Vector2 velocity = player.Velocity;
+            StepStreet(steer, hook);
+            Check(!player.Attached && player.SwingingForMelee && Vector2.Dot(velocity, player.Velocity) > velocity.sqrMagnitude * .7f,
+                "Releasing a town grapple carries swing momentum down the street");
+            game.Pause();
+            yield return Capture("Bloom-street-overview.png");
+            game.Resume();
+        }
+
+        private void StepPlayer(float move, Vector2 aim, bool dash = false)
+        {
+            game.Player.SetTestInput(move, aim, false, dash);
+            game.Player.Step(Tick, game.Arena);
+        }
+
+        private IEnumerator CheckRoofFlight(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var arena = game.Arena;
+            var street = arena.Street;
+            Vector2 launch = default;
+            Vector2 hook = default;
+            float turn = 0f;
+            int roofTick = -1;
+            bool crossed = false;
+
+            foreach (Vector2 anchor in arena.Anchors)
+            {
+                for (int ray = 0; ray < 12 && !crossed; ray++)
+                {
+                    float angle = ray * Mathf.PI / 6f;
+                    Vector2 start = anchor + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 3.4f;
+                    if (!street.Walkable(start, BloomPlayer.Radius) || !street.ClearPath(start, anchor)) continue;
+                    foreach (float direction in new[] { 1f, -1f })
+                    {
+                        player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+                        player.SetTestStreetInput(Vector2.zero, anchor, false);
+                        if (CatchRope(anchor, RoofTangent(start, anchor, direction)) == 0) continue;
+                        int entry = -1;
+                        Vector2 entered = default;
+                        for (int i = 0; i < 210; i++)
+                        {
+                            FlyAroundRoof(anchor, direction);
+                            if (player.CurrentAnchor != anchor || !player.StreetAirborne) break;
+                            if (entry < 0 && !street.Walkable(player.Position, 0f))
+                            {
+                                entry = i;
+                                entered = player.Position;
+                            }
+                            if (entry < 0 || !street.Walkable(player.Position, BloomPlayer.Radius) ||
+                                (player.Position - entered).sqrMagnitude < 1f) continue;
+                            launch = start;
+                            hook = anchor;
+                            turn = direction;
+                            roofTick = entry;
+                            crossed = true;
+                            break;
+                        }
+                        if (crossed) break;
+                    }
+                }
+                if (crossed) break;
+            }
+
+            Check(crossed, "A held swing crosses a house without cutting the rope");
+            if (!crossed) yield break;
+
+            player.EnterStop(launch, player.MaxHealth, arena.Floor, streetMap: true);
+            player.SetTestStreetInput(Vector2.zero, hook, false);
+            if (CatchRope(hook, RoofTangent(launch, hook, turn)) == 0)
+            {
+                Check(false, "The same rooftop approach repeats its aimed catch");
+                yield break;
+            }
+            for (int i = 0; i <= roofTick; i++) FlyAroundRoof(hook, turn);
+            yield return Capture("Bloom-rooftop-flight.png");
+            player.SetTestStreetInput(Vector2.zero, hook, false);
+            player.Step(Tick, arena);
+            bool releasedInFlight = !player.Attached && player.StreetAirborne;
+            bool remainedClear = player.StreetAirborne || street.Walkable(player.Position, BloomPlayer.Radius);
+            for (int i = 0; i < 360 && player.StreetAirborne; i++)
+            {
+                player.SetTestStreetInput(Vector2.zero, hook, false);
+                player.Step(Tick, arena);
+                remainedClear &= player.StreetAirborne || street.Walkable(player.Position, BloomPlayer.Radius);
+            }
+            Check(releasedInFlight && remainedClear && !player.StreetAirborne && player.Grounded &&
+                street.Walkable(player.Position, BloomPlayer.Radius),
+                "Releasing over a house carries flight and lands safely without input");
+        }
+
+        private void FlyAroundRoof(Vector2 hook, float direction)
+        {
+            var player = game.Player;
+            player.SetTestStreetInput(RoofTangent(player.Position, hook, direction), hook, true);
+            player.Step(Tick, game.Arena);
+        }
+
+        private static Vector2 RoofTangent(Vector2 position, Vector2 hook, float turn)
+        {
+            Vector2 radial = (position - hook).normalized;
+            return new Vector2(-radial.y, radial.x) * turn;
+        }
+
+        private void CheckStreetHooks(int seed)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var player = game.Player;
+            int reachable = 0;
+            bool longerRopeUsed = false;
+            float[] ranges = { 12.5f, 7.5f, 4.2f, 2f, 1.1f };
+            foreach (Vector2 hook in arena.Anchors)
+            {
+                bool grabbed = false;
+                foreach (float distance in ranges)
+                {
+                    for (int ray = 0; ray < 24; ray++)
+                    {
+                        float angle = ray * Mathf.PI / 12f;
+                        var radial = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                        Vector2 start = hook + radial * distance;
+                        if (!arena.Street.Walkable(start, BloomPlayer.Radius) || !arena.ClearPath(start, hook)) continue;
+                        player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+                        player.SetTestStreetInput(Vector2.zero, hook, false);
+                        Vector2 aim = hook + new Vector2(-radial.y, radial.x) * .30f;
+                        if (CatchRope(hook, Vector2.zero, aim: aim) <= 1) continue;
+                        grabbed = true;
+                        reachable++;
+                        longerRopeUsed |= distance > BloomPlayer.GrappleRange;
+                        break;
+                    }
+                    if (grabbed) break;
+                }
+            }
+
+            Check(reachable == arena.Anchors.Length && reachable > 0,
+                "An aimed throw can catch every house hook from open ground with a slightly offset ray");
+            Check(longerRopeUsed, "The town rope reaches hooks beyond the side-view range");
+        }
+
+        private IEnumerator CheckFreelyAimedRope(int seed)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var player = game.Player;
+            var origin = arena.Spawn;
+            if (!FindEmptyShot(origin, 4.6f, out Vector2 direction))
+            {
+                Check(false, "Town has an unobstructed off-hook shot from the opening street");
+                yield break;
+            }
+
+            Vector2 aim = origin + direction * 8f;
+            TickGrapple(Vector2.zero, aim, false);
+            TickGrapple(Vector2.zero, aim, true);
+            Vector2 firstTip = player.RopeTipPosition;
+            bool airborneTip = player.RopeInFlight && !player.Attached &&
+                Vector2.Dot(firstTip - origin, direction) > .12f;
+            Vector2 turnedAim = origin + new Vector2(-direction.y, direction.x) * 8f;
+            for (int i = 0; i < 5; i++) TickGrapple(Vector2.zero, turnedAim, true);
+
+            Vector2 endpoint = player.RopeTipPosition;
+            Vector2 ray = endpoint - origin;
+            player.Present(1f);
+            var line = game.transform.Find("Bloom World/Tension line");
+            var renderer = line?.GetComponentInChildren<MeshRenderer>();
+            var tip = game.transform.Find("Bloom World/Rope Tip");
+            var tipRenderer = tip?.GetComponentInChildren<MeshRenderer>();
+            Check(airborneTip && player.RopeInFlight && !player.Attached &&
+                Vector2.Dot(endpoint - firstTip, direction) > 1.2f &&
+                Mathf.Abs(direction.x * ray.y - direction.y * ray.x) < .06f &&
+                renderer != null && renderer.enabled &&
+                Vector2.Distance(endpoint, line.TransformPoint(new Vector3(.5f, 0, 0))) < .06f &&
+                tipRenderer != null && tipRenderer.enabled && Vector2.Distance(endpoint, tip.position) < .06f,
+                "An off-hook throw renders along its original mouse ray over several ticks");
+            yield return Capture("Bloom-rope-throw.png", playerZoom: 4.4f);
+
+            TickGrapple(Vector2.zero, turnedAim, false);
+            Check(!player.RopeInFlight && !player.Attached, "Releasing during flight cancels the rope before it can latch");
+
+            bool rangeFixture = FindDistantShot(blockedByRoof: false, out Vector2 remote,
+                out Vector2 distant, out Vector2 followUp);
+            Check(rangeFixture, "Town has a clear line to a hook outside rope range");
+            if (rangeFixture)
+            {
+                player.EnterStop(remote, player.MaxHealth, arena.Floor, streetMap: true);
+                TickGrapple(Vector2.zero, distant, false);
+                var tooFar = MeasureMiss(remote, distant);
+                Check(tooFar.Flew && tooFar.Cleared &&
+                    tooFar.Travel >= player.CurrentGrappleRange - 1.1f &&
+                    tooFar.Travel <= player.CurrentGrappleRange + .62f,
+                    "A clear shot travels to maximum range without catching a distant hook");
+
+                bool stayedIdle = true;
+                for (int i = 0; i < 55 && stayedIdle; i++)
+                {
+                    TickGrapple(Vector2.zero, followUp, true);
+                    stayedIdle = !player.RopeInFlight && !player.Attached;
+                }
+                TickGrapple(Vector2.zero, followUp, false);
+                Check(stayedIdle && CatchRope(followUp, Vector2.zero) > 1,
+                    "A missed shot stays idle while held and a new press throws again");
+            }
+
+            bool roofFixture = FindDistantShot(blockedByRoof: true, out Vector2 behindRoof,
+                out Vector2 screened, out _);
+            Check(roofFixture, "Town has an in-range hook screened by a house");
+            if (roofFixture)
+            {
+                player.EnterStop(behindRoof, player.MaxHealth, arena.Floor, streetMap: true);
+                TickGrapple(Vector2.zero, screened, false);
+                var blocked = MeasureMiss(behindRoof, screened);
+                Check(blocked.Flew && blocked.Cleared && blocked.Travel < Vector2.Distance(behindRoof, screened) - .45f,
+                    "A ground-level throw stops at a solid roof before the screened hook");
+                TickGrapple(Vector2.zero, screened, false);
+            }
+        }
+
+        private bool FindEmptyShot(Vector2 start, float length, out Vector2 direction)
+        {
+            for (int ray = 0; ray < 48; ray++)
+            {
+                float angle = .27f + ray * (Mathf.PI / 24f);
+                var candidate = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                Vector2 end = start + candidate * length;
+                if (Mathf.Abs(candidate.x) < .15f || Mathf.Abs(candidate.y) < .15f ||
+                    !game.Arena.ClearPath(start, end) || ShotPassesAnotherHook(start, end, null))
+                    continue;
+                direction = candidate;
+                return true;
+            }
+
+            direction = Vector2.zero;
+            return false;
+        }
+
+        private bool FindDistantShot(bool blockedByRoof, out Vector2 start, out Vector2 target, out Vector2 followUp)
+        {
+            var arena = game.Arena;
+            var street = arena.Street;
+            float range = game.Player.CurrentGrappleRange;
+            float distance = blockedByRoof ? 6f : range + 1.7f;
+            foreach (Vector2 hook in arena.Anchors)
+            {
+                for (int ray = 0; ray < 32; ray++)
+                {
+                    float angle = ray * (Mathf.PI / 16f);
+                    var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                    Vector2 candidate = hook + direction * distance;
+                    if (!street.Walkable(candidate, BloomPlayer.Radius) ||
+                        !street.ClearPath(candidate, hook, ignoreRoofs: true) ||
+                        arena.ClearPath(candidate, hook) == blockedByRoof ||
+                        ShotPassesAnotherHook(candidate, hook, hook))
+                        continue;
+
+                    // Give the visible tip room to travel before reaching a nearby facade.
+                    if (blockedByRoof)
+                    {
+                        if (!arena.ClearPath(candidate, candidate - direction * 1.25f)) continue;
+                        start = candidate;
+                        target = hook;
+                        followUp = Vector2.zero;
+                        return true;
+                    }
+
+                    foreach (Vector2 other in arena.Anchors)
+                    {
+                        float gap = Vector2.Distance(candidate, other);
+                        if (other == hook || gap <= 1.8f || gap >= range - 1f ||
+                            !arena.ClearPath(candidate, other) || ShotPassesAnotherHook(candidate, other, other)) continue;
+                        start = candidate;
+                        target = hook;
+                        followUp = other;
+                        return true;
+                    }
+                }
+            }
+
+            start = target = followUp = Vector2.zero;
+            return false;
+        }
+
+        private bool ShotPassesAnotherHook(Vector2 start, Vector2 end, Vector2? target)
+        {
+            Vector2 ray = end - start;
+            foreach (Vector2 hook in game.Arena.Anchors)
+            {
+                if (target.HasValue && hook == target.Value) continue;
+                float t = Mathf.Clamp01(Vector2.Dot(hook - start, ray) / ray.sqrMagnitude);
+                if ((hook - start - ray * t).sqrMagnitude < .65f * .65f) return true;
+            }
+            return false;
+        }
+
+        private (bool Flew, bool Cleared, float Travel) MeasureMiss(Vector2 start, Vector2 aim)
+        {
+            var player = game.Player;
+            Vector2 direction = (aim - start).normalized;
+            bool flew = false;
+            float travel = 0f;
+            for (int i = 0; i < 80 && !player.Attached; i++)
+            {
+                TickGrapple(Vector2.zero, aim, true);
+                if (!player.RopeInFlight) break;
+                flew = true;
+                travel = Mathf.Max(travel, Vector2.Dot(player.RopeTipPosition - start, direction));
+            }
+            return (flew, !player.RopeInFlight && !player.Attached, travel);
+        }
+
+        private int CatchRope(Vector2 anchor, Vector2 movement, bool advanceRun = false, Vector2? aim = null)
+        {
+            var player = game.Player;
+            for (int tick = 1; tick <= 60; tick++)
+            {
+                TickGrapple(movement, aim ?? anchor, true, advanceRun);
+                if (player.Attached) return player.CurrentAnchor == anchor ? tick : 0;
+                if (!player.RopeInFlight) break;
+            }
+            return 0;
+        }
+
+        private void TickGrapple(Vector2 movement, Vector2 aim, bool held, bool advanceRun = false)
+        {
+            var player = game.Player;
+            var arena = game.Arena;
+            if (arena.IsStreetMap)
+                player.SetTestStreetInput(movement, aim, held);
+            else
+                player.SetTestInput(movement.x, aim, held);
+            if (advanceRun)
+                game.StepRun(Tick);
+            else
+                player.Step(Tick, arena);
+        }
+
+        private void CheckStreetMomentum(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var arena = game.Arena;
+            Vector2 hook = arena.Anchors[0];
+
+            var quick = MeasureStreetHold(hook, 30);
+            var sustained = MeasureStreetHold(hook, 114);
+            Debug.Log($"BLOOM_HOLD short={quick.Speed:0.00}/{quick.Distance:0.00} " +
+                $"sustained={sustained.Speed:0.00}/{sustained.Distance:0.00} " +
+                $"charge={quick.Charge:0.00}/{sustained.Charge:0.00}");
+            Check(quick.Caught && sustained.Caught && sustained.Charge > quick.Charge + .18f
+                && sustained.Speed > quick.Speed + 5f && sustained.Speed > 10f
+                && sustained.Distance > quick.Distance + 1.3f,
+                "A sustained hold builds more swing charge, speed and launch distance than a short hold");
+            Check(quick.TangentRelease && sustained.TangentRelease && sustained.Decays,
+                "Releasing follows the previewed tangent at the held speed, then coasts and slows");
+
+            player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
+            player.SetTestStreetInput(Vector2.zero, hook, false);
+            bool caughtForTurn = CatchRope(hook, Vector2.right) > 0;
+            Vector2 lastRadial = (player.Position - hook).normalized;
+            float turn = 0f;
+            float furthestTurn = 0f;
+            for (int i = 0; i < 128; i++)
+            {
+                player.SetTestStreetInput(Vector2.right, hook, true);
+                player.Step(Tick, arena);
+                if (player.CurrentAnchor != hook) break;
+                Vector2 radial = (player.Position - hook).normalized;
+                turn += Mathf.Atan2(lastRadial.x * radial.y - lastRadial.y * radial.x, Vector2.Dot(lastRadial, radial));
+                furthestTurn = Mathf.Max(furthestTurn, Mathf.Abs(turn));
+                lastRadial = radial;
+            }
+
+            Vector2 expected = player.SwingReleaseVelocity;
+            bool continuedOrbit = caughtForTurn && player.CurrentAnchor == hook && Mathf.Abs(turn) > Mathf.PI * .5f
+                && Mathf.Abs(turn) >= furthestTurn - .08f && expected.magnitude > 9f;
+            player.SetTestStreetInput(Vector2.right, hook, false);
+            player.Step(Tick, arena);
+            Check(continuedOrbit, "Holding one movement direction sustains the orbit beyond a quarter turn");
+            Check(continuedOrbit && !player.Attached && player.CarryingSwingMomentum &&
+                Vector2.Distance(player.Velocity, expected) < .18f && player.Velocity.magnitude <= expected.magnitude + .04f,
+                "Holding movement during release preserves the tangent without a speed kick");
+        }
+
+        private (bool Caught, float Charge, float Speed, float Distance, bool TangentRelease, bool Decays)
+            MeasureStreetHold(Vector2 hook, int holdTicks)
+        {
+            var arena = game.Arena;
+            var player = game.Player;
+            player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
+            player.SetTestStreetInput(Vector2.zero, hook, false);
+            bool enteredHold = CatchRope(hook, Vector2.zero) > 0;
+            for (int i = 0; i < holdTicks; i++)
+            {
+                player.SetTestStreetInput(Vector2.zero, hook, true);
+                player.Step(Tick, arena);
+            }
+
+            bool caught = enteredHold && player.CurrentAnchor == hook;
+            float charge = player.SwingCharge;
+            Vector2 expected = player.SwingReleaseVelocity;
+            float heldSpeed = player.Velocity.magnitude;
+            Vector2 radial = (player.Position - hook).normalized;
+            Vector2 launch = player.Position;
+            player.SetTestStreetInput(Vector2.zero, hook, false);
+            player.Step(Tick, arena);
+            float releaseSpeed = player.Velocity.magnitude;
+            bool tangent = caught && !player.Attached && player.SwingCharge <= .001f && expected.sqrMagnitude > .1f
+                && Mathf.Abs(Vector2.Dot(expected, radial)) < .12f
+                && Vector2.Distance(player.Velocity, expected) < .10f
+                && releaseSpeed <= Mathf.Min(heldSpeed, expected.magnitude) + .04f;
+            for (int i = 1; i < 36; i++) player.Step(Tick, arena);
+
+            float distance = Vector2.Dot(player.Position - launch, expected.normalized);
+            float coastSpeed = player.Velocity.magnitude;
+            bool decays = coastSpeed + .25f < releaseSpeed && coastSpeed > releaseSpeed * .75f;
+            return (caught, charge, releaseSpeed, distance, tangent, decays);
+        }
+
+        private void CheckSideHoldOnly(int seed)
+        {
+            game.StartSideTest(seed);
+            var arena = game.Arena;
+            var player = game.Player;
+            Vector2 hook = arena.Anchors[0];
+            Vector2 start = hook - Vector2.up * 3.2f;
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: false);
+            player.SetTestInput(0f, hook, false);
+            bool beganSwing = CatchRope(hook, Vector2.zero) > 0;
+            float earlyCharge = 0f;
+            for (int i = 0; i < 96; i++)
+            {
+                player.SetTestInput(0f, hook, true);
+                player.Step(Tick, arena);
+                if (i == 20) earlyCharge = player.SwingCharge;
+            }
+
+            Check(beganSwing && player.CurrentAnchor == hook && player.SwingCharge > earlyCharge + .12f
+                && player.SwingReleaseVelocity.magnitude > 4f,
+                "Holding a side-view hook directly overhead builds momentum with neutral movement input");
+        }
+
+        private IEnumerator CheckFuelScavenging(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var arena = game.Arena;
+            var fuel = game.Fuel;
+            var combat = game.Combat;
+            bool mixedSources = fuel.Count > 2 && !fuel.IsReserve(0) && !fuel.IsReserve(1) && fuel.IsReserve(2);
+            Check(mixedSources, "Town has quick fly-through pickups and reserves to search");
+            if (!mixedSources) yield break;
+
+            int fromStreet = DiscoveredFuelCount();
+            Vector2 hook = arena.Anchors[0];
+            int throwTicks = CatchRope(hook, Vector2.zero, advanceRun: true);
+            Check(throwTicks > 1 && player.StreetAirborne && DiscoveredFuelCount() > fromStreet,
+                "A town swing scouts reserves beyond the street-level view");
+
+            Vector2 reserve = arena.CacheSites[2];
+            player.EnterStop(reserve, player.MaxHealth, arena.Floor, streetMap: true);
+            for (int i = 0; i < 24; i++) StepStreet(Vector2.zero, reserve);
+            Check(fuel.NearbyReserve && combat.Fuel == 0, "Staying beside a reserve leaves it sealed until interaction");
+
+            StepStreet(Vector2.zero, reserve, interact: true);
+            for (int i = 0; i < 30; i++) StepStreet(Vector2.zero, reserve);
+            Check(fuel.Siphoning && fuel.SiphonProgress > 0f && fuel.SiphonProgress < 1f && combat.Fuel == 0,
+                "Starting a siphon takes time and exposes progress");
+            yield return Capture("Bloom-siphoning.png");
+
+            player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, reserve);
+            Check(!fuel.Siphoning && fuel.SiphonProgress == 0f && combat.Fuel == 0,
+                "Leaving a reserve interrupts the siphon without spending its fuel");
+
+            player.EnterStop(reserve, player.MaxHealth, arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, reserve, interact: true);
+            for (int i = 0; i < 140; i++) StepStreet(Vector2.zero, reserve, interact: i == 40 || i == 120);
+            Check(!fuel.Siphoning && !fuel.NearbyReserve && combat.Fuel == 1 && fuel.CollectedCount == 1,
+                "Finishing a siphon grants exactly one fuel, even with repeated interact input");
+        }
+
+        private IEnumerator SimulateCampaign(int seed, int branch, bool record)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var combat = game.Combat;
+            var arena = game.Arena;
+            bool risers = false, skimmers = false, struck = false, hostileShot = false;
+            bool sawFuelSearch = true;
+            bool capturedCombat = false;
+            int[] choices = { 0, branch, 0 };
+
+            for (int leg = 0; leg < BloomRoute.LegCount; leg++)
+            {
+                if (game.State != (leg == 0 ? BloomGame.Phase.Playing : BloomGame.Phase.Route)) break;
+                int carryLevel = combat.Level;
+                int carryKills = combat.Kills;
+                int carryHealth = player.Health;
+                int carryEquipment = game.Gear.EquipmentCount;
+                if (leg > 0)
+                {
+                    if (record && leg == 1) yield return Capture("Bloom-route.png");
+                    game.ChooseStop(choices[leg]);
+                }
+                Check(combat.Level == carryLevel && combat.Kills == carryKills && player.Health == carryHealth
+                    && combat.Fuel == 0 && game.Route.ChosenAt(leg) == choices[leg]
+                    && game.Gear.EquipmentCount == carryEquipment,
+                    $"Seed {seed} leg {leg + 1} carries the build and resets local fuel");
+
+                float patrol = arena.Spawn.x + 7f;
+                int direction = 1;
+                for (int i = 0; i < 18000 && game.State == BloomGame.Phase.Playing; i++)
+                {
+                    if (Mathf.Abs(player.Position.x - patrol) < 1.6f)
+                    {
+                        if (patrol > arena.Right - 12f || patrol < arena.Left + 10f) direction = -direction;
+                        patrol += 14f * direction;
+                    }
+
+                    Vector2 target = new Vector2(patrol, arena.Floor + 4.1f);
+                    bool travel = true;
+                    if (combat.StopCleared)
+                        target = arena.Exit;
+                    else if (combat.BossPosition is Vector2 boss)
+                    {
+                        Vector2 offset = player.Position - boss;
+                        float side = offset.x < 0 ? -1f : 1f;
+                        target = boss + new Vector2(side * 1.65f, -1.2f);
+                        travel = false;
+                    }
+                    else if (leg < BloomRoute.FinalLeg)
+                    {
+                        if (leg == 0 && game.Gear.UsedCount == 0)
+                            target = arena.SupplySites[0];
+                        else if (NearestCache() is Vector2 cell)
+                            target = cell;
+                        travel = false;
+                    }
+                    Navigate(target, travel, interact: combat.StopCleared
+                        || (leg == 0 && (game.Gear.UsedCount == 0 || game.Fuel.NearbyReserve || game.Fuel.Siphoning)));
+
+                    if (i % 15 == 0)
+                    {
+                        risers |= combat.RisingEnemyCount > 0;
+                        skimmers |= combat.SkimmerCount > 0;
+                        hostileShot |= combat.EnemyProjectileCount > 0;
+                    }
+                    struck |= combat.PlayerMeleeHit;
+                    if (record && !capturedCombat && combat.EnemyProjectileCount > 0 && combat.EnemyCount >= 2)
+                    {
+                        capturedCombat = true;
+                        yield return Capture("Bloom-action.png");
+                    }
+                    if (i % 600 == 0)
+                    {
+                        if (i % 3600 == 0)
+                            Debug.Log($"BLOOM_RUN {seed}/{leg + 1} t={i * Tick:0.0} pos={player.Position} hp={player.Health} fuel={combat.Fuel} lv={combat.Level} boss={combat.BossHealthFraction:0.00}");
+                        game.UpdateCamera(.12f);
+                        yield return null;
+                    }
+                }
+
+                bool final = leg == BloomRoute.FinalLeg;
+                if (game.State != BloomGame.Phase.Departing)
+                    Debug.Log($"BLOOM_RESULT {seed}/{leg + 1} {game.Stop}: {game.State}, hp={player.Health}, boss={combat.BossHealthFraction:0.00}");
+                if (!final)
+                {
+                    int neighborhoods = 0;
+                    for (int area = 0; area < arena.AreaCount; area++)
+                        if (game.VisitedArea(area)) neighborhoods++;
+                    sawFuelSearch &= game.Fuel.CollectedCount == combat.FuelRequired && neighborhoods >= 2;
+                }
+                Check(combat.StopCleared && (final ? combat.BossDefeated : combat.Fuel == combat.FuelRequired),
+                    $"Seed {seed} clears {game.Stop}");
+                Check(game.State == BloomGame.Phase.Departing,
+                    $"Seed {seed} can board at {game.Stop}");
+                if (game.State != BloomGame.Phase.Departing) break;
+                for (int i = 0; i < 320; i++) game.StepDeparture(Tick);
+                Check(game.State == (final ? BloomGame.Phase.Won : BloomGame.Phase.Route),
+                    $"Seed {seed} advances after {game.Stop}");
+                if (record && leg == 0) yield return Capture("Bloom-route-midrun.png");
+            }
+
+            Check(game.State == BloomGame.Phase.Won, $"Seed {seed} clears the whole road trip");
+            Check(sawFuelSearch && game.Gear.EquipmentCount > 0,
+                $"Seed {seed} finds fuel across areas and carries equipment into the finale");
+            if (!record) yield break;
+            Check(risers && skimmers && struck && hostileShot, "The trip combines aimed melee with distinct enemy attacks");
+            CheckMeshArt("Road encounters, pickups and effects retain their simple mesh visuals");
+            Check(game.HeavyUnlocked, "A completed road trip unlocks the heavy strike");
+            yield return Capture("Bloom-extracted.png");
+        }
+
+        private Vector2? NearestCache()
+        {
+            float best = float.PositiveInfinity;
+            Vector2? result = null;
+            for (int i = 0; i < game.Fuel.Count; i++)
+            {
+                if (game.Fuel.PositionAt(i, false) is not Vector2 position) continue;
+                float distance = (position - game.Player.Position).sqrMagnitude;
+                if (distance < best)
+                {
+                    best = distance;
+                    result = position;
+                }
+            }
+            return result;
+        }
+
+        private void Navigate(Vector2 target, bool travel, bool interact = false)
+        {
+            var player = game.Player;
+            var arena = game.Arena;
+            if (arena.IsStreetMap)
+            {
+                if (navigationStreet != arena.Street || --navigationTicks <= 0 ||
+                    (target - navigationTarget).sqrMagnitude > .55f ||
+                    (navigationWaypoint - player.Position).sqrMagnitude < .20f)
+                {
+                    navigationStreet = arena.Street;
+                    navigationTarget = target;
+                    navigationWaypoint = navigationStreet.NextWaypoint(player.Position, target, BloomPlayer.Radius);
+                    navigationTicks = 18;
+                }
+                Vector2 direction = Vector2.ClampMagnitude((navigationWaypoint - player.Position) * 1.45f, 1f);
+                bool attack = game.Combat.NearestEnemyPosition is Vector2 foe &&
+                    (foe - player.Position).sqrMagnitude < 3f * 3f && arena.ClearPath(player.Position, foe);
+                StepStreet(direction, attack ? game.Combat.NearestEnemyPosition.Value : target, interact: interact, melee: attack);
+                return;
+            }
+
+            int area = arena.AreaAt(player.Position.x);
+            int targetArea = arena.AreaAt(target.x);
+            if (area != targetArea && arena.Dividers.Length > 0)
+            {
+                bool right = area < targetArea;
+                var divider = arena.Dividers[right ? area : area - 1];
+                float middle = (divider.GapLow + divider.GapHigh) * .5f;
+                float side = right ? 1f : -1f;
+                bool aligned = player.Position.y >= divider.GapLow + 1.3f &&
+                    player.Position.y <= divider.GapHigh - 1.3f;
+                float offset = aligned ? 2.8f : -1.55f;
+                target = new Vector2(divider.X + side * offset, middle);
+                travel = true;
+            }
+            Vector2 delta = target - player.Position;
+            float steer = Mathf.Clamp(delta.x * .60f - player.Velocity.x * .10f, -1f, 1f);
+            var aim = target - player.Velocity * .095f;
+            bool dash = player.DashReady && (delta.y > 2.1f || delta.y < -4.25f ||
+                (travel ? delta.magnitude > 7f : delta.magnitude > 6.2f));
+            var enemy = game.Combat.BossPosition ?? game.Combat.NearestEnemyPosition;
+            bool melee = !dash && enemy is Vector2 threat &&
+                (threat - player.Position).sqrMagnitude <= 3.5f * 3.5f && arena.ClearPath(player.Position, threat);
+            Step(steer, melee ? enemy.Value : aim, dash: dash, interact: interact, melee: melee);
+        }
+
+        private void OpenAndUse(Vector2 site)
+        {
+            Step(0, site, interact: true);
+            Step(0, site);
+            Step(0, site, interact: true);
+        }
+
+        private void Step(float move, Vector2 aim, bool rope = false, bool dash = false,
+            bool interact = false, bool melee = false)
+        {
+            if (game.Arena.IsStreetMap)
+                game.Player.SetTestStreetInput(Vector2.right * move, aim, rope, dash, interact, melee);
+            else
+                game.Player.SetTestInput(move, aim, rope, dash, interact, melee);
+            game.StepRun(Tick);
+        }
+
+        private void StepStreet(Vector2 move, Vector2 aim, bool rope = false, bool dash = false,
+            bool interact = false, bool melee = false)
+        {
+            game.Player.SetTestStreetInput(move, aim, rope, dash, interact, melee);
+            game.StepRun(Tick);
+        }
+
+        private void CheckMeshArt(string description)
+        {
+            var filters = game.GetComponentsInChildren<MeshFilter>(true);
+            var capsule = Resources.GetBuiltinResource<Mesh>("Capsule.fbx");
+            bool correct = filters.Length > 20;
+            foreach (var sprite in game.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (sprite.name == "Crosswind pixel map") continue;
+                bool regularEnemy = false;
+                for (Transform parent = sprite.transform; parent != null && parent != game.transform; parent = parent.parent)
+                    if (parent.parent != null && parent.parent.name == "Enemies")
+                    {
+                        regularEnemy = parent.name == nameof(BloomVisualKind.Riser) || parent.name == nameof(BloomVisualKind.Skimmer);
+                        break;
+                    }
+                correct &= regularEnemy;
+            }
+            foreach (var filter in filters)
+            {
+                string shape = filter.sharedMesh == null ? "" : filter.sharedMesh.name;
+                correct &= shape == "Line" || shape == "Disc" || shape == "Ring" || shape == "Arc"
+                    || (filter.name == "Capsule" && filter.sharedMesh == capsule);
+            }
+            Check(correct, description);
+        }
+
+        private void CheckEnemySpriteAssignments()
+        {
+            var riser = game.Theme.GetStyle(BloomVisualKind.Riser).Prefab;
+            var skimmer = game.Theme.GetStyle(BloomVisualKind.Skimmer).Prefab;
+            Check((riser == null || riser.GetComponentInChildren<SpriteRenderer>()?.sprite != null) &&
+                (skimmer == null || skimmer.GetComponentInChildren<SpriteRenderer>()?.sprite != null) &&
+                (riser == null || skimmer == null || riser != skimmer),
+                "Regular enemy sprite imports are optional and use independent prefabs");
+            Check(game.Theme.GetStyle(BloomVisualKind.EliteRiser).Prefab == null &&
+                game.Theme.GetStyle(BloomVisualKind.EliteSkimmer).Prefab == null &&
+                game.Theme.GetStyle(BloomVisualKind.Warden).Prefab == null,
+                "Elite enemies and the Warden retain primitive visual settings");
+        }
+
+        private void CheckBasicPlayer()
+        {
+            var model = game.transform.Find("Bloom World/Player");
+            var body = model?.Find("Player Body/Capsule");
+            var filter = body?.GetComponent<MeshFilter>();
+            var renderer = body?.GetComponent<MeshRenderer>();
+            Check(model != null && model.childCount == 1 && filter != null && renderer != null
+                && filter.sharedMesh == Resources.GetBuiltinResource<Mesh>("Capsule.fbx"),
+                "The player is one built-in Unity capsule");
+        }
+
+        private void CheckThemeReplacement()
+        {
+            var temporaryTheme = ScriptableObject.CreateInstance<BloomTheme>();
+            var temporaryRoot = new GameObject("Preview test");
+            var template = new GameObject("Replacement visual");
+            template.AddComponent<BoxCollider2D>();
+            temporaryTheme.SetTestPrefab(BloomVisualKind.Riser, template);
+            var preview = new BloomPaint(temporaryRoot.transform, temporaryTheme);
+            var replacement = preview.Placeholder(preview.Root, "Riser", BloomVisualKind.Riser, Vector2.one,
+                new Vector2(.75f, .9f), 31);
+            var instance = replacement.transform.GetChild(0);
+            replacement.enabled = false;
+            Check(instance.name == "Replacement visual(Clone)" && !instance.GetComponent<BoxCollider2D>().enabled
+                && !replacement.transform.gameObject.activeSelf && replacement.transform.localPosition.x == 1f,
+                "A replacement prefab follows its placeholder and has no gameplay collider");
+            preview.Dispose();
+            Destroy(template);
+            Destroy(temporaryRoot);
+            Destroy(temporaryTheme);
+        }
+
+        private void CheckRopeAttachment()
+        {
+            var line = game.transform.Find("Bloom World/Tension line");
+            Vector2 center = game.Player.Position;
+            var anchor = game.Player.CurrentAnchor;
+            Vector2 expected = center + (anchor.GetValueOrDefault() - center).normalized * BloomPlayer.Radius;
+            Check(anchor.HasValue && line != null
+                && Vector2.Distance(expected, line.TransformPoint(new Vector3(-.5f, 0f, 0f))) < .025f,
+                "The visible rope starts at the player's collision boundary");
+        }
+
+        private static bool SameLayout(Vector2[] first, Vector2[] second)
+        {
+            if (first.Length != second.Length) return false;
+            for (int i = 0; i < first.Length; i++)
+                if (first[i] != second[i]) return false;
+            return true;
+        }
+
+        private static bool IsConnected(BloomArena arena)
+        {
+            Vector2[] anchors = arena.Anchors;
+            if (anchors.Length < 20) return false;
+            var seen = new bool[anchors.Length];
+            var pending = new System.Collections.Generic.Queue<int>();
+            seen[0] = true;
+            pending.Enqueue(0);
+            int reached = 0;
+            while (pending.Count > 0)
+            {
+                Vector2 pivot = anchors[pending.Dequeue()];
+                reached++;
+                for (int i = 0; i < anchors.Length; i++)
+                {
+                    if (seen[i] || Vector2.Distance(pivot, anchors[i]) > BloomPlayer.GrappleRange
+                        || !arena.ClearPath(pivot, anchors[i])) continue;
+                    seen[i] = true;
+                    pending.Enqueue(i);
+                }
+            }
+            return reached == anchors.Length;
+        }
+
+        private static bool CoversField(BloomArena arena)
+        {
+            for (float x = arena.Left; x <= arena.Right; x += 4f)
+            for (float y = arena.Floor; y <= arena.Ceiling; y += 3f)
+            {
+                bool seen = false;
+                foreach (Vector2 grip in arena.Anchors)
+                    seen |= Vector2.Distance(new Vector2(x, y), grip) <= BloomPlayer.GrappleRange
+                        && arena.ClearPath(new Vector2(x, y), grip);
+                if (!seen) return false;
+            }
+            return true;
+        }
+
+        private static bool SitesInRooms(BloomArena arena)
+        {
+            if (arena.Kind == BloomStopKind.Warden)
+                return arena.CacheSites.Length == 0 && arena.SupplySites.Length == 0 && arena.Dividers.Length == 0;
+            var cacheCounts = new int[arena.AreaCount];
+            foreach (Vector2 site in arena.CacheSites)
+                cacheCounts[arena.AreaAt(site.x)]++;
+            if (arena.SupplySites.Length != arena.AreaCount) return false;
+            for (int i = 0; i < cacheCounts.Length; i++)
+                if (cacheCounts[i] != 2 || arena.AreaAt(arena.SupplySites[i].x) != i) return false;
+            return true;
+        }
+
+        private IEnumerator Capture(string fileName, bool overview = false, float? playerZoom = null)
+        {
+            game.Player.Present(1f);
+            game.UpdateCamera(.6f);
+            var camera = game.View;
+            float originalSize = camera.orthographicSize;
+            Vector3 originalPosition = camera.transform.position;
+            if (overview)
+            {
+                var arena = game.Arena;
+                camera.orthographicSize = Mathf.Max((arena.Right - arena.Left + 7f) / (2f * camera.aspect),
+                    (arena.Ceiling - arena.Floor + 4f) * .5f);
+                camera.transform.position = new Vector3((arena.Left + arena.Right) * .5f, (arena.Ceiling + arena.Floor) * .5f, -10f);
+            }
+            else if (playerZoom is float zoom)
+            {
+                camera.orthographicSize = zoom;
+                var center = game.Player.Position + Vector2.up * (zoom > 3f ? 1.25f : .35f);
+                camera.transform.position = new Vector3(center.x, center.y, -10f);
+            }
+            yield return new WaitForEndOfFrame();
+            var image = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+            image.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+            image.Apply();
+            File.WriteAllBytes(Path.Combine(output, fileName), image.EncodeToPNG());
+            Destroy(image);
+            camera.orthographicSize = originalSize;
+            camera.transform.position = originalPosition;
+        }
+
+        private void Check(bool passed, string description)
+        {
+            if (passed)
+                Debug.Log("BLOOM_PASS " + description);
+            else
+            {
+                failures++;
+                Debug.LogError("BLOOM_FAIL " + description);
+            }
+        }
+    }
+}
+#endif

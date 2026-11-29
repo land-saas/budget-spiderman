@@ -1,0 +1,209 @@
+using System;
+using UnityEngine;
+
+namespace Bloom
+{
+    [CreateAssetMenu(fileName = "Bloom Gameplay Settings", menuName = "Bloom/Gameplay Settings")]
+    public sealed class BloomGameplaySettings : ScriptableObject
+    {
+        [SerializeField] private StreetMovement street = new();
+        [SerializeField] private SideMovement side = new();
+        [SerializeField] private DashMovement dash = new();
+        [SerializeField] private CombatTuning combat = new();
+        [SerializeField] private FuelTuning fuel = new();
+
+        private static BloomGameplaySettings defaults;
+
+        internal StreetMovement Street => street ??= new StreetMovement();
+        internal SideMovement Side => side ??= new SideMovement();
+        internal DashMovement Dash => dash ??= new DashMovement();
+        internal CombatTuning Combat => combat ??= new CombatTuning();
+        internal FuelTuning Fuel => fuel ??= new FuelTuning();
+
+        internal static BloomGameplaySettings Resolve(BloomGameplaySettings supplied)
+        {
+            if (supplied != null)
+                return supplied;
+            if (defaults == null)
+            {
+                defaults = CreateInstance<BloomGameplaySettings>();
+                defaults.hideFlags = HideFlags.HideAndDontSave;
+            }
+            return defaults;
+        }
+
+        private static float Bounded(float value, float min, float max)
+        {
+            return float.IsNaN(value) ? min : Mathf.Clamp(value, min, max);
+        }
+
+        [Serializable]
+        internal sealed class StreetMovement
+        {
+            [SerializeField, Range(1f, 16f)] private float runSpeed = 7f;
+            [SerializeField, Range(1f, 120f)] private float runAcceleration = 41f;
+            [SerializeField, Range(1f, 120f)] private float braking = 34f;
+            [SerializeField, Range(.1f, 3f)] private float roofClearanceTime = .70f;
+            [SerializeField, Range(0f, 30f)] private float swingCoastDrag = 2.7f;
+            [SerializeField] private GrappleTuning grapple = new(16f, 13.5f, 24f, .72f, 22f, 1.20f);
+
+            internal float RunSpeed => Bounded(runSpeed, 1f, 16f);
+            internal float RunAcceleration => Bounded(runAcceleration, 1f, 120f);
+            internal float Braking => Bounded(braking, 1f, 120f);
+            internal float RoofClearanceTime => Bounded(roofClearanceTime, .1f, 3f);
+            internal float SwingCoastDrag => Bounded(swingCoastDrag, 0f, 30f);
+            internal GrappleTuning Grapple => grapple ??= new GrappleTuning(16f, 13.5f, 24f, .72f, 22f, 1.20f);
+        }
+
+        [Serializable]
+        internal sealed class SideMovement
+        {
+            [SerializeField, Range(1f, 16f)] private float runSpeed = 7f;
+            [SerializeField, Range(1f, 120f)] private float runAcceleration = 43f;
+            [SerializeField, Range(1f, 120f)] private float braking = 40f;
+            [SerializeField, Range(1f, 50f)] private float gravity = 18.5f;
+            [SerializeField, Range(2f, 20f)] private float hopSpeed = 10.4f;
+            [SerializeField] private GrappleTuning grapple = new(10.5f, 8.5f, 18f, .65f, 20f, 1.05f);
+
+            internal float RunSpeed => Bounded(runSpeed, 1f, 16f);
+            internal float RunAcceleration => Bounded(runAcceleration, 1f, 120f);
+            internal float Braking => Bounded(braking, 1f, 120f);
+            internal float Gravity => Bounded(gravity, 1f, 50f);
+            internal float HopSpeed => Bounded(hopSpeed, 2f, 20f);
+            internal GrappleTuning Grapple => grapple ??= new GrappleTuning(10.5f, 8.5f, 18f, .65f, 20f, 1.05f);
+        }
+
+        [Serializable]
+        internal sealed class GrappleTuning
+        {
+            [SerializeField, Range(2f, 32f)] private float reach;
+            [SerializeField, Range(0f, 60f)] private float initialThrust;
+            [SerializeField, Range(0f, 75f)] private float fullHoldThrust;
+            [SerializeField, Range(.05f, 3f)] private float thrustRampTime;
+            [SerializeField, Range(4f, 24f)] private float speedLimit;
+            [SerializeField, Range(.4f, 3f)] private float maximumCarryTime;
+            [SerializeField, Range(0f, 30f)] private float directionalThrust = 9f;
+            [SerializeField, Range(0f, 12f)] private float reelSpeed = 5.5f;
+            [SerializeField, Range(10f, 90f)] private float shotSpeed = 48f;
+            [SerializeField, Range(.12f, .75f)] private float latchRadius = .42f;
+
+            internal GrappleTuning(float reach, float initialThrust, float fullHoldThrust, float thrustRampTime,
+                float speedLimit, float maximumCarryTime)
+            {
+                this.reach = reach;
+                this.initialThrust = initialThrust;
+                this.fullHoldThrust = fullHoldThrust;
+                this.thrustRampTime = thrustRampTime;
+                this.speedLimit = speedLimit;
+                this.maximumCarryTime = maximumCarryTime;
+            }
+
+            internal float Reach => Bounded(reach, 2f, 32f);
+            internal float InitialThrust => Bounded(initialThrust, 0f, 60f);
+            internal float FullHoldThrust => Bounded(fullHoldThrust, InitialThrust, 75f);
+            internal float ThrustRampTime => Bounded(thrustRampTime, .05f, 3f);
+            internal float SpeedLimit => Bounded(speedLimit, 4f, 24f);
+            internal float MaximumCarryTime => Bounded(maximumCarryTime, .4f, 3f);
+            internal float DirectionalThrust => Bounded(directionalThrust, 0f, 30f);
+            internal float ReelSpeed => Bounded(reelSpeed, 0f, 12f);
+            internal float ShotSpeed => Bounded(shotSpeed > 0f ? shotSpeed : 48f, 10f, 90f);
+            internal float LatchRadius => Bounded(latchRadius > 0f ? latchRadius : .42f, .12f, .75f);
+        }
+
+        [Serializable]
+        internal sealed class DashMovement
+        {
+            [SerializeField, Range(3f, 24f)] private float launchSpeed = 16.5f;
+            [SerializeField, Range(3f, 24f)] private float maximumSpeed = 22f;
+            [SerializeField, Range(.04f, .55f)] private float duration = .145f;
+            [SerializeField, Range(.12f, 4f)] private float cooldown = .72f;
+            [SerializeField, Range(0f, .9f)] private float invulnerability = .21f;
+
+            internal float LaunchSpeed => Bounded(launchSpeed, 3f, 24f);
+            internal float MaximumSpeed => Bounded(maximumSpeed, LaunchSpeed, 24f);
+            internal float Duration => Bounded(duration, .04f, .55f);
+            internal float Cooldown => Bounded(cooldown, Mathf.Max(.12f, Duration), 4f);
+            internal float Invulnerability => Bounded(invulnerability, 0f, .9f);
+        }
+
+        [Serializable]
+        internal sealed class CombatTuning
+        {
+            [Header("Enemies")]
+            [SerializeField, Range(.25f, 4f)] private float spawnIntervalMultiplier = 1f;
+            [SerializeField, Range(0f, 30f)] private float townOpeningDelay = 2.65f;
+            [SerializeField, Range(0f, 30f)] private float wardenArrivalDelay = 1.82f;
+            [SerializeField, Range(1, 24)] private int maximumEnemies = 14;
+            [SerializeField, Range(1, 30)] private int regularHealth = 2;
+            [SerializeField, Range(1, 60)] private int eliteHealth = 6;
+            [SerializeField, Range(1, 200)] private int wardenHealth = 40;
+
+            [Header("Suit and melee")]
+            [SerializeField, Range(1, 20)] private int suitHealth = 5;
+            [SerializeField, Range(.1f, 4f)] private float hitProtectionTime = 1f;
+            [SerializeField, Range(.5f, 20f)] private float swingMeleeSpeed = 3.5f;
+            [SerializeField, Range(.2f, 8f)] private float lightReach = 2.65f;
+            [SerializeField, Range(.2f, 8f)] private float heavyReach = 2.25f;
+            [SerializeField, Range(1, 30)] private int lightDamage = 2;
+            [SerializeField, Range(1, 30)] private int heavyDamage = 4;
+            [SerializeField, Range(.08f, 3f)] private float lightRecovery = .38f;
+            [SerializeField, Range(.08f, 3f)] private float heavyRecovery = .56f;
+            [SerializeField, Range(10f, 125f)] private float meleeHalfArcDegrees = 75f;
+
+            internal float SpawnIntervalMultiplier => Bounded(spawnIntervalMultiplier, .25f, 4f);
+            internal float TownOpeningDelay => Bounded(townOpeningDelay, 0f, 30f);
+            internal float WardenArrivalDelay => Bounded(wardenArrivalDelay, 0f, 30f);
+            internal int MaximumEnemies => Mathf.Clamp(maximumEnemies, 1, 24);
+            internal int RegularHealth => Mathf.Clamp(regularHealth, 1, 30);
+            internal int EliteHealth => Mathf.Clamp(eliteHealth, 1, 60);
+            internal int WardenHealth => Mathf.Clamp(wardenHealth, 1, 200);
+            internal int SuitHealth => Mathf.Clamp(suitHealth, 1, 20);
+            internal float HitProtectionTime => Bounded(hitProtectionTime, .1f, 4f);
+            internal float SwingMeleeSpeed => Bounded(swingMeleeSpeed, .5f, 20f);
+            internal float LightReach => Bounded(lightReach, .2f, 8f);
+            internal float HeavyReach => Bounded(heavyReach, .2f, 8f);
+            internal int LightDamage => Mathf.Clamp(lightDamage, 1, 30);
+            internal int HeavyDamage => Mathf.Clamp(heavyDamage, 1, 30);
+            internal float LightRecovery => Bounded(lightRecovery, .08f, 3f);
+            internal float HeavyRecovery => Bounded(heavyRecovery, .08f, 3f);
+            internal float MeleeArcCosine => Mathf.Cos(Bounded(meleeHalfArcDegrees, 10f, 125f) * Mathf.Deg2Rad);
+        }
+
+        [Serializable]
+        internal sealed class FuelTuning
+        {
+            [Header("Fuel needed to leave a stop")]
+            [SerializeField, Range(1, 8)] private int townQuota = 4;
+            [SerializeField, Range(1, 6)] private int relayQuota = 3;
+            [SerializeField, Range(1, 6)] private int spillwayQuota = 4;
+            [SerializeField, Range(1, 8)] private int switchyardQuota = 4;
+            [SerializeField, Range(1, 6)] private int reservoirQuota = 5;
+
+            [Header("Discovery and collection")]
+            [SerializeField, Range(1f, 40f)] private float groundRevealRadius = 11.75f;
+            [SerializeField, Range(1f, 50f)] private float aerialRevealRadius = 21f;
+            [SerializeField, Range(.2f, 6f)] private float pickupRadius = 1.65f;
+            [SerializeField, Range(.2f, 6f)] private float reserveReach = 1.85f;
+            [SerializeField, Range(.05f, 6f)] private float siphonDuration = .74f;
+            [SerializeField, Range(0, 8)] private int looseTownCaches = 2;
+
+            internal int TownQuota => Mathf.Clamp(townQuota, 1, 8);
+            internal float GroundRevealRadius => Bounded(groundRevealRadius, 1f, 40f);
+            internal float AerialRevealRadius => Bounded(aerialRevealRadius, GroundRevealRadius, 50f);
+            internal float PickupRadius => Bounded(pickupRadius, .2f, 6f);
+            internal float ReserveReach => Bounded(reserveReach, .2f, 6f);
+            internal float SiphonDuration => Bounded(siphonDuration, .05f, 6f);
+            internal int LooseTownCaches => Mathf.Clamp(looseTownCaches, 0, 8);
+
+            internal int Quota(BloomStopKind kind) => kind switch
+            {
+                BloomStopKind.Town => TownQuota,
+                BloomStopKind.Relay => Mathf.Clamp(relayQuota, 1, 6),
+                BloomStopKind.Spillway => Mathf.Clamp(spillwayQuota, 1, 6),
+                BloomStopKind.Switchyard => Mathf.Clamp(switchyardQuota, 1, 8),
+                BloomStopKind.Reservoir => Mathf.Clamp(reservoirQuota, 1, 6),
+                _ => 0
+            };
+        }
+    }
+}

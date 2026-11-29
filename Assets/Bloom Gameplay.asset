@@ -1,0 +1,84 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 43d96ad40e7048c287cdb1b485e8ad46, type: 3}
+  m_Name: Bloom Gameplay
+  m_EditorClassIdentifier: Assembly-CSharp::Bloom.BloomGameplaySettings
+  street:
+    runSpeed: 7
+    runAcceleration: 41
+    braking: 34
+    roofClearanceTime: 0.7
+    swingCoastDrag: 2.7
+    grapple:
+      reach: 16
+      initialThrust: 13.5
+      fullHoldThrust: 24
+      thrustRampTime: 0.72
+      speedLimit: 22
+      maximumCarryTime: 1.2
+      directionalThrust: 9
+      reelSpeed: 5.5
+      shotSpeed: 48
+      latchRadius: 0.42
+  side:
+    runSpeed: 7
+    runAcceleration: 43
+    braking: 40
+    gravity: 18.5
+    hopSpeed: 10.4
+    grapple:
+      reach: 10.5
+      initialThrust: 8.5
+      fullHoldThrust: 18
+      thrustRampTime: 0.65
+      speedLimit: 20
+      maximumCarryTime: 1.05
+      directionalThrust: 9
+      reelSpeed: 5.5
+      shotSpeed: 48
+      latchRadius: 0.42
+  dash:
+    launchSpeed: 16.5
+    maximumSpeed: 22
+    duration: 0.145
+    cooldown: 0.72
+    invulnerability: 0.21
+  combat:
+    spawnIntervalMultiplier: 1
+    townOpeningDelay: 2.65
+    wardenArrivalDelay: 1.82
+    maximumEnemies: 14
+    regularHealth: 2
+    eliteHealth: 6
+    wardenHealth: 40
+    suitHealth: 5
+    hitProtectionTime: 1
+    swingMeleeSpeed: 3.5
+    lightReach: 2.65
+    heavyReach: 2.25
+    lightDamage: 2
+    heavyDamage: 4
+    lightRecovery: 0.38
+    heavyRecovery: 0.56
+    meleeHalfArcDegrees: 75
+  fuel:
+    townQuota: 4
+    relayQuota: 3
+    spillwayQuota: 4
+    switchyardQuota: 4
+    reservoirQuota: 5
+    groundRevealRadius: 11.75
+    aerialRevealRadius: 21
+    pickupRadius: 1.65
+    reserveReach: 1.85
+    siphonDuration: 0.74
+    looseTownCaches: 2

@@ -1,70 +1,48 @@
-# Twinline
+# Bloom
 
-Swing on a rope, collect gems, and let go at the right moment.
+A 2D road-trip roguelite built in Unity 6000.6.9f1. Start in Crosswind, a top-down pixel-art town based on Echo Park’s angled streets, central junction, and lakeside park. Scavenge fuel, board the transport, and pick your next stop. The later stops and the Warden encounter use the side view.
 
-This is the existing one-button Twinline prototype, organized as an editable Unity project. Its player, anchors, gems, rope, camera, and boundaries are saved in the scene. Reusable prefabs, imported sprites, materials, and sound files live in `Assets`.
+Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Open Game Scene** in Unity.
 
-The game keeps its original red, yellow, and orange geometric style, with a taut, lightly elastic rope and fixed-world anchors.
+| Action | Keyboard / mouse | Xbox-style controller |
+| --- | --- | --- |
+| Walk and steer in Crosswind | WASD or arrows | Left stick |
+| Walk, steer, or pump the swing at later stops | A / D or left/right arrows | Left stick |
+| Dash toward aim in Crosswind, jump or air dash at later stops | Space | A |
+| Aim | Mouse | Right stick |
+| Manual melee strike (press or hold) | F or right click | Y |
+| Fire the rope in the aimed direction and hold through the swing | Hold left mouse button | Hold RT or RB |
+| Start siphoning a marked fuel reserve | E | X |
+| Open a case, then equip or use its contents | E | X |
+| Board inside the extraction ring | E | X |
+| Choose a route stop | A / D or arrows, then Space | Left stick, then A |
+| Pause | Esc | Start |
+| Change melee style after unlocking the heavy strike | Tab | Y |
 
-![Twinline shared-camera gameplay](docs/images/ready.png)
+Aim and press grapple to fire the rope in that direction. The moving tip catches a hook when it passes close to one. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
 
-## Open and play
+Crosswind keeps its streets and landmarks between runs. Building frontages, fuel caches, and equipment vary with the seed. You can swing over houses and spot fuel beyond them. Pause to see the fuel you’ve discovered.
 
-1. In Unity Hub, choose **Add project from disk** and select this folder, which contains `Assets`, `Packages`, and `ProjectSettings`.
-2. Open with **Unity 6000.6.2f1**.
-3. Open `Assets/Scenes/Flight.unity`.
-4. Press **Play**, then **Space** to begin.
+Swing through enemies to strike automatically, including just after letting go of the rope. Aim and use the manual strike whenever you want to attack from close range. A dash can also hit on contact. Dash or swing through the marked openings at later stops.
 
-| Input | Action |
-| --- | --- |
-| **Space** on the start or crash screen | Begin or retry |
-| A first tap of **Space** near an anchor | Attach and stay connected |
-| While attached, press/hold **Space**, then release | Detach and launch with your momentum and charge |
-| Hold longer, then release | Store more spring tension and charge for a stronger launch |
+Pass through solid gold fuel markers to collect them. In town, a gold ring marks a reserve. Land nearby and press **E** or **X** to start siphoning, then stay within reach until it fills. Gather four fuel to unlock the transport. Enemies keep coming until you board, so weigh another equipment case against leaving with what you have.
 
-Press Space to begin. During the run, a short first tap attaches and stays connected. While attached, press and hold Space to charge, then release to detach and launch. A second quick tap detaches without charging. A longer hold builds launch momentum with a small, damped stretch. The player keeps its normal size; the rope has no decorative waves or loose simulated strand. Holding the initial attaching press also charges; releasing that charged hold launches. You can hold through the opening countdown to catch the first anchor. Losing app focus safely detaches without launching. All anchors and gems stay fixed in world space. The player and camera travel through them; only objects far behind the player and offscreen recycle ahead.
+Press **E** beside a closed case to reveal its item, then press **E** again to use it. Cases contain a Repair kit, Reel for more swing power, Coil for faster attacks, or Capacitor for a shorter dash cooldown. You can install two parts, and a matching part improves it to rank II. Equipment, health, and stop rewards carry forward. A completed trip unlocks the heavy strike.
 
-Collect orange gems and avoid the floor, ceiling, and obstacles. The course remains stationary and recycles behind the camera as you travel. The nearest reachable anchor grows to show the attachment target.
+## Edit the Unity project
 
-## Edit the starting scene directly
+Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity Hub with **6000.6.9f1**. In Unity, choose **Bloom → Open Game Scene**.
 
-Open **Assets/Scenes/Flight.unity**, not a `.cs` script. The Hierarchy exposes **Player**, **Main Camera**, **Course**, **Interface (Canvas)**, **Audio**, and **Game Controller** as ordinary scene objects. Use **Twinline → Show Starting Scene For Editing** to frame the starting area in 2D.
+- **Bloom → Edit Town Layout** opens Crosswind’s layout asset and Scene view tools. Choose what to edit, then drag its handles in the Scene view. The asset stores roads, the lake, authored houses, the player spawn, transport, fuel, and equipment locations. Press **Cmd/Ctrl+Z** to undo scene handle edits.
+- **Bloom → Edit Gameplay Settings** opens the balance asset. Expand a section to edit walking, grappling, dash, enemy pacing and health, melee, or fuel and siphoning. The opening town and the later side-view stops have separate movement settings.
+- **Bloom → Edit Theme** opens the visual asset. Pick the solid camera color and interface colors. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
 
-See [Start editing the scene](docs/EditableProject.md) for changing visuals, native UI, audio, and gameplay settings through the Inspector.
+Crosswind generates one grapple hook per house by default. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake hook positions for manual editing. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
 
-## Edit the game
+To iterate on a repeatable layout, select the **Bloom** object in the scene and enable **Start At Town In Editor**. Use the same run seed in the town editor. Later maps still generate procedurally. Run **Bloom → Validate Town Layout** after moving boundaries, pickups, or hooks.
 
-Open `Flight.unity` before pressing Play to inspect the saved scene objects. Select the object with `TwinSwingGame` to tune gravity, attachment range, rope limits, anchor spacing, gem spacing, and pump strength in the Inspector.
+Author visual prefabs around their origin, with a roughly one-unit footprint in the XY plane. For strokes such as ground and rope, the X axis follows the line. To keep a separate version of a map, balance pass, or theme, duplicate its asset and assign the copy to the matching field on the **Bloom** scene object.
 
-With **Use Authored Course** enabled, moving the initial anchor and gem instances changes the opening layout. Retry restores those authored positions. The later endless course uses the controller's spacing settings and seeded placement.
+Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**. The earlier prototype is available in [Flight.unity](Assets/Scenes/Flight.unity) and documented in [Twinline](docs/Twinline.md).
 
-Under **Elastic rope**, tune **Rope Frequency** (lower is softer), **Rope Damping** (lower bounces longer), **Hold Stretch Acceleration**, and **Maximum Hold Stretch**, **Release Recoil Strength** and **Maximum Release Recoil**. Under **Rope appearance**, tune segment count and slack. The visual rope is bounded between its two endpoints, and catching never multiplies player speed. Rope length limits set the resting length; physical stretch can exceed it. Existing pump strength and charge-time settings still apply.
-
-Open `Assets/Scenes/AssetLibrary.unity` to browse the asset gallery. See [the asset library guide](docs/AssetLibrary.md) for prefab editing, sprite replacement, and sound customization.
-
-Normal project opening does not rebuild the authored scene. **Twinline → Build Editable Project** recreates the supplied scene and assets; save a copy of any custom layout before using it.
-
-## Project contents
-
-| Location | Contents |
-| --- | --- |
-| `Assets/Scenes` | Playable scene and asset gallery |
-| `Assets/Prefabs/Gameplay` | Reusable player, anchor, gem, rope, and boundary objects |
-| `Assets/Prefabs/UI` | Editable native Canvas interface |
-| `Assets/Art/Sprites` | Imported PNG sprites for game objects and optional visual variants |
-| `Assets/Art/Materials` | Saved rendering materials |
-| `Assets/Audio/SFX` | Imported attachment, release, pickup, and crash cues |
-| `Assets/Scripts` | Runtime movement, collision, collection, and course logic |
-| `Assets/Editor` | Explicit authoring tools and validation commands |
-
-## Prototype history
-
-The active game is **single-player rope swinging and gem collection**. The earlier cooperative flight scripts remain in the project for reference. The **Twinline → Validate Flight Mechanics** command checks that older mode; it is separate from swing-game verification.
-
-- [Original co-op flight mechanics](docs/Mechanics.md)
-- [Design research and playtest questions](Design-notes.md)
-- [Previously published prototype](https://github.com/land-saas/twinline/releases)
-
-## Rope verification
-
-Run **Twinline → Validation → Run All Rope Checks** for the complete saved-project, physics and Play Mode suite. Use **Validate Elastic Rope** for real 2D spring-solver checks of bounce, a fixed pivot, first-press charging, detach/launch distance, focus loss, retry and repeated-catch stability. **Run Swing Play Mode Checks** tests the saved scene in actual Play mode, including rendered rope endpoints, input, collection, collision and retry. Reports and captured frames are written to `Verification/`. These checks do not rebuild or save the authored scene.
+Regular Risers and Skimmers use editable primitive visuals on a fresh checkout. To install the optional animated sprites, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). The importer saves the art in Git-ignored folders. A prefab assigned in **Bloom → Edit Theme** takes priority for that enemy.
