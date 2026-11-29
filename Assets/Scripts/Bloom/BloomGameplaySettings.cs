@@ -138,6 +138,10 @@ namespace Bloom
             [SerializeField, Range(1, 60)] private int eliteHealth = 6;
             [SerializeField, Range(1, 200)] private int wardenHealth = 40;
 
+            [Header("Grapple")]
+            [SerializeField, Range(0, 30), Tooltip("Damage to the first enemy touched by a flying hook. Set to 0 to disable.")]
+            private int hookDamage = 1;
+
             [Header("Suit and melee")]
             [SerializeField, Range(1, 20)] private int suitHealth = 5;
             [SerializeField, Range(.1f, 4f)] private float hitProtectionTime = 1f;
@@ -157,6 +161,7 @@ namespace Bloom
             internal int RegularHealth => Mathf.Clamp(regularHealth, 1, 30);
             internal int EliteHealth => Mathf.Clamp(eliteHealth, 1, 60);
             internal int WardenHealth => Mathf.Clamp(wardenHealth, 1, 200);
+            internal int HookDamage => Mathf.Clamp(hookDamage, 0, 30);
             internal int SuitHealth => Mathf.Clamp(suitHealth, 1, 20);
             internal float HitProtectionTime => Bounded(hitProtectionTime, .1f, 4f);
             internal float SwingMeleeSpeed => Bounded(swingMeleeSpeed, .5f, 20f);

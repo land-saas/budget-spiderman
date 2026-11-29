@@ -19,13 +19,13 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Pause | Esc | Start |
 | Change melee style after unlocking the heavy strike | Tab | Y |
 
-Aim and press grapple to fire the hook in that direction. The hook catches an anchor when it passes close to one. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
+Aim and press grapple to fire the hook in that direction. The flying hook deals 1 damage to the first enemy it hits and can still catch an anchor on the same throw. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
 
 Crosswind keeps its streets and landmarks between runs. Building frontages, fuel caches, and equipment vary with the seed. You can swing over houses and spot fuel beyond them. Pause to see the fuel you’ve discovered.
 
 Swing through enemies to strike automatically, including just after letting go of the rope. Aim and use the manual strike whenever you want to attack from close range. A dash can also hit on contact. Dash or swing through the marked openings at later stops.
 
-Pass through solid gold fuel markers to collect them. In town, a gold ring marks a reserve. Land nearby and press **E** or **X** to start siphoning, then stay within reach until it fills. Gather four fuel to unlock the transport. Enemies keep coming until you board, so weigh another equipment case against leaving with what you have.
+Pass through solid gold fuel markers to collect them. In town, a gold ring marks a reserve. Land nearby and press **E** or **X** to start siphoning, then stay within reach until it fills. Gather four fuel to unlock the transport. Enemies enter from off-screen and keep coming until you board, so weigh another equipment case against leaving with what you have.
 
 Press **E** beside a closed case to reveal its item, then press **E** again to use it. Cases contain a Repair kit, Reel for more swing power, Coil for faster attacks, or Capacitor for a shorter dash cooldown. You can install two parts, and a matching part improves it to rank II. Equipment, health, and stop rewards carry forward. A completed trip unlocks the heavy strike.
 

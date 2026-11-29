@@ -196,10 +196,10 @@ namespace Bloom
         }
 
 #if UNITY_EDITOR || BLOOM_PLAYTEST
-        internal void StartSideTest(int seed)
+        internal void StartSideTest(int seed, BloomStopKind kind = BloomStopKind.Relay)
         {
             PrepareTrip(seed);
-            EnterStop(BloomStopKind.Relay, Route.SeedAt(0, 0));
+            EnterStop(kind, Route.SeedAt(0, 0));
         }
 #endif
 
@@ -287,7 +287,10 @@ namespace Bloom
             announcementTime = Mathf.Max(0, announcementTime - dt);
             Player.Step(dt, Arena);
             visitedAreas |= 1 << Arena.AreaAt(Player.Position.x);
-            Combat.Step(dt);
+            if (DriveTest) PositionCamera(dt);
+            Vector2 center = view.transform.position;
+            var halfView = new Vector2(view.orthographicSize * view.aspect, view.orthographicSize);
+            Combat.Step(dt, new Rect(center - halfView, 2f * halfView));
             if (Player.Health > 0)
             {
                 Fuel.Step(dt);
@@ -442,6 +445,15 @@ namespace Bloom
 
         internal void UpdateCamera(float dt)
         {
+            PositionCamera(dt);
+            Arena.UpdateView();
+            Combat.Render();
+            Fuel.Present();
+            Gear.Present();
+        }
+
+        private void PositionCamera(float dt)
+        {
             if (State == Phase.Departing || State == Phase.Won)
             {
                 float blend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(takeoff / .69f));
@@ -454,10 +466,6 @@ namespace Bloom
             var impact = new Vector2(Mathf.Sin(shake * 131), Mathf.Sin(shake * 166)) * (shake * .4f);
             Vector2 center = cameraPosition + impact;
             view.transform.position = new Vector3(center.x, center.y, -10f);
-            Arena.UpdateView();
-            Combat.Render();
-            Fuel.Present();
-            Gear.Present();
         }
 
         private void OnApplicationFocus(bool focus)

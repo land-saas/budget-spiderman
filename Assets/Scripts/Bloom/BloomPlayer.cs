@@ -35,7 +35,7 @@ namespace Bloom
         private float dashRecoveryMultiplier = 1f;
         private float swingOrbitDirection = 1f;
         private float streetAirCarry;
-        private bool grappleRecharged, ropeHeld, ignoreRope, interactQueued;
+        private bool grappleRecharged, ropeHeld, ignoreRope, interactQueued, hookHit;
         private bool meleeQueued, meleeHeld;
         private bool mouseInitialized, gamepadAvailable, isStreetMap, reversingSwing;
         private GamepadLayout padLayout;
@@ -50,6 +50,7 @@ namespace Bloom
         internal Vector2? CurrentAnchor { get; private set; }
         internal bool RopeInFlight { get; private set; }
         internal Vector2 RopeTipPosition { get; private set; }
+        internal (Vector2 Start, Vector2 End)? HookTravel { get; private set; }
         internal bool Attached => CurrentAnchor.HasValue;
         internal bool Grounded { get; private set; }
         internal bool StreetAirborne { get; private set; }
@@ -161,6 +162,7 @@ namespace Bloom
             ignoreRope = ropeHeld || Input.GetMouseButton(0) || ReadGamepadRope();
             move = dashBuffer = ropeBuffer = 0f;
             CancelRopeShot();
+            HookTravel = null;
             stickAim = streetMove = Vector2.zero;
             ropeHeld = interactQueued = PausePressed = ConfirmPressed = BackPressed = LoadoutPressed = false;
             meleeQueued = meleeHeld = false;
@@ -395,6 +397,7 @@ namespace Bloom
 
         internal void Step(float dt, BloomArena arena)
         {
+            HookTravel = null;
             ChangeMapMode(arena.IsStreetMap);
             PreviousPosition = Position;
             hurtTime = Mathf.Max(0f, hurtTime - dt);
@@ -531,6 +534,7 @@ namespace Bloom
         private void FireRope()
         {
             RopeInFlight = true;
+            hookHit = false;
             shotOrigin = RopeTipPosition = previousRopeTip = Position;
             shotDirection = Aim;
             shotDistance = ropeBuffer = 0f;
@@ -540,6 +544,12 @@ namespace Bloom
         {
             RopeInFlight = false;
             ropeBuffer = 0f;
+        }
+
+        internal void RegisterHookHit()
+        {
+            hookHit = true;
+            HookTravel = null;
         }
 
         private void AdvanceRopeShot(BloomArena arena, float dt)
@@ -599,6 +609,11 @@ namespace Bloom
                 firstHit = contact;
                 closest = candidate;
             }
+
+            // The anchor snap is visual. Only the distance the tip actually flew can hit an enemy.
+            float traveled = closest.HasValue ? firstHit : clearDistance;
+            if (!hookHit && traveled > 0f)
+                HookTravel = (from, from + shotDirection * traveled);
 
             if (closest.HasValue)
             {

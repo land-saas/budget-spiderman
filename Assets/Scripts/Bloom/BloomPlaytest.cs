@@ -108,7 +108,7 @@ namespace Bloom
             game.StartRun(swingSeed);
             bool attackedWithoutInput = false;
             bool liveEnemyInReach = false;
-            for (int i = 0; i < 730; i++)
+            for (int i = 0; i < 1460 && !liveEnemyInReach; i++)
             {
                 Step(0, player.Position + Vector2.right);
                 attackedWithoutInput |= combat.PlayerSwung;
@@ -129,6 +129,8 @@ namespace Bloom
             yield return CheckRoofFlight(swingSeed);
             CheckStreetHooks(swingSeed);
             yield return CheckFreelyAimedRope(swingSeed);
+            CheckHookDamage(swingSeed);
+            CheckHiddenSpawns(swingSeed);
             CheckStreetMomentum(swingSeed);
             yield return CheckFuelScavenging(swingSeed);
 
@@ -663,6 +665,123 @@ namespace Bloom
                     "A ground-level throw stops at a solid roof before the screened hook");
                 TickGrapple(Vector2.zero, screened, false);
             }
+        }
+
+        private void CheckHookDamage(int seed)
+        {
+            game.StartRun(seed);
+            var combat = game.Combat;
+            var player = game.Player;
+            var arena = game.Arena;
+            Vector2 start = arena.Spawn;
+            int hits = 0;
+            combat.Cue += CountHit;
+
+            void CountHit(BloomCue cue)
+            {
+                if (cue == BloomCue.Hit) hits++;
+            }
+
+            if (FindEmptyShot(start, 4.6f, out Vector2 direction))
+            {
+                Vector2 aim = start + direction * 6f;
+                combat.AddTestRiser(start + direction * 2.4f);
+                combat.AddTestRiser(start + direction * 3.8f);
+
+                TickGrapple(Vector2.zero, aim, true, advanceRun: true);
+                TickGrapple(Vector2.zero, aim, false, advanceRun: true);
+                for (int i = 0; i < 12; i++) TickGrapple(Vector2.zero, aim, false, advanceRun: true);
+                Check(hits == 0 && combat.Kills == 0, "Releasing the hook early prevents a distant hit");
+
+                for (int i = 0; i < 14; i++) TickGrapple(Vector2.zero, aim, true, advanceRun: true);
+                Check(hits == 1 && combat.Kills == 0 && combat.EnemyCount == 2 && !combat.MeleeActive,
+                    "One town throw chips only the first enemy and leaves melee idle");
+
+                TickGrapple(Vector2.zero, aim, false, advanceRun: true);
+                for (int i = 0; i < 14; i++) TickGrapple(Vector2.zero, aim, true, advanceRun: true);
+                Check(hits == 1 && combat.Kills == 1 && combat.Experience == 1 && combat.EnemyCount == 1,
+                    "A fresh throw can finish the same zombie and awards the usual experience");
+            }
+            else
+            {
+                Check(false, "Town has an unobstructed line for the hook damage checks");
+            }
+
+            game.StartSideTest(seed);
+            Vector2 anchor = arena.Anchors[0];
+            player.EnterStop(anchor - Vector2.up * 3.2f, player.MaxHealth, arena.Floor);
+            combat.AddTestRiser(anchor - Vector2.up * .10f);
+            hits = 0;
+            bool hitOnLatch = false;
+            for (int i = 0; i < 12; i++)
+            {
+                int before = hits;
+                TickGrapple(Vector2.zero, anchor, true, advanceRun: true);
+                if (player.CurrentAnchor == anchor)
+                {
+                    hitOnLatch = hits == before + 1;
+                    break;
+                }
+            }
+            Check(hitOnLatch && hits == 1 && combat.Kills == 0 && !combat.MeleeActive,
+                "The side-view hook can hit an enemy and catch an anchor on the same tick");
+            for (int i = 0; i < 8; i++) TickGrapple(Vector2.zero, anchor, true, advanceRun: true);
+            Check(hits == 1 && combat.Kills == 0 && player.CurrentAnchor == anchor,
+                "An attached hook and the rope do not keep dealing damage");
+            combat.Cue -= CountHit;
+        }
+
+        private void CheckHiddenSpawns(int seed)
+        {
+            var view = game.View;
+            var player = game.Player;
+            var combat = game.Combat;
+            var arena = game.Arena;
+            view.aspect = 21f / 9f;
+            game.StartRun(seed);
+            float townZoom = view.orthographicSize;
+            view.orthographicSize = 100f;
+            for (int i = 0; i < 400; i++) StepStreet(Vector2.zero, player.Position);
+            Check(combat.EnemyCount == 0, "Spawning waits while the entire town is on camera");
+            view.orthographicSize = townZoom;
+            for (int i = 0; i < 240 && combat.EnemyCount == 0; i++) StepStreet(Vector2.zero, player.Position);
+            Check(combat.EnemyCount == 1 && EnemyArtIsOffCamera(),
+                "Town enemies spawn outside the ultrawide camera after a failed attempt");
+
+            view.aspect = 16f / 9f;
+            game.StartSideTest(seed);
+            for (int i = 0; i < 240 && combat.EnemyCount == 0; i++) Step(0f, player.Position);
+            Check(combat.EnemyCount == 1 && EnemyArtIsOffCamera(), "Side-view enemies spawn outside the camera");
+
+            game.StartSideTest(seed, BloomStopKind.Warden);
+            for (int i = 0; i < 360 && !combat.BossActive; i++) Step(0f, player.Position);
+            Check(combat.BossActive && EnemyArtIsOffCamera(), "The Warden enters from outside the camera");
+            if (combat.BossPosition is Vector2 original)
+            {
+                float farSide = original.x < 0f ? arena.Right - 1f : arena.Left + 1f;
+                player.EnterStop(new Vector2(farSide, player.Position.y), player.MaxHealth, arena.Floor);
+                game.UpdateCamera(1f);
+                for (int i = 0; i < 230 && combat.BossPosition == original; i++) Step(0f, player.Position);
+                Check(combat.BossPosition is Vector2 next && Mathf.Abs(next.x - original.x) > 12f && EnemyArtIsOffCamera(),
+                    "The Warden returns outside the camera when it gets too far away");
+            }
+            view.ResetAspect();
+        }
+
+        private bool EnemyArtIsOffCamera()
+        {
+            game.Combat.Render();
+            var active = game.transform.Find("Bloom World/Enemies").GetComponentsInChildren<Renderer>();
+            bool found = false;
+            foreach (var renderer in active)
+            {
+                if (!renderer.enabled) continue;
+                found = true;
+                Vector3 min = game.View.WorldToViewportPoint(renderer.bounds.min);
+                Vector3 max = game.View.WorldToViewportPoint(renderer.bounds.max);
+                if (max.x >= 0f && min.x <= 1f && max.y >= 0f && min.y <= 1f) return false;
+            }
+            return found;
         }
 
         private bool FindEmptyShot(Vector2 start, float length, out Vector2 direction)

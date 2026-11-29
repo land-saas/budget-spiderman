@@ -6,6 +6,8 @@ namespace Bloom
 {
     internal sealed class BloomCombat
     {
+        private const float HookTipRadius = .14f;
+        private const float SpawnRetryTime = .35f;
         private const float SkimmerStandOff = 7.2f;
         private const float MeleeFlashDuration = .13f;
         private enum EnemyKind { Riser, Skimmer, EliteRiser, EliteSkimmer, Boss }
@@ -39,7 +41,7 @@ namespace Bloom
             public float ChargeTime;
             public float RouteTime;
             public int LastDashStrike = -1;
-            public int LastDamageStep = -1;
+            public int LastCloseRangeHitStep = -1;
             public bool InSwingContact;
             public float NextSwingMelee;
             public float Flash;
@@ -79,7 +81,9 @@ namespace Bloom
         private readonly CombatArt art;
         private readonly BloomGameplaySettings settings;
         private System.Random random;
+        private System.Random spawnRandom;
         private System.Random effectsRandom;
+        private Rect visibleWorld;
         private bool heavyMelee;
         private float meleeCooldown;
         private float meleeBuffer;
@@ -185,6 +189,7 @@ namespace Bloom
             rules = RulesFor(kind);
             int stopSeed = unchecked(seed + depth * 839 + (int)kind * 1327);
             random = new System.Random(stopSeed);
+            spawnRandom = new System.Random(unchecked(stopSeed + 1439));
             effectsRandom = new System.Random(unchecked(stopSeed + 269));
             enemies.Clear();
             bolts.Clear();
@@ -229,8 +234,9 @@ namespace Bloom
             PlayerAutomaticMeleeHit = false;
         }
 
-        public void Step(float dt)
+        public void Step(float dt, Rect cameraBounds)
         {
+            visibleWorld = cameraBounds;
             ClearFrameEvents();
             simulationStep++;
             time += dt;
@@ -239,6 +245,8 @@ namespace Bloom
             meleeBuffer = player.ConsumeMelee() ? .11f : Mathf.Max(0f, meleeBuffer - dt);
             if (player.Health > 0 && MeleeReady && meleeBuffer > 0f)
                 StrikeMelee();
+            if (!BossDefeated && player.Health > 0)
+                TryHitWithHook();
             if (!BossDefeated && player.Health > 0)
             {
                 if (stop == BloomStopKind.Town)
@@ -291,14 +299,17 @@ namespace Bloom
             if (BossIncoming)
             {
                 bossDelay -= dt;
-                if (bossDelay <= 0f)
+                if (bossDelay > 0f) return;
+                if (!TryFindHiddenSpawn(ranged: true, clearance: 1.6f, out Vector2 position))
                 {
-                    Vector2 position = player.Position + new Vector2(0f, 3.75f);
-                    boss = MakeEnemy(EnemyKind.Boss, ClampAirPosition(position, 1.6f));
-                    enemies.Add(boss);
-                    Cue?.Invoke(BloomCue.Boss);
-                    spawnTime = rules.Interval * Tuning.SpawnIntervalMultiplier;
+                    bossDelay = SpawnRetryTime;
+                    return;
                 }
+
+                boss = MakeEnemy(EnemyKind.Boss, position);
+                enemies.Add(boss);
+                Cue?.Invoke(BloomCue.Boss);
+                spawnTime = rules.Interval * Tuning.SpawnIntervalMultiplier;
                 return;
             }
 
@@ -307,79 +318,84 @@ namespace Bloom
             if (spawnTime > 0f || enemies.Count >= limit)
                 return;
 
-            spawnTime = (boss != null ? rules.Interval : Mathf.Max(1.12f, rules.Interval - Threat * .24f))
-                * Tuning.SpawnIntervalMultiplier;
-            if (StopCleared)
-                spawnTime *= 1.28f;
             bool elite = Level >= nextEliteLevel || (Threat >= 3 && Next(0f, 1f) < rules.EliteChance);
-            if (Level >= nextEliteLevel)
-                nextEliteLevel = Level + 2;
             float skimmerChance = rules.SkimmerChance + reachedTownArea * .05f;
             bool ranged = boss != null || spawned >= 1 && (spawned == 2 || Next(0f, 1f) < skimmerChance);
             EnemyKind kind = ranged
                 ? (elite ? EnemyKind.EliteSkimmer : EnemyKind.Skimmer)
                 : (elite ? EnemyKind.EliteRiser : EnemyKind.Riser);
 
-            Vector2 spawn;
-            if (arena.IsStreetMap)
+            if (!TryFindHiddenSpawn(ranged, .8f, out Vector2 spawn))
             {
-                if (!TryFindStreetSpawn(out spawn)) return;
+                spawnTime = SpawnRetryTime;
+                return;
             }
-            else
-            {
-                float x = FindSpawnX(ranged);
-                float spawnY = ranged ? player.Position.y + Next(2.0f, 4.8f) : player.Position.y - Next(4.5f, 7.5f);
-                spawn = ClampAirPosition(new Vector2(x, spawnY), .8f);
-            }
+            spawnTime = (boss != null ? rules.Interval : Mathf.Max(1.12f, rules.Interval - Threat * .24f))
+                * Tuning.SpawnIntervalMultiplier;
+            if (StopCleared)
+                spawnTime *= 1.28f;
+            if (Level >= nextEliteLevel)
+                nextEliteLevel = Level + 2;
             enemies.Add(MakeEnemy(kind, spawn));
             spawned++;
         }
 
-        private bool TryFindStreetSpawn(out Vector2 spawn)
+        private bool TryFindHiddenSpawn(bool ranged, float clearance, out Vector2 spawn) =>
+            TryFindHiddenSpawn(ranged, clearance, buffer: 1.1f, out spawn) ||
+            TryFindHiddenSpawn(ranged, clearance, buffer: .2f, out spawn);
+
+        private bool TryFindHiddenSpawn(bool ranged, float clearance, float buffer, out Vector2 spawn)
         {
-            Vector2? fallback = null;
-            float angle = Next(0f, 2f * Mathf.PI);
-            for (int i = 0; i < 24; i++)
+            float padding = clearance + buffer;
+            var hiddenEdge = Rect.MinMaxRect(visibleWorld.xMin - padding, visibleWorld.yMin - padding,
+                visibleWorld.xMax + padding, visibleWorld.yMax + padding);
+            Vector2 origin = player.Position;
+            bool street = arena.IsStreetMap;
+            int playerArea = DividerAreaAt(origin.x);
+            float preferredY = ranged ? origin.y + 5f : arena.Floor + 2.25f;
+            float rotation = (float)spawnRandom.NextDouble() * 2f * Mathf.PI;
+            float best = float.PositiveInfinity;
+            spawn = default;
+
+            for (int i = 0; i < 40; i++)
             {
-                float heading = angle + i * 2.399963f;
-                var position = player.Position + new Vector2(Mathf.Cos(heading), Mathf.Sin(heading)) * Next(8.5f, 13.5f);
-                if (!arena.Street.Walkable(position, .8f)) continue;
-                if (arena.ClearPath(position, player.Position))
+                float heading = rotation + i * 2.399963f;
+                var direction = new Vector2(Mathf.Cos(heading), Mathf.Sin(heading));
+                float xEdge = direction.x > 0f ? hiddenEdge.xMax : hiddenEdge.xMin;
+                float yEdge = direction.y > 0f ? hiddenEdge.yMax : hiddenEdge.yMin;
+                float xTravel = Mathf.Abs(direction.x) < .0001f ? float.PositiveInfinity : (xEdge - origin.x) / direction.x;
+                float yTravel = Mathf.Abs(direction.y) < .0001f ? float.PositiveInfinity : (yEdge - origin.y) / direction.y;
+                float extra = .25f + 2f * (float)spawnRandom.NextDouble();
+                float distance = Mathf.Max(8.5f, Mathf.Min(xTravel, yTravel)) + extra;
+                Vector2 position = ClampAirPosition(origin + direction * distance, clearance);
+                if (hiddenEdge.Contains(position)) continue;
+
+                Vector2 offset = position - origin;
+                if (offset.sqrMagnitude < 8f * 8f) continue;
+                float score = offset.magnitude + extra;
+                if (street)
                 {
-                    spawn = position;
-                    return true;
+                    if (offset.sqrMagnitude >= 31f * 31f || !arena.Street.Walkable(position, clearance)) continue;
+                    if (!arena.ClearPath(position, origin))
+                    {
+                        score += 4f;
+                        if (score >= best || arena.Street.NextWaypoint(position, origin, .55f) == position) continue;
+                    }
                 }
-                fallback ??= position;
+                else
+                {
+                    int area = DividerAreaAt(position.x);
+                    int areaGap = Mathf.Abs(area - playerArea);
+                    if (Mathf.Abs(offset.x) >= 26f || areaGap > 1 || position.x < AreaLeft(area) + clearance ||
+                        position.x > AreaRight(area) - clearance) continue;
+                    score += areaGap * 2f + Mathf.Abs(position.y - preferredY) * .45f;
+                }
+
+                if (score >= best) continue;
+                best = score;
+                spawn = position;
             }
-
-            spawn = fallback.GetValueOrDefault();
-            return fallback.HasValue;
-        }
-
-        private float FindSpawnX(bool ranged)
-        {
-            const float inset = 1.3f;
-            int currentArea = DividerAreaAt(player.Position.x);
-            float min = AreaLeft(currentArea) + inset;
-            float max = AreaRight(currentArea) - inset;
-            float distance = ranged ? Next(10.3f, 12.4f) : Next(8.4f, 11.6f);
-            int direction = spawned % 2 == 0 ? -1 : 1;
-            float preferred = Mathf.Clamp(player.Position.x + distance * direction, min, max);
-            float alternate = Mathf.Clamp(player.Position.x - distance * direction, min, max);
-            if (Mathf.Abs(preferred - player.Position.x) >= 5.6f)
-                return preferred;
-            if (Mathf.Abs(alternate - player.Position.x) >= 5.6f)
-                return alternate;
-
-            // In a narrow area, launch from an adjoining area instead of directly beside the pilot.
-            int nearby = currentArea + direction;
-            if (nearby < 0 || nearby > arena.Dividers.Length)
-                nearby = currentArea - direction;
-            if (nearby < 0 || nearby > arena.Dividers.Length)
-                return alternate;
-
-            return Mathf.Clamp(player.Position.x + distance * Mathf.Sign(nearby - currentArea),
-                AreaLeft(nearby) + inset, AreaRight(nearby) - inset);
+            return best < float.PositiveInfinity;
         }
 
         private float AreaLeft(int area) => area == 0 ? arena.Left : arena.Dividers[area - 1].X;
@@ -483,7 +499,7 @@ namespace Bloom
                 {
                     enemy.LastDashStrike = player.StrikeId;
                     enemy.ContactDelay = Mathf.Max(enemy.ContactDelay, .3f);
-                    if (enemy.LastDamageStep != simulationStep)
+                    if (enemy.LastCloseRangeHitStep != simulationStep)
                     {
                         PlayerSwingHit = true;
                         DamageEnemy(i, 3 + Mathf.Min(Level / 4, 2));
@@ -523,7 +539,7 @@ namespace Bloom
             float recovery = MeleeRecovery();
             enemy.NextSwingMelee = time + recovery;
             enemy.ContactDelay = Mathf.Max(enemy.ContactDelay, .3f);
-            if (enemy.LastDamageStep == simulationStep)
+            if (enemy.LastCloseRangeHitStep == simulationStep)
                 return true;
 
             // Passing several targets in one step is a single visible strike.
@@ -584,10 +600,11 @@ namespace Bloom
 
         private void MoveFlier(Enemy enemy, float dt, int enemyArea, Vector2? nextGate)
         {
-            if (enemy.IsBoss && Mathf.Abs(player.Position.x - enemy.Position.x) > 27f)
+            if (enemy.IsBoss && Mathf.Abs(player.Position.x - enemy.Position.x) > 27f &&
+                TryFindHiddenSpawn(ranged: true, clearance: 1.6f, out Vector2 returnPosition))
             {
                 Burst(enemy.Position, 4, .32f);
-                enemy.Position = ClampAirPosition(player.Position + new Vector2(0f, 4.1f), enemy.Radius + .25f);
+                enemy.Position = returnPosition;
                 enemy.Velocity = Vector2.zero;
                 enemy.SpawnTime = .95f;
                 enemy.Telegraph = 0f;
@@ -777,6 +794,33 @@ namespace Bloom
                 Cue?.Invoke(BloomCue.Melee);
         }
 
+        private void TryHitWithHook()
+        {
+            int damage = Tuning.HookDamage;
+            if (damage == 0 || player.HookTravel is not { } travel)
+                return;
+
+            int target = -1;
+            float closest = float.PositiveInfinity;
+            for (int i = 0; i < enemies.Count; i++)
+            {
+                Enemy enemy = enemies[i];
+                if (enemy.SpawnTime > 0f || !CircleSweep(travel.Start, travel.End, enemy.Position,
+                    enemy.Radius + HookTipRadius, out float fraction) || fraction >= closest)
+                    continue;
+
+                Vector2 contact = Vector2.LerpUnclamped(travel.Start, travel.End, fraction);
+                if (!arena.ClearPath(contact, enemy.Position)) continue;
+
+                target = i;
+                closest = fraction;
+            }
+            if (target < 0) return;
+            player.RegisterHookHit();
+            Burst(Vector2.LerpUnclamped(travel.Start, travel.End, closest), 2, .19f);
+            DamageEnemy(target, damage, closeRange: false);
+        }
+
         private void HitMelee(int index, int damage)
         {
             PlayerMeleeHit = true;
@@ -828,10 +872,10 @@ namespace Bloom
             return true;
         }
 
-        private void DamageEnemy(int index, int damage)
+        private void DamageEnemy(int index, int damage, bool closeRange = true)
         {
             Enemy enemy = enemies[index];
-            enemy.LastDamageStep = simulationStep;
+            if (closeRange) enemy.LastCloseRangeHitStep = simulationStep;
             enemy.Health -= damage;
             enemy.Flash = .11f;
             if (enemy.Health > 0)

@@ -60,6 +60,7 @@ MonoBehaviour:
     regularHealth: 2
     eliteHealth: 6
     wardenHealth: 40
+    hookDamage: 1
     suitHealth: 5
     hitProtectionTime: 1
     swingMeleeSpeed: 3.5
