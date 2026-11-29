@@ -19,7 +19,7 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Pause | Esc | Start |
 | Change melee style after unlocking the heavy strike | Tab | Y |
 
-Aim and press grapple to fire the rope in that direction. The moving tip catches a hook when it passes close to one. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
+Aim and press grapple to fire the hook in that direction. The hook catches an anchor when it passes close to one. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
 
 Crosswind keeps its streets and landmarks between runs. Building frontages, fuel caches, and equipment vary with the seed. You can swing over houses and spot fuel beyond them. Pause to see the fuel you’ve discovered.
 
@@ -45,4 +45,4 @@ Author visual prefabs around their origin, with a roughly one-unit footprint in 
 
 Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**. The earlier prototype is available in [Flight.unity](Assets/Scenes/Flight.unity) and documented in [Twinline](docs/Twinline.md).
 
-Regular Risers and Skimmers use editable primitive visuals on a fresh checkout. To install the optional animated sprites, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). The importer saves the art in Git-ignored folders. A prefab assigned in **Bloom → Edit Theme** takes priority for that enemy.
+Regular Risers and Skimmers use Bloom’s overhead zombie sprites. To try optional local art, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). Use a local theme copy with the Riser and Skimmer prefab fields cleared to preview the imported sprites. The importer saves the art in Git-ignored folders.

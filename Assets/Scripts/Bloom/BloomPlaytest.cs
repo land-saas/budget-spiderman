@@ -212,6 +212,7 @@ namespace Bloom
             Check(wasAttached && !player.Attached && fastest > 8f
                 && Vector2.Dot(releaseVelocity, player.Velocity) > releaseVelocity.sqrMagnitude * .83f,
                 "Forward pumping builds speed and releasing preserves momentum");
+            Check(RopeHookPresented(null), "Releasing a side-view grapple hides the hook and rope");
             Vector2 secondGrip = grip;
             float nearest = BloomPlayer.GrappleRange;
             foreach (var candidate in arena.Anchors)
@@ -448,9 +449,12 @@ namespace Bloom
             game.StartRun(seed);
             for (int i = 0; i <= contactTick; i++) StepStreet(steer, hook, rope: true);
             Vector2 velocity = player.Velocity;
+            Check(player.CurrentAnchor == hook && RopeHookPresented(hook),
+                "An attached town grapple keeps its visible hook at the facade endpoint");
             StepStreet(steer, hook);
             Check(!player.Attached && player.SwingingForMelee && Vector2.Dot(velocity, player.Velocity) > velocity.sqrMagnitude * .7f,
                 "Releasing a town grapple carries swing momentum down the street");
+            Check(RopeHookPresented(null), "Releasing a town grapple hides the hook and rope");
             game.Pause();
             yield return Capture("Bloom-street-overview.png");
             game.Resume();
@@ -612,22 +616,16 @@ namespace Bloom
 
             Vector2 endpoint = player.RopeTipPosition;
             Vector2 ray = endpoint - origin;
-            player.Present(1f);
-            var line = game.transform.Find("Bloom World/Tension line");
-            var renderer = line?.GetComponentInChildren<MeshRenderer>();
-            var tip = game.transform.Find("Bloom World/Rope Tip");
-            var tipRenderer = tip?.GetComponentInChildren<MeshRenderer>();
             Check(airborneTip && player.RopeInFlight && !player.Attached &&
                 Vector2.Dot(endpoint - firstTip, direction) > 1.2f &&
-                Mathf.Abs(direction.x * ray.y - direction.y * ray.x) < .06f &&
-                renderer != null && renderer.enabled &&
-                Vector2.Distance(endpoint, line.TransformPoint(new Vector3(.5f, 0, 0))) < .06f &&
-                tipRenderer != null && tipRenderer.enabled && Vector2.Distance(endpoint, tip.position) < .06f,
-                "An off-hook throw renders along its original mouse ray over several ticks");
+                Mathf.Abs(direction.x * ray.y - direction.y * ray.x) < .06f,
+                "An off-hook throw follows its original mouse ray over several ticks");
+            Check(RopeHookPresented(endpoint), "An in-flight grapple shows a separate hook at the visible rope end");
             yield return Capture("Bloom-rope-throw.png", playerZoom: 4.4f);
 
             TickGrapple(Vector2.zero, turnedAim, false);
-            Check(!player.RopeInFlight && !player.Attached, "Releasing during flight cancels the rope before it can latch");
+            Check(!player.RopeInFlight && !player.Attached && RopeHookPresented(null),
+                "Releasing during flight cancels the grapple and hides the hook and rope");
 
             bool rangeFixture = FindDistantShot(blockedByRoof: false, out Vector2 remote,
                 out Vector2 distant, out Vector2 followUp);
@@ -639,7 +637,7 @@ namespace Bloom
                 var tooFar = MeasureMiss(remote, distant);
                 Check(tooFar.Flew && tooFar.Cleared &&
                     tooFar.Travel >= player.CurrentGrappleRange - 1.1f &&
-                    tooFar.Travel <= player.CurrentGrappleRange + .62f,
+                    tooFar.Travel <= player.CurrentGrappleRange + .62f && RopeHookPresented(null),
                     "A clear shot travels to maximum range without catching a distant hook");
 
                 bool stayedIdle = true;
@@ -1211,6 +1209,40 @@ namespace Bloom
             Check(anchor.HasValue && line != null
                 && Vector2.Distance(expected, line.TransformPoint(new Vector3(-.5f, 0f, 0f))) < .025f,
                 "The visible rope starts at the player's collision boundary");
+            Check(anchor.HasValue && RopeHookPresented(anchor),
+                "An attached side-view grapple keeps its visible hook at the anchor");
+        }
+
+        private bool RopeHookPresented(Vector2? endpoint)
+        {
+            game.Player.Present(1f);
+            var line = game.transform.Find("Bloom World/Tension line");
+            var hook = game.transform.Find("Bloom World/Rope Tip");
+            var lineRenderer = line?.GetComponentInChildren<Renderer>(true);
+            if (hook == null || lineRenderer == null) return false;
+
+            bool lineVisible = lineRenderer.enabled && lineRenderer.gameObject.activeInHierarchy;
+            if (!endpoint.HasValue) return !lineVisible && !hook.gameObject.activeInHierarchy;
+
+            Vector2 expected = endpoint.Value;
+            if (!lineVisible || !hook.gameObject.activeInHierarchy || hook == line || hook.IsChildOf(line) ||
+                Vector2.Distance(expected, line.TransformPoint(Vector3.right * .5f)) >= .06f ||
+                Vector2.Distance(expected, hook.position) >= .06f ||
+                Vector2.Dot(hook.right, (expected - game.Player.Position).normalized) <= .99f)
+                return false;
+
+            bool upperProng = false, lowerProng = false;
+            foreach (var part in hook.GetComponentsInChildren<MeshRenderer>())
+            {
+                var mesh = part.GetComponent<MeshFilter>()?.sharedMesh;
+                if (!part.enabled || part.sharedMaterial == null || mesh == null || mesh.vertexCount < 3 ||
+                    part.sortingOrder <= lineRenderer.sortingOrder)
+                    continue;
+                float sideOffset = hook.InverseTransformPoint(part.bounds.center).y;
+                upperProng |= sideOffset > .02f;
+                lowerProng |= sideOffset < -.02f;
+            }
+            return upperProng && lowerProng;
         }
 
         private static bool SameLayout(Vector2[] first, Vector2[] second)

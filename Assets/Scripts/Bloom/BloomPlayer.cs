@@ -20,7 +20,7 @@ namespace Bloom
         private readonly Transform model;
         private readonly BloomShape capsule;
         private readonly BloomShape rope;
-        private readonly BloomShape ropeTip;
+        private readonly Transform ropeTip;
         private readonly BloomTheme theme;
         private readonly BloomGameplaySettings settings;
         private readonly Vector3 capsuleScale;
@@ -92,8 +92,7 @@ namespace Bloom
             this.settings = BloomGameplaySettings.Resolve(settings);
             theme = paint.Theme;
             rope = paint.Stroke(paint.Root, "Tension line", BloomVisualKind.Rope, Vector2.zero, Vector2.right, .045f, 34);
-            ropeTip = paint.Placeholder(paint.Root, "Rope Tip", BloomVisualKind.AimMarker,
-                Vector2.zero, Vector2.one * .21f, 37);
+            ropeTip = paint.GrappleHook(paint.Root, "Rope Tip", 37);
             model = paint.Group(paint.Root, "Player");
             var size = new Vector2(.70f, BodyHeight);
             capsule = paint.Placeholder(model, "Player Body", BloomVisualKind.Player,
@@ -1027,9 +1026,11 @@ namespace Bloom
             Color stateColor = SwingingForMelee || DashStriking ? theme.Reward : theme.GetColor(BloomVisualKind.Player);
             capsule.color = Color.Lerp(stateColor, theme.Text, HurtFlash * .64f);
 
-            rope.enabled = Attached || RopeInFlight;
-            ropeTip.enabled = RopeInFlight;
-            if (Attached || RopeInFlight)
+            bool showRope = Attached || RopeInFlight;
+            rope.enabled = showRope;
+            if (ropeTip.gameObject.activeSelf != showRope)
+                ropeTip.gameObject.SetActive(showRope);
+            if (showRope)
             {
                 Vector2 end = CurrentAnchor ?? Vector2.Lerp(previousRopeTip, RopeTipPosition, stepAlpha);
                 Vector2 offset = end - center;
@@ -1037,7 +1038,9 @@ namespace Bloom
                 float charge = SwingCharge;
                 rope.color = Color.Lerp(theme.GetColor(BloomVisualKind.Rope), theme.Reward, charge);
                 BloomPaint.PlaceSegment(rope, start, end, Mathf.Lerp(.044f, .10f, charge));
-                if (RopeInFlight) ropeTip.transform.position = end;
+                ropeTip.position = end;
+                Vector2 direction = offset.sqrMagnitude > .00001f ? offset : shotDirection;
+                ropeTip.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
             }
         }
 

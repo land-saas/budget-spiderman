@@ -148,6 +148,47 @@ namespace Bloom
             return renderer;
         }
 
+        internal Transform GrappleHook(Transform parent, string name, int order)
+        {
+            Transform hook = Group(parent, name);
+            Color steel = Theme.GetColor(BloomVisualKind.AimMarker);
+            Color edge = new Color(.055f, .075f, .105f, steel.a);
+            Color lowerSteel = Color.Lerp(steel, edge, .20f);
+            HookStroke(hook, "Shank", new Vector2(-.44f, 0f), new Vector2(.095f, 0f), .075f, steel, edge, order);
+            var collar = new Vector2(-.355f, 0f);
+            Disc(hook, "Collar edge", collar, Vector2.one * .159f, edge, order);
+            Disc(hook, "Collar", collar, Vector2.one * .112f, lowerSteel, order + 2);
+
+            // Two swept-back prongs leave open spaces on either side of the shank.
+            var profile = new[]
+            {
+                new Vector2(.075f, .015f), new Vector2(.030f, .146f), new Vector2(-.102f, .234f),
+                new Vector2(-.244f, .214f), new Vector2(-.330f, .124f)
+            };
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string prong = side > 0 ? "Upper prong" : "Lower prong";
+                Color tint = side > 0 ? steel : lowerSteel;
+                for (int i = 0; i < profile.Length - 1; i++)
+                {
+                    Vector2 a = new Vector2(profile[i].x, profile[i].y * side);
+                    Vector2 b = new Vector2(profile[i + 1].x, profile[i + 1].y * side);
+                    float width = i == profile.Length - 2 ? .046f : .072f;
+                    HookStroke(hook, prong + " " + i, a, b, width, tint, edge, order);
+                }
+            }
+            return hook;
+        }
+
+        private void HookStroke(Transform parent, string name, Vector2 a, Vector2 b, float width,
+            Color tint, Color edge, int order)
+        {
+            Segment(parent, name + " edge", a, b, width + .032f, edge, order);
+            Disc(parent, name + " joint edge", a, Vector2.one * (width + .032f), edge, order);
+            Segment(parent, name, a, b, width, tint, order + 1);
+            Disc(parent, name + " joint", a, Vector2.one * width, tint, order + 1);
+        }
+
         internal BloomShape Placeholder(Transform parent, string name, BloomVisualKind kind, Vector2 position,
             Vector2 size, int order)
         {

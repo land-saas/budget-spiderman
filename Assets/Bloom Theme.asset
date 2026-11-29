@@ -34,13 +34,13 @@ MonoBehaviour:
   - kind: 2
     shape: 1
     color: {r: 0.92156863, g: 0.46666667, b: 0.49411765, a: 1}
-    prefab: {fileID: 0}
-    prefabScale: {x: 1, y: 1}
+    prefab: {fileID: 7456517612222471828, guid: 931ee7c5e151845549de591bcd446a13, type: 3}
+    prefabScale: {x: 1.5, y: 1.5}
   - kind: 3
     shape: 0
     color: {r: 0.95686275, g: 0.654902, b: 0.53333336, a: 1}
-    prefab: {fileID: 0}
-    prefabScale: {x: 1, y: 1}
+    prefab: {fileID: 6476382172828139300, guid: 8e8fc9b305f6040cc9edbbf4f480d63e, type: 3}
+    prefabScale: {x: 1.6, y: 1.6}
   - kind: 4
     shape: 1
     color: {r: 0.6901961, g: 0.6313726, b: 0.9372549, a: 1}
