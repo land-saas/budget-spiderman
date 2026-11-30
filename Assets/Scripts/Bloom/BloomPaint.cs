@@ -196,6 +196,9 @@ namespace Bloom
             var replacement = style.Prefab;
             if (replacement != null)
                 return Prefab(parent, name, position, size, order, replacement, style.PrefabScale);
+            var sprite = BloomItemArt.SpriteFor(kind, Theme);
+            if (sprite != null)
+                return SpriteShape(parent, name, position, size, order, sprite);
             if (style.Shape == BloomPrimitive.Capsule)
                 return Capsule(parent, name, position, size, style.Color, order);
             Mesh mesh = style.Shape switch
@@ -206,6 +209,19 @@ namespace Bloom
                 _ => circle
             };
             return Shape(mesh, parent, name, position, size, style.Color, order, 0f);
+        }
+
+        private BloomShape SpriteShape(Transform parent, string name, Vector2 position, Vector2 size, int order, Sprite sprite)
+        {
+            var root = Group(parent, name);
+            root.localPosition = position;
+            Vector3 sourceSize = sprite.bounds.size;
+            float scale = Mathf.Min(size.x / sourceSize.x, size.y / sourceSize.y);
+            root.localScale = new Vector3(scale, scale, 1f);
+            var renderer = root.gameObject.AddComponent<SpriteRenderer>();
+            renderer.sprite = sprite;
+            renderer.sortingOrder = order;
+            return new BloomShape(root);
         }
 
         private BloomShape Prefab(Transform parent, string name, Vector2 position, Vector2 size,

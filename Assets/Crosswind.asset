@@ -246,10 +246,14 @@ MonoBehaviour:
   SupplySites:
   - Position: {x: -8.85, y: 32.55}
     Jitter: 0.24
+  - Position: {x: -5.5, y: 38.9}
+    Jitter: 0.22
   - Position: {x: 7.95, y: 41}
     Jitter: 0.72
   - Position: {x: 21.42, y: 19.04}
     Jitter: 0.72
   - Position: {x: 36.47, y: 25.84}
     Jitter: 0.72
+  - Position: {x: -6.1, y: 35.45}
+    Jitter: 0.18
   JitterLoot: 1

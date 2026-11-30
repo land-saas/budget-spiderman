@@ -5,15 +5,16 @@ using Object = UnityEngine.Object;
 
 namespace Bloom
 {
-    internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch }
+    internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch, Shotgun, Hammer }
     internal enum BloomCaseAction { None, Opened, Used, Unlocked }
 
     internal sealed class BloomGear
     {
         private const float RevealRange = 10.5f;
         private const float UseRange = 2.15f;
-        private const int ModuleCount = (int)BloomItem.Capacitor - (int)BloomItem.Reel + 1;
+        private const int ModuleCount = 4;
         internal const int RepairCapacity = 3;
+        internal const int HandCapacity = 2;
         private const string NavigationKey = "Bloom.NavigationTools";
 
         [Flags]
@@ -45,19 +46,31 @@ namespace Bloom
         }
 
         internal int Slots => ModuleCount;
-        internal int BackpackWidth => backpack.Width;
-        internal int BackpackHeight => backpack.Height;
+        internal RectInt BackpackBounds => backpack.Bounds;
+        internal int BackpackWidth => backpack.Bounds.width;
+        internal int BackpackHeight => backpack.Bounds.height;
         internal int MaximumBackpackWidth => backpack.MaximumWidth;
+        internal int MaximumBackpackHeight => backpack.MaximumHeight;
+        internal int BackpackCellCount => backpack.CellCount;
+        internal ulong ActiveBackpackCells => backpack.ActiveCells;
+        internal ulong PatchedBackpackCells => backpack.PatchedCells;
+        internal int Pouches => backpack.Pouches;
+        internal int PouchReach => backpack.PouchReach;
         internal int Count => supplies.Length;
         internal int UsedCount { get; private set; }
         internal int OpenedCount { get; private set; }
         internal bool HasMiniMap => (UnlockedMaps & Maps.MiniMap) != 0;
         internal bool HasAreaMap => (UnlockedMaps & Maps.AreaMap) != 0;
+        internal bool HasShotgun => ShotgunRank > 0;
+        internal int ShotgunRank => IsEquipped(BloomItem.Shotgun) ? OwnedRank(BloomItem.Shotgun) : 0;
+        internal bool HasHammer => !HasShotgun || HandCost(BloomItem.Shotgun) < HandCapacity;
         internal int EquipmentCount => backpack.Count;
+        internal BloomItem MainHand => HasHammer ? BloomItem.Hammer : BloomItem.Shotgun;
+        internal BloomItem? OffHand => HasShotgun ? BloomItem.Shotgun : null;
         internal int RepairKits { get; private set; }
         internal bool CanUseRepair => RepairKits > 0 && player.Health > 0 && player.Health < player.MaxHealth;
         internal float SwingBonus => ModuleBonus(BloomItem.Reel);
-        internal float FireMultiplier => 1f + ModuleBonus(BloomItem.Coil);
+        internal float MeleeRateMultiplier => 1f + ModuleBonus(BloomItem.Coil);
         internal float DashMultiplier => 1f - ModuleBonus(BloomItem.Capacitor);
         private bool IsPlaytest => isPlaytest?.Invoke() == true;
         private Maps UnlockedMaps => IsPlaytest ? testMaps : PersistentMaps;
@@ -94,24 +107,40 @@ namespace Bloom
             UsedCount = OpenedCount = 0;
             var random = new System.Random(seed ^ 0x2C383795);
             supplies = new Pickup[arena.SupplySites.Length];
-            int repairIndex = supplies.Length > 1 ? random.Next(1, supplies.Length) : -1;
             Maps mapsToPlace = (arena.IsStreetMap ? Maps.Both : deferredMaps) & ~UnlockedMaps;
             int mapsNeeded = mapsToPlace == Maps.Both ? 2 : mapsToPlace == Maps.None ? 0 : 1;
+            int shotgunIndex = arena.IsStreetMap && supplies.Length > BloomTownDefinition.ShotgunSupplyIndex
+                ? BloomTownDefinition.ShotgunSupplyIndex : -1;
+            int ordinaryCaseCount = supplies.Length - (shotgunIndex >= 0 ? 1 : 0);
+            bool offerRoadShotgun = !arena.IsStreetMap && OwnedRank(BloomItem.Shotgun) < 2;
+            bool offerPouch = backpack.CanCollectPouch;
+            bool reserveTownPatch = arena.IsStreetMap && offerPouch && ordinaryCaseCount >= mapsNeeded + 3;
+            int repairStart = reserveTownPatch ? 2 : 1;
+            int repairIndex = ordinaryCaseCount > repairStart ? random.Next(repairStart, ordinaryCaseCount) : -1;
+            if (shotgunIndex >= 0 && repairIndex >= shotgunIndex) repairIndex++;
             // A sparse authored town can defer tools. Use the later stop's repair slot only if needed.
-            bool useRepairSlot = !arena.IsStreetMap && mapsNeeded > supplies.Length - 2;
-            bool offerPouch = backpack.CanExpand;
+            bool useRepairSlot = !arena.IsStreetMap && mapsNeeded > ordinaryCaseCount - 2;
             for (int i = 0; i < supplies.Length; i++)
             {
                 BloomItem kind = i == repairIndex ? BloomItem.Repair : (BloomItem)random.Next(1, 4);
-                if (i > 0 && (i != repairIndex || useRepairSlot) && mapsToPlace != Maps.None)
+                if (i == shotgunIndex)
+                {
+                    kind = BloomItem.Shotgun;
+                }
+                else if (i > 0 && i != repairIndex && offerPouch && (reserveTownPatch || mapsToPlace == Maps.None))
+                {
+                    kind = BloomItem.Pouch;
+                    offerPouch = false;
+                }
+                else if (i > 0 && (i != repairIndex || useRepairSlot) && mapsToPlace != Maps.None)
                 {
                     kind = (mapsToPlace & Maps.MiniMap) != 0 ? BloomItem.MiniMap : BloomItem.AreaMap;
                     mapsToPlace &= ~MapFor(kind);
                 }
-                else if (i > 0 && i != repairIndex && offerPouch)
+                else if (i > 0 && i != repairIndex && offerRoadShotgun)
                 {
-                    kind = BloomItem.Pouch;
-                    offerPouch = false;
+                    kind = BloomItem.Shotgun;
+                    offerRoadShotgun = false;
                 }
                 Vector2 position = arena.SupplySites[i];
                 Transform root = paint.Group(field, "Equipment case");
@@ -136,11 +165,16 @@ namespace Bloom
                 if (item == BloomItem.Repair)
                     return CanUse(item) ? $"TAKE REPAIR KIT  •  {RepairKits}/{RepairCapacity}" : "REPAIR KIT  •  BAG FULL";
                 if (item == BloomItem.Pouch)
-                    return CanUse(item) ? "TAKE POUCH  •  +1 COLUMN" : "POUCH  •  MAX SIZE";
+                    return CanUse(item) ? "TAKE BAG PATCH" : "BAG PATCH  •  NO ROOM";
                 string name = Name(item).ToUpperInvariant();
                 if (!CanUse(item))
                     return name + "  •  MAX RANK";
                 if (OwnedRank(item) > 0) return "UPGRADE " + name + "  II";
+                if (item == BloomItem.Shotgun)
+                {
+                    int hands = HandCost(item);
+                    return $"TAKE {name}  •  {hands} {(hands == 1 ? "HAND" : "HANDS")}";
+                }
                 string action = backpack.TryFindSpace(item, out _, out _) ? "PACK " : "STASH ";
                 return action + name + "   •   " + Description(item).ToUpperInvariant();
             }
@@ -159,21 +193,36 @@ namespace Bloom
 
         internal bool IsEquipped(BloomItem item) => TryGetPlacement(item, out _, out _);
 
+        internal int HandCost(BloomItem item) => item switch
+        {
+            BloomItem.Hammer => 1,
+            BloomItem.Shotgun => backpack.ShotgunHands,
+            _ => 0
+        };
+
         internal bool TryGetPlacement(BloomItem item, out Vector2Int position, out int rotation) =>
             backpack.TryGetPlacement(item, out position, out rotation);
 
-        internal bool CanPlace(BloomItem item, Vector2Int position, int rotation) =>
-            OwnedRank(item) > 0 && backpack.CanPlace(item, position, rotation);
+        internal bool IsBackpackCell(Vector2Int cell) => backpack.Contains(cell);
 
-        internal bool Place(BloomItem item, Vector2Int position, int rotation) =>
-            OwnedRank(item) > 0 && backpack.Place(item, position, rotation);
+        internal bool TryFindPouchPlacement(out Vector2Int position, out int rotation) =>
+            backpack.TryFindPouchPlacement(out position, out rotation);
+
+        internal bool CanPlace(BloomItem item, Vector2Int position, int rotation) => item == BloomItem.Pouch
+            ? backpack.CanAttachPouch(position, rotation)
+            : OwnedRank(item) > 0 && backpack.CanPlace(item, position, rotation);
+
+        internal bool Place(BloomItem item, Vector2Int position, int rotation) => item == BloomItem.Pouch
+            ? backpack.AttachPouch(position, rotation)
+            : OwnedRank(item) > 0 && backpack.Place(item, position, rotation);
 
         internal bool Stash(BloomItem item) => backpack.Stash(item);
 
-        internal bool IsLinked(BloomItem item) => backpack.IsLinked(item);
+        internal bool IsLinked(BloomItem item) => item != BloomItem.Shotgun && backpack.IsLinked(item);
 
         internal bool WouldLink(BloomItem item, Vector2Int position, int rotation) =>
-            CanPlace(item, position, rotation) && backpack.TouchesOther(item, position, rotation);
+            item is not (BloomItem.Pouch or BloomItem.Shotgun) && CanPlace(item, position, rotation) &&
+            backpack.TouchesOther(item, position, rotation);
 
         internal IReadOnlyList<Vector2Int> Footprint(BloomItem item, int rotation) => backpack.Footprint(item, rotation);
 
@@ -183,7 +232,7 @@ namespace Bloom
         internal bool UseRepair()
         {
             if (!CanUseRepair) return false;
-            player.Restore(2);
+            player.Restore(player.RepairHealing);
             RepairKits--;
             return true;
         }
@@ -232,12 +281,12 @@ namespace Bloom
             else if (item == BloomItem.Repair)
                 RepairKits++;
             else if (item == BloomItem.Pouch)
-                backpack.Expand();
+                backpack.CollectPouch();
             else
             {
                 int index = ModuleIndex(item);
                 ownedRanks[index]++;
-                if (ownedRanks[index] == 1) TryPack(item);
+                if (ownedRanks[index] == 1 && item != BloomItem.Shotgun) TryPack(item);
             }
             nearby.Used = true;
             UsedCount++;
@@ -271,7 +320,7 @@ namespace Bloom
             }
         }
 
-        internal Color ColorFor(BloomItem kind) => paint.Theme.GetColor(VisualFor(kind));
+        internal Color ColorFor(BloomItem kind) => paint.Theme.GetColor(BloomItemArt.VisualFor(kind));
 
         internal static string Name(BloomItem kind) => kind switch
         {
@@ -280,23 +329,34 @@ namespace Bloom
             BloomItem.Capacitor => "Capacitor",
             BloomItem.MiniMap => "Minimap",
             BloomItem.AreaMap => "Area Map",
-            BloomItem.Pouch => "Pouch",
+            BloomItem.Pouch => "Bag patch",
+            BloomItem.Shotgun => "Shotgun",
+            BloomItem.Hammer => "Hammer",
             _ => "Repair Kit"
         };
 
         internal static string Description(BloomItem kind) => kind switch
         {
             BloomItem.Reel => "Swing power",
-            BloomItem.Coil => "Attack speed",
+            BloomItem.Coil => "Melee speed",
             BloomItem.Capacitor => "Faster dash recharge",
-            BloomItem.Repair => "Restores 2 suit health",
+            BloomItem.Repair => "Restores suit health",
             BloomItem.MiniMap => "Shows nearby discoveries",
             BloomItem.AreaMap => "Shows the whole stop",
-            BloomItem.Pouch => "Adds one backpack column",
+            BloomItem.Pouch => "Attach to a backpack edge",
+            BloomItem.Shotgun => "Short-range spread shot",
+            BloomItem.Hammer => "Manual and swing melee",
             _ => string.Empty
         };
 
-        private static int ModuleIndex(BloomItem item) => (int)item - (int)BloomItem.Reel;
+        private static int ModuleIndex(BloomItem item) => item switch
+        {
+            BloomItem.Reel => 0,
+            BloomItem.Coil => 1,
+            BloomItem.Capacitor => 2,
+            BloomItem.Shotgun => 3,
+            _ => -1
+        };
 
         private float ModuleBonus(BloomItem item) => IsEquipped(item)
             ? OwnedRank(item) * RankBonus(item) + (IsLinked(item) ? LinkBonus(item) : 0f)
@@ -307,8 +367,8 @@ namespace Bloom
             BloomItem.Repair => RepairKits < RepairCapacity,
             BloomItem.MiniMap => !HasMiniMap,
             BloomItem.AreaMap => !HasAreaMap,
-            BloomItem.Pouch => backpack.CanExpand,
-            BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor => OwnedRank(item) < 2,
+            BloomItem.Pouch => backpack.CanCollectPouch,
+            BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor or BloomItem.Shotgun => OwnedRank(item) < 2,
             _ => false
         };
 
@@ -328,6 +388,8 @@ namespace Bloom
             Vector2 offset = position.y - arena.Floor < .55f
                 ? Vector2.up * (arena.Floor + size.y * .5f - position.y)
                 : Vector2.zero;
+            BloomVisualKind visual = BloomItemArt.VisualFor(kind);
+            float itemSize = BloomItemArt.SpriteFor(kind, paint.Theme) == null ? .40f : .65f;
             return new Pickup
             {
                 Position = position,
@@ -335,20 +397,9 @@ namespace Bloom
                 Item = kind,
                 ClosedCase = paint.Placeholder(root, "Closed Case", BloomVisualKind.ClosedCase, offset, size, 25),
                 OpenCase = paint.Placeholder(root, "Open Case", BloomVisualKind.OpenCase, offset, size, 25),
-                ItemVisual = paint.Placeholder(root, Name(kind), VisualFor(kind), offset + Vector2.up * .55f,
-                    Vector2.one * .40f, 26)
+                ItemVisual = paint.Placeholder(root, Name(kind), visual, offset + Vector2.up * .55f,
+                    Vector2.one * itemSize, 26)
             };
         }
-
-        private static BloomVisualKind VisualFor(BloomItem kind) => kind switch
-        {
-            BloomItem.Reel => BloomVisualKind.Reel,
-            BloomItem.Coil => BloomVisualKind.Coil,
-            BloomItem.Capacitor => BloomVisualKind.Capacitor,
-            BloomItem.MiniMap => BloomVisualKind.MiniMap,
-            BloomItem.AreaMap => BloomVisualKind.AreaMap,
-            BloomItem.Pouch => BloomVisualKind.Transport,
-            _ => BloomVisualKind.Repair
-        };
     }
 }

@@ -83,6 +83,7 @@ namespace Bloom
 
         internal const float DefaultWidth = 80f;
         internal const float DefaultHeight = 68f;
+        internal const int ShotgunSupplyIndex = 5;
         internal static readonly Vector2 DefaultSpawn = new Vector2(-8.1f, 37f);
         internal static readonly Vector2 DefaultExit = new Vector2(32.65f, 26f);
 
@@ -147,9 +148,11 @@ namespace Bloom
         internal static LootSite[] DefaultSupplySites() => new[]
         {
             new LootSite(new Vector2(-8.85f, 32.55f), .24f),
+            new LootSite(new Vector2(-5.5f, 38.9f), .22f),
             new LootSite(new Vector2(7.95f, 41.0f), .72f),
             new LootSite(new Vector2(21.42f, 19.04f), .72f),
-            new LootSite(new Vector2(36.47f, 25.84f), .72f)
+            new LootSite(new Vector2(36.47f, 25.84f), .72f),
+            new LootSite(new Vector2(-6.1f, 35.45f), .18f)
         };
 
         private static Road MakeRoad(string name, float width, bool primary, params (float X, float Y)[] points)

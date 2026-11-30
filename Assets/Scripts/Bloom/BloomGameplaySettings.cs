@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Bloom
 {
@@ -130,8 +131,11 @@ namespace Bloom
         }
 
         [Serializable]
-        internal sealed class CombatTuning
+        internal sealed class CombatTuning : ISerializationCallbackReceiver
         {
+            private const int PointsPerLegacyPip = 20;
+            private const int MaxConfigurableHealth = 400;
+
             [Header("Enemies")]
             [SerializeField, Range(.25f, 4f)] private float spawnIntervalMultiplier = 1f;
             [SerializeField, Range(0f, 30f)] private float townOpeningDelay = 2.65f;
@@ -139,15 +143,25 @@ namespace Bloom
             [SerializeField, Range(1, 24)] private int maximumEnemies = 14;
             [SerializeField, Range(1, 30)] private int regularHealth = 2;
             [SerializeField, Range(1, 60)] private int eliteHealth = 6;
-            [SerializeField, Range(1, 200)] private int wardenHealth = 40;
+            [SerializeField, Range(1, 200)] private int wardenHealth = 38;
 
             [Header("Grapple")]
             [SerializeField, Range(0, 30), Tooltip("Damage to the first enemy touched by a flying hook. Set to 0 to disable.")]
             private int hookDamage = 1;
 
-            [Header("Suit and melee")]
-            [SerializeField, Range(1, 20)] private int suitHealth = 5;
+            [Header("Suit")]
+            [SerializeField, Range(1, MaxConfigurableHealth)] private int maximumHealth = 100;
+            [SerializeField, Range(0, MaxConfigurableHealth)] private int contactDamage = 20;
+            [SerializeField, Range(0, MaxConfigurableHealth)] private int projectileDamage = 20;
+            [SerializeField, Range(0, MaxConfigurableHealth), Tooltip("Health restored on a level-up or at a recovery stop.")]
+            private int standardRecovery = 20;
+            [SerializeField, Range(1, MaxConfigurableHealth), Tooltip("Health restored by a repair kit or the Reservoir reward.")]
+            private int repairHealing = 40;
             [SerializeField, Range(.1f, 4f)] private float hitProtectionTime = 1f;
+            [FormerlySerializedAs("suitHealth"), SerializeField, HideInInspector]
+            private int legacySuitHealth;
+
+            [Header("Melee")]
             [SerializeField, Range(.5f, 20f)] private float swingMeleeSpeed = 3.5f;
             [SerializeField, Range(.2f, 8f)] private float lightReach = 2.65f;
             [SerializeField, Range(.2f, 8f)] private float heavyReach = 2.25f;
@@ -165,7 +179,11 @@ namespace Bloom
             internal int EliteHealth => Mathf.Clamp(eliteHealth, 1, 60);
             internal int WardenHealth => Mathf.Clamp(wardenHealth, 1, 200);
             internal int HookDamage => Mathf.Clamp(hookDamage, 0, 30);
-            internal int SuitHealth => Mathf.Clamp(suitHealth, 1, 20);
+            internal int MaximumHealth => Mathf.Clamp(maximumHealth, 1, MaxConfigurableHealth);
+            internal int ContactDamage => Mathf.Clamp(contactDamage, 0, MaxConfigurableHealth);
+            internal int ProjectileDamage => Mathf.Clamp(projectileDamage, 0, MaxConfigurableHealth);
+            internal int StandardRecovery => Mathf.Clamp(standardRecovery, 0, MaxConfigurableHealth);
+            internal int RepairHealing => Mathf.Clamp(repairHealing, 1, MaxConfigurableHealth);
             internal float HitProtectionTime => Bounded(hitProtectionTime, .1f, 4f);
             internal float SwingMeleeSpeed => Bounded(swingMeleeSpeed, .5f, 20f);
             internal float LightReach => Bounded(lightReach, .2f, 8f);
@@ -175,35 +193,81 @@ namespace Bloom
             internal float LightRecovery => Bounded(lightRecovery, .08f, 3f);
             internal float HeavyRecovery => Bounded(heavyRecovery, .08f, 3f);
             internal float MeleeArcCosine => Mathf.Cos(Bounded(meleeHalfArcDegrees, 10f, 125f) * Mathf.Deg2Rad);
+
+            public void OnBeforeSerialize() { }
+
+            public void OnAfterDeserialize()
+            {
+                if (legacySuitHealth == 0) return;
+                maximumHealth = Math.Min(Math.Max(legacySuitHealth, 1), 20) * PointsPerLegacyPip;
+                legacySuitHealth = 0;
+            }
         }
 
         [Serializable]
         internal sealed class BackpackTuning
         {
-            private static readonly ModuleTuning DefaultReel = new(.13f, .07f,
+            private static readonly ModuleTuning DefaultReel = new(.12f, .06f,
                 new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(0, 1), new Vector2Int(1, 1));
-            private static readonly ModuleTuning DefaultCoil = new(.17f, .08f,
+            private static readonly ModuleTuning DefaultCoil = new(.15f, .07f,
                 new Vector2Int(0, 0), new Vector2Int(0, 1), new Vector2Int(1, 1));
-            private static readonly ModuleTuning DefaultCapacitor = new(.18f, .09f,
+            private static readonly ModuleTuning DefaultCapacitor = new(.12f, .06f,
                 new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(2, 0));
+            private static readonly Vector2Int[] DefaultShotgun = { Vector2Int.zero, Vector2Int.right };
+            private static readonly Vector2Int[] DefaultPouch =
+            {
+                new Vector2Int(0, 0), new Vector2Int(0, 1), new Vector2Int(1, 1)
+            };
 
             [Header("Grid")]
             [SerializeField, Range(2, 8)] private int startingColumns = 3;
-            [SerializeField, Range(3, 8)] private int maximumColumns = 5;
             [SerializeField, Range(2, 6)] private int rows = 3;
+
+            [Header("Pouches")]
+            [SerializeField, Range(3, 8)] private int maximumColumns = 5;
+            [SerializeField, Range(2, 6)] private int maximumRows = 5;
+            [SerializeField, Range(1, 4)] private int maximumPouches = 2;
+            [SerializeField, Tooltip("Connected cells added by a pouch. X goes right and Y goes down.")]
+            private Vector2Int[] pouchCells = (Vector2Int[])DefaultPouch.Clone();
 
             [Header("Modules")]
             [SerializeField] private ModuleTuning reel = DefaultReel.Copy();
             [SerializeField] private ModuleTuning coil = DefaultCoil.Copy();
             [SerializeField] private ModuleTuning capacitor = DefaultCapacitor.Copy();
+            [SerializeField, Tooltip("Cells occupied by the packed shotgun. X goes right and Y goes down.")]
+            private Vector2Int[] shotgunCells = (Vector2Int[])DefaultShotgun.Clone();
+            [SerializeField, Range(1, 2), Tooltip("Hands occupied while the shotgun is packed.")]
+            private int shotgunHands = 2;
 
             internal int StartingColumns => Mathf.Clamp(startingColumns > 0 ? startingColumns : 3, 2, 8);
             internal int MaximumColumns => Mathf.Clamp(maximumColumns > 0 ? maximumColumns : 5,
                 Mathf.Max(3, StartingColumns), 8);
             internal int Rows => Mathf.Clamp(rows > 0 ? rows : 3, 2, 6);
+            internal int MaximumRows => Mathf.Clamp(maximumRows > 0 ? maximumRows : 5, Rows, 6);
+            internal int MaximumPouches => Mathf.Clamp(maximumPouches > 0 ? maximumPouches : 2, 1, 4);
+            internal int ShotgunHands => Mathf.Clamp(shotgunHands > 0 ? shotgunHands : 2, 1, 2);
+
+            internal Vector2Int[] PouchCells()
+            {
+                Vector2Int[] cells = NormalizeFootprint(pouchCells);
+                if (cells == null) return DefaultPouch;
+
+                var connected = new HashSet<Vector2Int> { cells[0] };
+                int previousCount;
+                do
+                {
+                    previousCount = connected.Count;
+                    foreach (Vector2Int cell in cells)
+                        if (connected.Contains(cell + Vector2Int.left) || connected.Contains(cell + Vector2Int.right) ||
+                            connected.Contains(cell + Vector2Int.up) || connected.Contains(cell + Vector2Int.down))
+                            connected.Add(cell);
+                } while (connected.Count < cells.Length && connected.Count > previousCount);
+                return connected.Count == cells.Length ? cells : DefaultPouch;
+            }
 
             internal (Vector2Int[] Cells, float RankBonus, float LinkBonus) Module(BloomItem item)
             {
+                if (item == BloomItem.Shotgun) return (NormalizeFootprint(shotgunCells) ?? DefaultShotgun, 0f, 0f);
                 (ModuleTuning source, ModuleTuning fallback) = item switch
                 {
                     BloomItem.Reel => (reel, DefaultReel),
@@ -220,7 +284,7 @@ namespace Bloom
             private Vector2Int[] NormalizeFootprint(Vector2Int[] cells)
             {
                 int width = MaximumColumns;
-                int height = Rows;
+                int height = MaximumRows;
                 if (cells == null || cells.Length == 0 || cells.Length > width * height) return null;
 
                 Vector2Int min = cells[0];

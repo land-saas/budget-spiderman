@@ -23,6 +23,7 @@ MonoBehaviour:
   reward: {r: 1, g: 0.7529412, b: 0.3764706, a: 1}
   overlay: {r: 0.024, g: 0.038, b: 0.07, a: 0.89}
   backpackPalette: 0
+  useLocalRepairSprite: 1
   visuals:
   - kind: 0
     shape: 3
@@ -98,21 +99,25 @@ MonoBehaviour:
     shape: 0
     color: {r: 0.5803922, g: 0.8509804, b: 0.9490196, a: 1}
     prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: d9d6cb7cd2ce4994a60c1c1e84e978cc, type: 3}
     prefabScale: {x: 1, y: 1}
   - kind: 15
     shape: 0
     color: {r: 0.7764706, g: 0.60784316, b: 0.94509804, a: 1}
     prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 4cb6c24430f64f169a5306f10bc9daa0, type: 3}
     prefabScale: {x: 1, y: 1}
   - kind: 16
     shape: 0
     color: {r: 0.84313726, g: 0.6901961, b: 0.98039216, a: 1}
     prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 9edfd1392f2d4341ae6c366af7c67727, type: 3}
     prefabScale: {x: 1, y: 1}
   - kind: 17
     shape: 0
     color: {r: 0.67058825, g: 0.6666667, b: 1, a: 1}
     prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: ef675704aec94bc9860612ee1a07cbed, type: 3}
     prefabScale: {x: 1, y: 1}
   - kind: 18
     shape: 1
@@ -153,9 +158,29 @@ MonoBehaviour:
     shape: 2
     color: {r: 0.454902, g: 0.88235295, b: 0.7647059, a: 1}
     prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 315392fc43d3405ea36d9d6c8ef81789, type: 3}
     prefabScale: {x: 1, y: 1}
   - kind: 26
     shape: 1
     color: {r: 0.8117647, g: 0.8745098, b: 0.54509807, a: 1}
     prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: dfc2407e0df9438491eb38b2bfe405e5, type: 3}
+    prefabScale: {x: 1, y: 1}
+  - kind: 27
+    shape: 1
+    color: {r: 0.5019608, g: 0.7882353, b: 0.7921569, a: 1}
+    prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: dcf13639a503435eae0e16fe9f74fe50, type: 3}
+    prefabScale: {x: 1, y: 1}
+  - kind: 28
+    shape: 1
+    color: {r: 0.9019608, g: 0.7019608, b: 0.53333336, a: 1}
+    prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 865d82f26f084feabf885948937ccac4, type: 3}
+    prefabScale: {x: 1, y: 1}
+  - kind: 29
+    shape: 1
+    color: {r: 0.8117647, g: 0.87058824, b: 0.9411765, a: 1}
+    prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 16ec748b79b24c358954aeb415c775cf, type: 3}
     prefabScale: {x: 1, y: 1}

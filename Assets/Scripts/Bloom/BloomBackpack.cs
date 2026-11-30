@@ -7,8 +7,12 @@ namespace Bloom
     internal sealed class BloomBackpack
     {
         private readonly BloomGameplaySettings settings;
-        private readonly List<Placement> packed = new List<Placement>(3);
-        private ModuleLayout reel, coil, capacitor;
+        private readonly List<Placement> packed = new List<Placement>(4);
+        private readonly HashSet<Vector2Int> cells = new();
+        private RectInt starterBounds;
+        private IReadOnlyList<Vector2Int>[] pouch;
+        private int installedPouches, maximumPouches;
+        private ModuleLayout reel, coil, capacitor, shotgun;
 
         private readonly struct ModuleLayout
         {
@@ -37,11 +41,18 @@ namespace Bloom
             }
         }
 
-        internal int Width { get; private set; }
-        internal int Height { get; private set; }
+        internal RectInt Bounds { get; private set; }
         internal int MaximumWidth { get; private set; }
+        internal int MaximumHeight { get; private set; }
+        internal int CellCount => cells.Count;
+        internal ulong ActiveCells { get; private set; }
+        internal ulong PatchedCells { get; private set; }
+        internal int Pouches { get; private set; }
+        internal int PouchReach { get; private set; }
+        internal int ShotgunHands => settings.Backpack.ShotgunHands;
         internal int Count => packed.Count;
-        internal bool CanExpand => Width < MaximumWidth;
+        internal bool CanCollectPouch => Pouches == 0 && installedPouches < maximumPouches &&
+            FindPouchPlacement(out _, out _);
 
         internal BloomBackpack(BloomGameplaySettings settings)
         {
@@ -52,18 +63,105 @@ namespace Bloom
         internal void Reset()
         {
             packed.Clear();
+            cells.Clear();
             var tuning = settings.Backpack;
-            Width = tuning.StartingColumns;
-            Height = tuning.Rows;
+            starterBounds = new RectInt(0, 0, tuning.StartingColumns, tuning.Rows);
+            Bounds = starterBounds;
+            foreach (Vector2Int cell in starterBounds.allPositionsWithin)
+                cells.Add(cell);
             MaximumWidth = tuning.MaximumColumns;
+            MaximumHeight = tuning.MaximumRows;
+            maximumPouches = tuning.MaximumPouches;
+            Pouches = installedPouches = 0;
+            pouch = Rotations(tuning.PouchCells());
+            PouchReach = 1;
+            foreach (Vector2Int cell in pouch[0])
+                PouchReach = Mathf.Max(PouchReach, Mathf.Max(cell.x, cell.y) + 1);
             reel = new ModuleLayout(tuning.Module(BloomItem.Reel));
             coil = new ModuleLayout(tuning.Module(BloomItem.Coil));
             capacitor = new ModuleLayout(tuning.Module(BloomItem.Capacitor));
+            shotgun = new ModuleLayout(tuning.Module(BloomItem.Shotgun));
+            UpdateMasks();
         }
 
-        internal void Expand()
+        internal bool Contains(Vector2Int cell) => cells.Contains(cell);
+
+        internal void CollectPouch() => Pouches++;
+
+        internal bool CanAttachPouch(Vector2Int position, int rotation) =>
+            Pouches > 0 && PouchFits(position, rotation, out _);
+
+        internal bool AttachPouch(Vector2Int position, int rotation)
         {
-            if (CanExpand) Width++;
+            if (Pouches == 0 || !PouchFits(position, rotation, out RectInt expanded)) return false;
+            foreach (Vector2Int offset in Footprint(BloomItem.Pouch, rotation))
+                cells.Add(position + offset);
+            Bounds = expanded;
+            Pouches--;
+            installedPouches++;
+            UpdateMasks();
+            return true;
+        }
+
+        internal bool TryFindPouchPlacement(out Vector2Int position, out int rotation)
+        {
+            if (Pouches > 0) return FindPouchPlacement(out position, out rotation);
+            position = default;
+            rotation = 0;
+            return false;
+        }
+
+        private bool FindPouchPlacement(out Vector2Int position, out int rotation)
+        {
+            position = new Vector2Int(Bounds.xMax, Bounds.yMin + (Bounds.height - 1) / 2);
+            for (rotation = 0; rotation < 4; rotation++)
+                if (PouchFits(position, rotation, out _)) return true;
+
+            // These are the furthest origins that can fit alongside the current bounds.
+            for (int y = Bounds.yMax - MaximumHeight; y < Bounds.yMin + MaximumHeight; y++)
+            for (int x = Bounds.xMax - MaximumWidth; x < Bounds.xMin + MaximumWidth; x++)
+            {
+                position = new Vector2Int(x, y);
+                for (rotation = 0; rotation < 4; rotation++)
+                    if (PouchFits(position, rotation, out _)) return true;
+            }
+            position = default;
+            rotation = 0;
+            return false;
+        }
+
+        private bool PouchFits(Vector2Int position, int rotation, out RectInt expanded)
+        {
+            expanded = Bounds;
+            if (position.x < Bounds.xMax - MaximumWidth || position.x >= Bounds.xMin + MaximumWidth ||
+                position.y < Bounds.yMax - MaximumHeight || position.y >= Bounds.yMin + MaximumHeight)
+                return false;
+
+            bool touching = false;
+            foreach (Vector2Int offset in Footprint(BloomItem.Pouch, rotation))
+            {
+                Vector2Int cell = position + offset;
+                if (Contains(cell)) return false;
+                expanded.xMin = Mathf.Min(expanded.xMin, cell.x);
+                expanded.xMax = Mathf.Max(expanded.xMax, cell.x + 1);
+                expanded.yMin = Mathf.Min(expanded.yMin, cell.y);
+                expanded.yMax = Mathf.Max(expanded.yMax, cell.y + 1);
+                touching |= Contains(cell + Vector2Int.left) || Contains(cell + Vector2Int.right) ||
+                    Contains(cell + Vector2Int.up) || Contains(cell + Vector2Int.down);
+            }
+            return touching && expanded.width <= MaximumWidth && expanded.height <= MaximumHeight;
+        }
+
+        private void UpdateMasks()
+        {
+            ActiveCells = PatchedCells = 0;
+            foreach (Vector2Int cell in cells)
+            {
+                int index = (cell.y - Bounds.yMin) * Bounds.width + cell.x - Bounds.xMin;
+                ulong bit = 1UL << index;
+                ActiveCells |= bit;
+                if (!starterBounds.Contains(cell)) PatchedCells |= bit;
+            }
         }
 
         internal BloomItem? ItemAt(int index) => index >= 0 && index < packed.Count ? packed[index].Item : null;
@@ -85,11 +183,10 @@ namespace Bloom
 
         internal bool CanPlace(BloomItem item, Vector2Int position, int rotation)
         {
-            if (!Inside(position)) return false;
             var cells = Footprint(item, rotation);
             if (cells.Count == 0) return false;
             foreach (Vector2Int cell in cells)
-                if (!Inside(position + cell)) return false;
+                if (!Contains(position + cell)) return false;
 
             foreach (Placement other in packed)
             {
@@ -123,10 +220,9 @@ namespace Bloom
 
         internal bool TryFindSpace(BloomItem item, out Vector2Int position, out int rotation)
         {
-            for (int y = 0; y < Height; y++)
-            for (int x = 0; x < Width; x++)
+            foreach (Vector2Int cell in Bounds.allPositionsWithin)
             {
-                position = new Vector2Int(x, y);
+                position = cell;
                 for (rotation = 0; rotation < 4; rotation++)
                     if (CanPlace(item, position, rotation)) return true;
             }
@@ -157,6 +253,7 @@ namespace Bloom
         }
 
         internal IReadOnlyList<Vector2Int> Footprint(BloomItem item, int rotation) =>
+            item == BloomItem.Pouch ? pouch[rotation & 3] :
             Module(item).Footprints?[rotation & 3] ?? Array.Empty<Vector2Int>();
 
         internal float RankBonus(BloomItem item) => Module(item).RankBonus;
@@ -167,10 +264,9 @@ namespace Bloom
             BloomItem.Reel => reel,
             BloomItem.Coil => coil,
             BloomItem.Capacitor => capacitor,
+            BloomItem.Shotgun => shotgun,
             _ => default
         };
-
-        private bool Inside(Vector2Int cell) => cell.x >= 0 && cell.x < Width && cell.y >= 0 && cell.y < Height;
 
         private int IndexOf(BloomItem item)
         {

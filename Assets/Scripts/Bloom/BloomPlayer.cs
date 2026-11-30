@@ -37,7 +37,7 @@ namespace Bloom
         private float swingOrbitDirection = 1f;
         private float streetAirCarry;
         private bool grappleRecharged, ropeHeld, ignoreRope, interactQueued, hookHit;
-        private bool meleeQueued, meleeHeld;
+        private bool meleeQueued, meleeHeld, shotgunQueued, gamepadShotgunHeld;
         private bool mouseInitialized, gamepadAvailable, isStreetMap, reversingSwing;
         private GamepadLayout padLayout;
         private int menuStickDirection, menuDpadDirection, inventoryStickDirection, inventoryDpadDirection;
@@ -74,8 +74,11 @@ namespace Bloom
         }
         internal bool DashStriking { get; private set; }
         internal int StrikeId { get; private set; }
-        internal int MaxHealth => settings.Combat.SuitHealth;
+        internal int MaxHealth => settings.Combat.MaximumHealth;
         internal int Health { get; private set; }
+        internal float HealthFraction => (float)Health / MaxHealth;
+        internal int StandardRecovery => settings.Combat.StandardRecovery;
+        internal int RepairHealing => settings.Combat.RepairHealing;
         internal float HurtFlash => Mathf.Clamp01(hurtTime / settings.Combat.HitProtectionTime);
         internal bool ControllerActive { get; private set; }
         internal bool PausePressed { get; private set; }
@@ -86,6 +89,7 @@ namespace Bloom
         internal bool InventoryPressed { get; private set; }
         internal bool InventoryRotatePressed { get; private set; }
         internal bool InventorySectionPressed { get; private set; }
+        internal bool ShotgunPressed => shotgunQueued;
         internal int InventoryVertical { get; private set; }
         internal int MenuDirection { get; private set; }
         private BloomGameplaySettings.GrappleTuning Grapple => isStreetMap ? settings.Street.Grapple : settings.Side.Grapple;
@@ -172,7 +176,7 @@ namespace Bloom
             stickAim = streetMove = Vector2.zero;
             ropeHeld = interactQueued = PausePressed = ConfirmPressed = BackPressed = LoadoutPressed = false;
             MapPressed = InventoryPressed = InventoryRotatePressed = InventorySectionPressed = false;
-            meleeQueued = meleeHeld = false;
+            meleeQueued = meleeHeld = shotgunQueued = false;
             MenuDirection = InventoryVertical = 0;
         }
 
@@ -190,6 +194,13 @@ namespace Bloom
             return attack;
         }
 
+        internal bool ConsumeShotgun()
+        {
+            bool attack = ShotgunPressed;
+            shotgunQueued = false;
+            return attack;
+        }
+
         internal void ReadInput(Camera camera, bool inventoryOpen = false)
         {
             UpdateGamepadLayout();
@@ -203,6 +214,7 @@ namespace Bloom
             bool keyboardInteract = Input.GetKeyDown(KeyCode.E);
             bool attackPressed = Input.GetKeyDown(KeyCode.F) || Input.GetMouseButtonDown(1);
             bool attackHeld = Input.GetKey(KeyCode.F) || Input.GetMouseButton(1);
+            bool keyboardShotgun = Input.GetKeyDown(KeyCode.Q);
             bool keyboardPause = Input.GetKeyDown(KeyCode.Escape);
             bool keyboardConfirm = keyboardDash || Input.GetKeyDown(KeyCode.Return) ||
                 Input.GetKeyDown(KeyCode.KeypadEnter);
@@ -223,6 +235,7 @@ namespace Bloom
             Vector2 rightStick = Vector2.zero;
             bool padRope = false, padDash = false, padInteract = false;
             bool padPause = false, padBack = false, padLoadout = false, padMelee = false, padMap = false, padInventory = false;
+            bool padShotgun = false;
             if (gamepadAvailable)
             {
                 bool playStation = padLayout == GamepadLayout.PlayStation;
@@ -236,9 +249,12 @@ namespace Bloom
                     inventoryStickY = -Input.GetAxisRaw("Vertical");
                     inventoryDpadY = -Input.GetAxisRaw("Bloom D-Pad Y");
                 }
-                rightStick = playStation
-                    ? new Vector2(Input.GetAxisRaw("Bloom Axis 3"), -Input.GetAxisRaw("Bloom Axis 6"))
-                    : new Vector2(Input.GetAxisRaw("Bloom Axis 4"), -Input.GetAxisRaw("Bloom Axis 5"));
+                rightStick = padLayout switch
+                {
+                    GamepadLayout.PlayStation => new Vector2(Input.GetAxisRaw("Bloom Axis 3"), -Input.GetAxisRaw("Bloom Axis 6")),
+                    GamepadLayout.MacDriver => new Vector2(Input.GetAxisRaw("Bloom Axis 3"), -Input.GetAxisRaw("Bloom Axis 4")),
+                    _ => new Vector2(Input.GetAxisRaw("Bloom Axis 4"), -Input.GetAxisRaw("Bloom Axis 5"))
+                };
                 if (rightStick.sqrMagnitude < .24f * .24f)
                     rightStick = Vector2.zero;
                 padRope = ReadGamepadRope();
@@ -256,7 +272,16 @@ namespace Bloom
                 padMap = Input.GetKeyDown(macDriver ? KeyCode.JoystickButton13 : KeyCode.JoystickButton4);
                 padInventory = Input.GetKeyDown(playStation ? KeyCode.JoystickButton11 : macDriver
                     ? KeyCode.JoystickButton12 : KeyCode.JoystickButton9);
+                padShotgun = padLayout switch
+                {
+                    GamepadLayout.PlayStation => Input.GetKey(KeyCode.JoystickButton6),
+                    GamepadLayout.MacDriver => Input.GetAxisRaw("Bloom Axis 5") > .35f,
+                    _ => Input.GetAxisRaw("Bloom Left Trigger") > .35f || Input.GetAxisRaw("Bloom Axis 3") < -.45f
+                };
             }
+
+            shotgunQueued |= keyboardShotgun || padShotgun && !gamepadShotgunHeld;
+            gamepadShotgunHeld = padShotgun;
 
             float padMove = RemapStick(padStickX, .18f);
             Vector2 padStreetMove = Vector2.ClampMagnitude(new Vector2(padMove, padStickY), 1f);
@@ -271,10 +296,12 @@ namespace Bloom
             MenuDirection = menuLeft || menuRight ? (menuRight ? 1 : 0) - (menuLeft ? 1 : 0) : padMenuDirection;
 
             if (keyboardMoving || keyboardDash || keyboardInteract || keyboardPause || keyboardConfirm || keyboardLoadout || keyboardMap ||
-                keyboardInventory || keyboardRotate || inventoryUp || inventoryDown || mousePressed || mouseMoved || attackPressed || attackHeld)
+                keyboardInventory || keyboardRotate || keyboardShotgun || inventoryUp || inventoryDown ||
+                mousePressed || mouseMoved || attackPressed || attackHeld)
                 ControllerActive = false;
             else if (padStreetMove.sqrMagnitude > .08f * .08f || rightStick != Vector2.zero || padRope || padDash || padInteract ||
-                padPause || padBack || padLoadout || padMelee || padMap || padInventory || padMenuDirection != 0 || InventoryVertical != 0)
+                padPause || padBack || padLoadout || padMelee || padMap || padInventory || padShotgun ||
+                padMenuDirection != 0 || InventoryVertical != 0)
                 ControllerActive = true;
 
             float horizontal = (right ? 1f : 0f) - (left ? 1f : 0f);
@@ -302,7 +329,7 @@ namespace Bloom
         }
 
         internal void SetTestInput(float move, Vector2 worldAim, bool ropeHeld, bool dashPressed = false,
-            bool interact = false, bool melee = false)
+            bool interact = false, bool melee = false, bool shotgun = false)
         {
             this.move = Mathf.Clamp(move, -1f, 1f);
             streetMove = Vector2.right * this.move;
@@ -313,12 +340,13 @@ namespace Bloom
                 dashBuffer = InputWindow;
             interactQueued |= interact;
             meleeQueued |= melee;
+            shotgunQueued |= shotgun;
         }
 
         internal void SetTestStreetInput(Vector2 move, Vector2 worldAim, bool ropeHeld, bool dashPressed = false,
-            bool interact = false, bool melee = false)
+            bool interact = false, bool melee = false, bool shotgun = false)
         {
-            SetTestInput(move.x, worldAim, ropeHeld, dashPressed, interact, melee);
+            SetTestInput(move.x, worldAim, ropeHeld, dashPressed, interact, melee, shotgun);
             streetMove = Vector2.ClampMagnitude(move, 1f);
         }
 

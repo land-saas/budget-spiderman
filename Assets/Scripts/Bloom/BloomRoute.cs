@@ -60,13 +60,12 @@ namespace Bloom
         internal static int FuelFor(BloomStopKind kind, BloomGameplaySettings settings = null) =>
             BloomGameplaySettings.Resolve(settings).Fuel.Quota(kind);
 
-        internal static string Reward(BloomStopKind kind) => kind switch
+        internal static string Reward(BloomStopKind kind, int recovery, int extendedRecovery) => kind switch
         {
-            BloomStopKind.Relay => "+1 suit",
+            BloomStopKind.Relay or BloomStopKind.Town => $"+{recovery} HP",
             BloomStopKind.Spillway => "Swing boost",
-            BloomStopKind.Switchyard => "Attack-speed boost",
-            BloomStopKind.Reservoir => "+2 suit",
-            BloomStopKind.Town => "+1 suit",
+            BloomStopKind.Switchyard => "Melee-speed boost",
+            BloomStopKind.Reservoir => $"+{extendedRecovery} HP",
             _ => "Final encounter"
         };
     }

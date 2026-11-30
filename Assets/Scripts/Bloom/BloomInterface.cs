@@ -6,7 +6,8 @@ namespace Bloom
 {
     internal sealed class BloomInterface
     {
-        private const int BackpackModules = 3;
+        private const int BackpackModules = BloomGame.InventoryModuleCount;
+        private const int PouchRow = BackpackModules;
         private Color Dim => game.Theme.Muted;
         private Color Guide => game.Theme.Guide;
         private Color Alarm => game.Theme.Warning;
@@ -153,8 +154,8 @@ namespace Bloom
                 Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (game.LegIndex > 0)
             {
-                Text("SUIT " + game.Player.Health + "/" + game.Player.MaxHealth, 42, 35, 164, 25, 14, Dim, FontStyle.Bold);
-                InstalledGear(42, 68);
+                SuitHealth(42, 31, 164);
+                InstalledGear(42, 73);
             }
 
             var origin = new Vector2(x, y);
@@ -204,7 +205,8 @@ namespace Bloom
                     if (available)
                     {
                         int fuel = game.FuelRequiredFor(kind);
-                        string detail = fuel > 0 ? fuel + " fuel  •  " + BloomRoute.Reward(kind) : "Defeat the Warden";
+                        string detail = fuel > 0 ? fuel + " fuel  •  " +
+                            BloomRoute.Reward(kind, game.Player.StandardRecovery, game.Player.RepairHealing) : "Defeat the Warden";
                         float detailY = labelY + (upper ? -23 : 24);
                         Text(detail, point.x - 110, detailY, 220, 20, 14, Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
                         if (GUI.Button(hit, GUIContent.none, invisibleButton))
@@ -242,22 +244,16 @@ namespace Bloom
             var combat = game.Combat;
             DrawExperiencePops();
             bool street = game.Arena.IsStreetMap;
+            bool hasPassives = game.Gear.EquipmentCount > (game.Gear.HasShotgun ? 1 : 0);
+            float handY = hasPassives ? 141f : 109f;
             Color streetPanel = game.Theme.Background;
             streetPanel.a = .84f;
             if (street)
             {
-                Texture(Texture2D.whiteTexture, new Rect(left - 12, 25, 288, game.Gear.EquipmentCount > 0 ? 128 : 83), streetPanel);
+                Texture(Texture2D.whiteTexture, new Rect(left - 12, 25, 288, handY + 13f), streetPanel);
                 Texture(Texture2D.whiteTexture, new Rect(width - 352, 25, 208, 65), streetPanel);
             }
-            Text("SUIT", left, 32, 52, 22, 14, Dim, FontStyle.Bold);
-            float suitSpacing = Mathf.Min(21f, 100f / Mathf.Max(1, player.MaxHealth - 1));
-            float suitPipSize = Mathf.Min(13f, suitSpacing * .75f);
-            for (int i = 0; i < player.MaxHealth; i++)
-            {
-                bool full = i < player.Health;
-                Circle(left + 68 + i * suitSpacing, 43, suitPipSize,
-                    full ? (player.Health < 3 ? Alarm : game.Theme.Text) : Guide, !full);
-            }
+            SuitHealth(left, 29, 166);
 
             float dashX = left + 207;
             Circle(dashX, 43, 18, player.DashReady ? game.Theme.Accent : Guide, true);
@@ -268,7 +264,8 @@ namespace Bloom
             Text("LV " + combat.Level, left, 76, 70, 24, 17, game.Theme.Accent, FontStyle.Bold);
             Text("THREAT " + combat.Threat, left + 95, 76, 168, 24, 15, combat.Threat >= 3 ? Alarm : Dim,
                 FontStyle.Bold, TextAnchor.MiddleRight);
-            InstalledGear(left, 118);
+            if (hasPassives) InstalledGear(left, 111f);
+            DrawWeaponHud(left, handY, player.ControllerActive);
 
             Rect pause = PauseBounds(width);
             bool pauseHover = pause.Contains(Event.current.mousePosition) && game.State == BloomGame.Phase.Playing;
@@ -321,7 +318,8 @@ namespace Bloom
                 MiniMap();
             if (game.Gear.HasAreaMap)
                 HudTab(MapButtonBounds(width, height), player.ControllerActive ? "LB" : "M", "MAP");
-            HudTab(InventoryButtonBounds(width, height), player.ControllerActive ? "R3" : "I", "INVENTORY");
+            string backpackTab = game.Gear.Pouches > 0 ? $"BAG PATCH ×{game.Gear.Pouches}" : "INVENTORY";
+            HudTab(InventoryButtonBounds(width, height), player.ControllerActive ? "R3" : "I", backpackTab);
 
             if (game.State != BloomGame.Phase.Playing) return;
             if (game.NearExit && combat.StopCleared)
@@ -341,21 +339,58 @@ namespace Bloom
                 string hint = player.Attached ? "Release to carry speed" : player.RopeInFlight ? "Rope in flight"
                     : player.ControllerActive ? "Aim and fire   •   Hold RT / RB" : "Aim and fire   •   Hold left click";
                 Text(hint, left, height - 76, 345, 23, 16, game.Theme.Accent, FontStyle.Bold);
-                const string attack = "Swing through enemies to strike";
+                string attack = game.Gear.HasHammer ? "Swing through enemies to strike"
+                    : player.ControllerActive ? "Fire the shotgun with LT" : "Fire the shotgun with Q";
                 Text(final ? attack : attack + "     Gold circles  •  Fuel", left, height - 49, 430, 21, 14, Dim);
             }
         }
 
+        private void DrawWeaponHud(float x, float y, bool controller)
+        {
+            bool hasHammer = game.Gear.HasHammer;
+            if (hasHammer)
+            {
+                var icon = new Vector2(x + 9f, y + 10f);
+                if (!DrawItemSprite(BloomItem.Hammer, icon, 18f, 1f)) Circle(icon.x, icon.y, 8.5f, Dim, true);
+                Text(controller ? "Y  Hammer" : "F  Hammer", x + 23f, y, 103, 20, 13, Dim, FontStyle.Bold);
+            }
+            if (game.Gear.OffHand is not BloomItem item) return;
+
+            var combat = game.Combat;
+            Color ready = combat.ShotgunReady ? game.Theme.Accent : Dim;
+            float shotgunX = hasHammer ? x + 133f : x;
+            DrawItemSprite(item, new Vector2(shotgunX + 9f, y + 10f), 19f, 1f);
+            Text(controller ? "LT  Shotgun" : "Q  Shotgun", shotgunX + 24f, y, 103, 20, 13, ready, FontStyle.Bold);
+            Rule(shotgunX + 24f, y + 22f, 103, 4, Guide);
+            Rule(shotgunX + 24f, y + 22f, 103 * combat.ShotgunCharge, 4, ready);
+        }
+
+        private void SuitHealth(float x, float y, float barWidth)
+        {
+            var player = game.Player;
+            float fraction = player.HealthFraction;
+            Color tint = fraction <= .25f ? Alarm : fraction <= .50f ? game.Theme.Reward : game.Theme.Accent;
+            Text("HP", x, y, 34, 20, 14, Dim, FontStyle.Bold);
+            Text($"{player.Health}/{player.MaxHealth}", x + 34, y, barWidth - 34, 20, 15,
+                game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleRight);
+            Rule(x, y + 23, barWidth, 8, Color.Lerp(game.Theme.Background, Guide, .42f));
+            Rule(x + 1, y + 24, (barWidth - 2) * fraction, 6, tint);
+        }
+
         private void InstalledGear(float x, float y)
         {
-            float spacing = game.Gear.EquipmentCount > 2 ? 87f : 122f;
+            int passives = game.Gear.EquipmentCount - (game.Gear.HasShotgun ? 1 : 0);
+            float spacing = Mathf.Min(122f, 264f / Mathf.Max(1, passives));
+            int shown = 0;
             for (int slot = 0; slot < game.Gear.Slots; slot++)
             {
-                if (game.Gear.At(slot) is not BloomItem item) continue;
+                if (game.Gear.At(slot) is not BloomItem item || item == BloomItem.Shotgun) continue;
                 var color = game.Gear.ColorFor(item);
                 string suffix = game.Gear.RankAt(slot) == 2 ? " II" : "";
-                Circle(x + slot * spacing + 5, y + 10f, 8.5f, color, true);
-                Text(BloomGear.Name(item) + suffix, x + slot * spacing + 17, y, spacing - 17f, 20,
+                float itemX = x + shown++ * spacing;
+                var icon = new Vector2(itemX + 6, y + 10f);
+                if (!DrawItemSprite(item, icon, 14f, 1f)) Circle(icon.x, icon.y, 8.5f, color, true);
+                Text(BloomGear.Name(item) + suffix, itemX + 17, y, spacing - 17f, 20,
                     14, color, FontStyle.Bold);
             }
         }
@@ -432,7 +467,7 @@ namespace Bloom
         {
             Texture(Texture2D.whiteTexture, new Rect(0, 0, width, height), game.Theme.Overlay);
             float panelWidth = Mathf.Min(1030f, width - 100f);
-            var panel = new Rect((width - panelWidth) * .5f, (height - 592f) * .5f, panelWidth, 592f);
+            var panel = new Rect((width - panelWidth) * .5f, (height - 636f) * .5f, panelWidth, 636f);
             Texture(Texture2D.whiteTexture, panel, game.Theme.Background);
             Rule(panel.x, panel.y, panel.width, 1, Guide);
             Rule(panel.x, panel.y, 44, 3, game.Theme.Accent);
@@ -442,6 +477,8 @@ namespace Bloom
             float contentWidth = panel.width - 48f;
             bool controller = game.Player.ControllerActive;
             Text("Backpack", x, y, 500, 49, 38, game.Theme.Text, FontStyle.Bold);
+            DrawWeaponHand(new Rect(x + 323, y + 1, 173, 49), "Main hand", game.Gear.MainHand);
+            DrawWeaponHand(new Rect(x + 507, y + 1, 173, 49), "Off hand", game.Gear.OffHand);
             if (Action("Close", controller ? "R3 / B" : "I / Esc", x + contentWidth - 206, y + 3, 206, false))
             {
                 game.CloseInventory();
@@ -450,37 +487,48 @@ namespace Bloom
             Rule(x, y + 61, contentWidth, 1, Guide);
 
             var gear = game.Gear;
-            int columns = gear.BackpackWidth;
-            int rows = gear.BackpackHeight;
+            RectInt canvas = game.InventoryGridBounds;
             float boardSection = contentWidth * .51f;
-            float boardHeight = 308f;
+            float boardHeight = 342f;
             const float frame = 2 * BloomBackpackArt.FrameWidth;
             float cell = Mathf.Min(102f,
-                Mathf.Min((boardSection - 20f) / (columns + frame), boardHeight / (rows + frame)));
-            var grid = new Rect(x + (boardSection - cell * columns) * .5f, y + 106f + (boardHeight - cell * rows) * .5f,
-                cell * columns, cell * rows);
+                Mathf.Min((boardSection - 20f) / (canvas.width + frame), boardHeight / (canvas.height + frame)));
+            var grid = new Rect(x + (boardSection - cell * canvas.width) * .5f,
+                y + 106f + (boardHeight - cell * canvas.height) * .5f, cell * canvas.width, cell * canvas.height);
             float sideX = x + boardSection + 28f;
-            var stash = new Rect(sideX, y + 106, x + contentWidth - sideX, 175);
-            HandleBackpackPointer(grid, cell, stash);
+            var stash = new Rect(sideX, y + 106, x + contentWidth - sideX, 222);
+            HandleBackpackPointer(grid, cell, stash, canvas.min);
 
             Text("Grid", x, y + 73, 104, 24, 15, Dim, FontStyle.Bold);
-            Text($"{columns} x {rows}", x + boardSection - 112, y + 73, 108, 24, 15, Dim,
+            Text($"{gear.BackpackCellCount} slots", x + boardSection - 112, y + 73, 108, 24, 15, Dim,
                 FontStyle.Bold, TextAnchor.MiddleRight);
-            Rule(sideX - 14f, y + 78, 1, 336, Guide);
-            DrawBackpack(grid, cell, columns, rows);
+            Rule(sideX - 14f, y + 78, 1, 384, Guide);
+            DrawBackpack(grid, cell, canvas);
             DrawStash(stash);
-            DrawUtilities(new Rect(sideX, y + 311, stash.width, 104));
+            DrawUtilities(new Rect(sideX, y + 358, stash.width, 104));
 
-            float detailY = y + 434f;
+            float detailY = y + 478f;
             Rule(x, detailY, contentWidth, 1, Guide);
             InventoryDetail(x, detailY + 7, contentWidth, controller);
-            Rule(x, y + 529f, contentWidth, 1, Guide);
+            Rule(x, y + 573f, contentWidth, 1, Guide);
             Text(controller ? "Stick Move    A Lift / Place    Y Rotate    X Grid / Stash    B Cancel / Close"
                 : "Arrows Move    Space Lift / Place    R / RMB Rotate    Tab Grid / Stash    Esc Cancel / Close",
-                x, y + 538f, contentWidth, 23, 14, Dim);
+                x, y + 582f, contentWidth, 23, 14, Dim);
         }
 
-        private void HandleBackpackPointer(Rect grid, float cell, Rect stash)
+        private void DrawWeaponHand(Rect bounds, string label, BloomItem? weapon)
+        {
+            Color color = weapon.HasValue ? game.Gear.ColorFor(weapon.Value) : Dim;
+            ButtonSurface(bounds, color, false, false);
+            var icon = new Vector2(bounds.x + 23f, bounds.center.y);
+            if (weapon is BloomItem item) InventoryGlyph(item, icon, color);
+            else Circle(icon.x, icon.y, 13f, Guide, true);
+            Text(label, bounds.x + 46, bounds.y + 2, bounds.width - 51, 19, 12, Dim);
+            Text(weapon is BloomItem equipped ? BloomGear.Name(equipped) : "Empty",
+                bounds.x + 46, bounds.y + 19, bounds.width - 51, 27, 15, color, FontStyle.Bold);
+        }
+
+        private void HandleBackpackPointer(Rect grid, float cell, Rect stash, Vector2Int canvasOrigin)
         {
             Event pointer = Event.current;
             if (game.HeldInventoryItem == null)
@@ -501,10 +549,11 @@ namespace Bloom
                 EventType.MouseDown or EventType.MouseUp)
                 lastBackpackPointer = position;
             bool onGrid = grid.Contains(position);
-            var target = new Vector2Int(Mathf.FloorToInt((position.x - grid.x) / cell),
+            var target = canvasOrigin + new Vector2Int(Mathf.FloorToInt((position.x - grid.x) / cell),
                 Mathf.FloorToInt((position.y - grid.y) / cell));
+            if (!game.HeldInventoryItem.HasValue && !game.Gear.IsBackpackCell(target)) onGrid = false;
             Vector2Int placement = backpackPickupPointer.HasValue
-                ? Vector2Int.Max(Vector2Int.zero, target - backpackGrabOffset) : target;
+                ? Vector2Int.Max(canvasOrigin, target - backpackGrabOffset) : target;
             if (onGrid && (moved && pointer.type is EventType.Repaint or EventType.MouseMove or EventType.MouseDrag ||
                 pointer.type == EventType.MouseDown && pointer.button == 0))
                 game.FocusInventoryCell(placement);
@@ -514,13 +563,14 @@ namespace Bloom
                 BloomItem? item = onGrid ? PackedItemAt(target) : null;
                 if (item == null && stash.Contains(position))
                 {
-                    for (int i = 0; i < BackpackModules; i++)
+                    for (int row = 0; row <= PouchRow; row++)
                     {
-                        if (!StashRow(stash, i).Contains(position)) continue;
-                        game.InspectInventory(i);
-                        BloomItem module = BloomGame.InventoryItemAt(i);
-                        if (game.Gear.OwnedRank(module) > 0 && !game.Gear.TryGetPlacement(module, out _, out _))
-                            item = module;
+                        if (!StashRow(stash, row).Contains(position)) continue;
+                        int index = row == PouchRow ? BloomGame.InventoryPouchIndex : row;
+                        game.InspectInventory(index);
+                        BloomItem stashed = BloomGame.InventoryItemAt(index);
+                        if (stashed == BloomItem.Pouch || !game.Gear.TryGetPlacement(stashed, out _, out _))
+                            item = stashed;
                         break;
                     }
                 }
@@ -575,11 +625,19 @@ namespace Bloom
             return null;
         }
 
-        private void DrawBackpack(Rect grid, float cell, int columns, int rows)
+        private void DrawBackpack(Rect grid, float cell, RectInt canvas)
         {
+            var gear = game.Gear;
+            RectInt bounds = gear.BackpackBounds;
+            bool placingPatch = game.HeldInventoryItem == BloomItem.Pouch;
+            if (placingPatch)
+                DrawPatchGuides(grid, cell, canvas);
             float frame = cell * BloomBackpackArt.FrameWidth;
-            var board = new Rect(grid.x - frame, grid.y - frame, grid.width + 2 * frame, grid.height + 2 * frame);
-            Texture(backpackArt.Board(columns, rows, game.Theme.BackpackPalette), board, Color.white);
+            Vector2Int start = bounds.min - canvas.min;
+            var board = new Rect(grid.x + start.x * cell - frame, grid.y + start.y * cell - frame,
+                bounds.width * cell + 2 * frame, bounds.height * cell + 2 * frame);
+            Texture(backpackArt.Board(bounds.width, bounds.height, game.Theme.BackpackPalette,
+                gear.ActiveBackpackCells, gear.PatchedBackpackCells), board, Color.white);
 
             for (int i = 0; i < BackpackModules; i++)
             {
@@ -589,19 +647,19 @@ namespace Bloom
                     continue;
                 Color accent = game.Gear.ColorFor(item);
                 Color edge = game.Gear.IsLinked(item) ? game.Theme.Reward : accent;
-                DrawBackpackPiece(grid, cell, item, origin, rotation, accent, edge);
+                DrawBackpackPiece(grid, cell, item, origin - canvas.min, rotation, accent, edge);
             }
 
             if (!game.InventoryOnGrid)
                 return;
-            Rect focus = BackpackTile(grid, cell, game.InventoryCell);
+            Rect focus = BackpackTile(grid, cell, game.InventoryCell - canvas.min);
             if (game.HeldInventoryItem is BloomItem held)
             {
                 bool valid = game.InventoryPlacementValid;
                 Color color = valid ? game.Theme.Accent : Alarm;
-                Color edge = valid && game.Gear.WouldLink(held, game.InventoryCell, game.InventoryRotation)
+                Color edge = !placingPatch && valid && gear.WouldLink(held, game.InventoryCell, game.InventoryRotation)
                     ? game.Theme.Reward : color;
-                DrawBackpackPiece(grid, cell, held, game.InventoryCell, game.InventoryRotation, color, edge);
+                DrawBackpackPiece(grid, cell, held, game.InventoryCell - canvas.min, game.InventoryRotation, color, edge);
             }
             float marker = Mathf.Min(13f, cell * .18f);
             Rule(focus.x, focus.y, marker, 3, game.Theme.Text);
@@ -610,10 +668,28 @@ namespace Bloom
             Rule(focus.xMax - 3, focus.yMax - marker, 3, marker, game.Theme.Text);
         }
 
+        private void DrawPatchGuides(Rect grid, float cell, RectInt canvas)
+        {
+            Color guide = Guide;
+            guide.a *= .22f;
+            for (int y = 0; y < canvas.height; y++)
+            for (int x = 0; x < canvas.width; x++)
+            {
+                var offset = new Vector2Int(x, y);
+                if (game.Gear.IsBackpackCell(canvas.min + offset)) continue;
+                Rect tile = BackpackTile(grid, cell, offset);
+                Rule(tile.x, tile.y, tile.width, 1f, guide);
+                Rule(tile.x, tile.y, 1f, tile.height, guide);
+                Rule(tile.x, tile.yMax - 1f, tile.width, 1f, guide);
+                Rule(tile.xMax - 1f, tile.y, 1f, tile.height, guide);
+            }
+        }
+
         private void DrawBackpackPiece(Rect grid, float cell, BloomItem item, Vector2Int origin,
             int rotation, Color accent, Color edge)
         {
             Color fill = Color.Lerp(game.Theme.Background, accent, .36f);
+            if (item == BloomItem.Pouch) fill.a = .72f;
             Color shadow = Color.Lerp(game.Theme.Background, edge, .34f);
             Color seam = Color.Lerp(fill, edge, .25f);
             float bevel = Mathf.Max(2f, Mathf.Round(cell * .04f));
@@ -645,7 +721,7 @@ namespace Bloom
                 if (!bottom) Rule(tile.x + leftRim, tile.yMax - bevel, tile.width - leftRim, bevel, shadow);
             }
 
-            if (head is not Rect label) return;
+            if (item == BloomItem.Pouch || head is not Rect label) return;
             bool showName = cell >= 58f;
             InventoryGlyph(item, label.center + (showName ? Vector2.down * 10f : Vector2.zero), accent);
             if (showName)
@@ -668,7 +744,7 @@ namespace Bloom
         }
 
         private static Rect StashRow(Rect stash, int index) =>
-            new Rect(stash.x + 9f, stash.y + 8f + index * 54f, stash.width - 18f, 48f);
+            new Rect(stash.x + 9f, stash.y + 8f + index * 42f, stash.width - 18f, 37f);
 
         private void DrawStash(Rect stash)
         {
@@ -690,18 +766,30 @@ namespace Bloom
                 Color color = rank > 0 ? gear.ColorFor(item) : Dim;
                 bool selected = !game.InventoryOnGrid && game.InventorySelection == i;
                 ButtonSurface(row, color, selected, row.Contains(Event.current.mousePosition));
-                InventoryGlyph(item, new Vector2(row.x + 23, row.center.y), color);
+                InventoryGlyph(item, new Vector2(row.x + 23, row.center.y), color, rank > 0 ? 1f : .36f);
                 Text(BloomGear.Name(item), row.x + 47, row.y, row.width - 188, row.height,
                     16, color, FontStyle.Bold);
                 Text(status, row.xMax - 136, row.y, 126, row.height, 13, color,
                     FontStyle.Normal, TextAnchor.MiddleRight);
             }
+
+            Rect patch = StashRow(stash, PouchRow);
+            bool patchHeld = game.HeldInventoryItem == BloomItem.Pouch;
+            bool patchSelected = !game.InventoryOnGrid && game.InventorySelection == BloomGame.InventoryPouchIndex;
+            Color patchColor = gear.Pouches > 0 ? gear.ColorFor(BloomItem.Pouch) : Dim;
+            ButtonSurface(patch, patchColor, patchSelected || patchHeld, patch.Contains(Event.current.mousePosition));
+            InventoryGlyph(BloomItem.Pouch, new Vector2(patch.x + 23, patch.center.y), patchColor,
+                gear.Pouches > 0 ? 1f : .36f);
+            Text(BloomGear.Name(BloomItem.Pouch), patch.x + 47, patch.y, patch.width - 188, patch.height,
+                16, patchColor, FontStyle.Bold);
+            Text(patchHeld ? "Held" : $"×{gear.Pouches}", patch.xMax - 136, patch.y, 126, patch.height, 13,
+                patchColor, FontStyle.Normal, TextAnchor.MiddleRight);
         }
 
         private void DrawUtilities(Rect bounds)
         {
             Text("Utilities", bounds.x, bounds.y - 24f, bounds.width, 24, 15, Dim, FontStyle.Bold);
-            int count = BloomGame.InventoryItemCount - BackpackModules;
+            int count = BloomGame.InventoryPouchIndex - BackpackModules;
             float cardWidth = (bounds.width - (count - 1) * 8f) / count;
             for (int i = 0; i < count; i++)
             {
@@ -720,7 +808,8 @@ namespace Bloom
                 Color accent = gear.ColorFor(item);
                 bool selected = !game.InventoryOnGrid && game.InventorySelection == index;
                 ButtonSurface(card, accent, selected, card.Contains(Event.current.mousePosition));
-                InventoryGlyph(item, new Vector2(card.center.x, card.y + 25), available || selected ? accent : Dim);
+                InventoryGlyph(item, new Vector2(card.center.x, card.y + 25), available || selected ? accent : Dim,
+                    available ? 1f : .36f);
                 Text(BloomGear.Name(item), card.x + 6, card.y + 46, card.width - 12, 24, 15,
                     game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleCenter);
                 Text(status, card.x + 6, card.y + 71, card.width - 12, 19, 12,
@@ -737,7 +826,8 @@ namespace Bloom
             BloomItem? held = game.HeldInventoryItem;
             if ((held ?? focused) is not BloomItem item)
             {
-                Text("Empty cell", x, y + 5, contentWidth, 58, 17, Dim);
+                if (game.Gear.IsBackpackCell(game.InventoryCell))
+                    Text("Empty slot", x, y + 5, contentWidth, 58, 17, Dim);
                 return;
             }
 
@@ -747,12 +837,7 @@ namespace Bloom
             var gear = game.Gear;
             Color accent = gear.ColorFor(item);
             Text(BloomGear.Name(item), x, y, infoWidth, 26, 22, accent, FontStyle.Bold);
-            string detail = BloomGear.Description(item);
-            if (held == null && IsModule(item) && gear.IsLinked(item))
-                detail += "  •  Linked " + LinkBonus(item);
-            else if (held.HasValue && game.InventoryOnGrid && game.InventoryPlacementValid &&
-                gear.WouldLink(item, game.InventoryCell, game.InventoryRotation))
-                detail += "  •  Link preview " + LinkBonus(item);
+            string detail = InventoryDescription(item, held.HasValue);
             Text(detail, x, y + 31f, infoWidth, 27, 16, Dim);
 
             string action = null;
@@ -760,8 +845,8 @@ namespace Bloom
             if (held.HasValue)
             {
                 if (!game.InventoryOnGrid) action = "Stash";
-                else if (game.InventoryPlacementValid) action = "Place";
-                else unavailable = "Does not fit";
+                else if (game.InventoryPlacementValid) action = item == BloomItem.Pouch ? "Attach" : "Place";
+                else unavailable = item == BloomItem.Pouch ? "Needs a free edge" : "Does not fit";
             }
             else if (item == BloomItem.Repair)
             {
@@ -770,6 +855,11 @@ namespace Bloom
             }
             else if (item == BloomItem.AreaMap && gear.HasAreaMap)
                 action = "Open map";
+            else if (item == BloomItem.Pouch && gear.Pouches > 0)
+            {
+                if (gear.TryFindPouchPlacement(out _, out _)) action = "Lift patch";
+                else unavailable = "No free edge";
+            }
             else if (IsModule(item) && gear.OwnedRank(item) > 0)
                 action = "Lift";
 
@@ -780,25 +870,74 @@ namespace Bloom
                     FontStyle.Bold, TextAnchor.MiddleRight);
         }
 
-        private string LinkBonus(BloomItem item)
+        private string InventoryDescription(BloomItem item, bool held)
         {
-            float percent = game.Gear.LinkBonus(item) * 100f;
+            var gear = game.Gear;
+            if (item == BloomItem.Pouch)
+                return $"Adds {gear.Footprint(item, 0).Count} slots along a backpack edge";
+            if (item == BloomItem.Repair)
+                return $"Restores up to {game.Player.RepairHealing} HP";
+            if (item == BloomItem.Shotgun)
+            {
+                string trigger = game.Player.ControllerActive ? "LT" : "Q";
+                int shotgunRank = gear.OwnedRank(item);
+                string upgrade = shotgunRank == 2 ? "  •  +1 damage on hit" : "";
+                int hands = gear.HandCost(item);
+                string grip = hands == 1 ? "1 hand" : $"{hands} hands";
+                return $"{grip}  •  {trigger} fire  •  {BloomCombat.ShotgunRecovery(shotgunRank):0.00}s recovery{upgrade}";
+            }
+            if (!IsModule(item)) return BloomGear.Description(item);
+
+            int rank = gear.OwnedRank(item);
+            string effect = ModuleEffect(item, gear.RankBonus(item) * Mathf.Max(1, rank));
+            if (rank == 0) return effect + " per rank";
+            if (held && game.InventoryOnGrid && gear.WouldLink(item, game.InventoryCell, game.InventoryRotation))
+                return effect + "  •  Link preview " + ModuleEffect(item, gear.LinkBonus(item));
+            if (!held && gear.IsLinked(item))
+                return effect + "  •  Link " + ModuleEffect(item, gear.LinkBonus(item));
+            return held || gear.IsEquipped(item) ? effect : effect + " when packed";
+        }
+
+        private static string ModuleEffect(BloomItem item, float bonus)
+        {
+            float percent = bonus * 100f;
             return item switch
             {
                 BloomItem.Reel => $"+{percent:0.#}% swing",
-                BloomItem.Coil => $"+{percent:0.#}% attack speed",
+                BloomItem.Coil => $"+{percent:0.#}% melee speed",
                 BloomItem.Capacitor => $"-{percent:0.#}% dash cooldown",
                 _ => string.Empty
             };
         }
 
         private static bool IsModule(BloomItem item) =>
-            item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor;
+            item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor or BloomItem.Shotgun;
 
         private static string RankLabel(int rank) => rank > 1 ? "Rank II" : "Rank I";
 
-        private void InventoryGlyph(BloomItem item, Vector2 center, Color color)
+        private bool DrawItemSprite(BloomItem item, Vector2 center, float size, float opacity)
         {
+            Sprite sprite = BloomItemArt.SpriteFor(item, game.Theme);
+            if (sprite == null) return false;
+            if (sprite.packed && (sprite.packingMode != SpritePackingMode.Rectangle ||
+                sprite.packingRotation != SpritePackingRotation.None)) return false;
+
+            Texture2D texture = sprite.texture;
+            Rect source = sprite.packed ? sprite.textureRect : sprite.rect;
+            Vector2 dimensions = source.size * (size / Mathf.Max(source.width, source.height));
+            var target = new Rect(center - dimensions * .5f, dimensions);
+            var uv = new Rect(source.x / texture.width, source.y / texture.height,
+                source.width / texture.width, source.height / texture.height);
+            Color previous = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, opacity);
+            GUI.DrawTextureWithTexCoords(target, texture, uv);
+            GUI.color = previous;
+            return true;
+        }
+
+        private void InventoryGlyph(BloomItem item, Vector2 center, Color color, float opacity = 1f)
+        {
+            if (DrawItemSprite(item, center, 31f, opacity)) return;
             float x = center.x;
             float y = center.y;
             switch (item)
@@ -817,6 +956,15 @@ namespace Bloom
                     Rule(x - 9, y - 9, 18, 21, color);
                     Rule(x - 5, y - 6, 10, 7, game.Theme.Background);
                     break;
+                case BloomItem.Shotgun:
+                    Rule(x - 13, y - 5, 26, 4, color);
+                    Rule(x - 13, y - 1, 13, 4, color);
+                    Rule(x - 13, y + 3, 6, 4, color);
+                    break;
+                case BloomItem.Hammer:
+                    Rule(x - 12, y - 2, 20, 4, color);
+                    Rule(x + 5, y - 10, 7, 20, color);
+                    break;
                 case BloomItem.Repair:
                     Rule(x - 3, y - 13, 6, 26, color);
                     Rule(x - 13, y - 3, 26, 6, color);
@@ -832,6 +980,15 @@ namespace Bloom
                     Rule(x - 13, y - 10, 2, 20, color);
                     Rule(x + 11, y - 10, 2, 20, color);
                     Stroke(new Vector2(x - 7, y + 5), new Vector2(x + 7, y - 5), 2, color);
+                    break;
+                case BloomItem.Pouch:
+                    var shape = game.Gear.Footprint(item, 0);
+                    Vector2Int last = Vector2Int.zero;
+                    foreach (Vector2Int offset in shape) last = Vector2Int.Max(offset, last);
+                    float step = Mathf.Min(12f, 26f / game.Gear.PouchReach);
+                    foreach (Vector2Int offset in shape)
+                        Rule(x + (offset.x - (last.x + 1) * .5f) * step,
+                            y + (offset.y - (last.y + 1) * .5f) * step, step - 1, step - 1, color);
                     break;
             }
         }

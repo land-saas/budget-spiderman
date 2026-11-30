@@ -12,9 +12,11 @@ namespace Bloom
         private const float TransferDuration = 1.05f;
         internal const float ExitRange = 3.25f;
         private const float BoardBuffer = .24f;
+        internal const int InventoryModuleCount = 4;
         private static readonly BloomItem[] InventoryItems =
         {
-            BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor, BloomItem.Repair, BloomItem.MiniMap, BloomItem.AreaMap
+            BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor, BloomItem.Shotgun,
+            BloomItem.Repair, BloomItem.MiniMap, BloomItem.AreaMap, BloomItem.Pouch
         };
 
         [Header("Project Assets")]
@@ -70,8 +72,22 @@ namespace Bloom
         internal int InventoryRotation { get; private set; }
         internal bool InventoryPlacementValid => HeldInventoryItem is BloomItem item &&
             Gear.CanPlace(item, InventoryCell, InventoryRotation);
+        internal RectInt InventoryGridBounds
+        {
+            get
+            {
+                RectInt bounds = Gear.BackpackBounds;
+                if (HeldInventoryItem != BloomItem.Pouch) return bounds;
+                int horizontalRoom = Mathf.Min(Gear.PouchReach, Gear.MaximumBackpackWidth - bounds.width);
+                int verticalRoom = Mathf.Min(Gear.PouchReach, Gear.MaximumBackpackHeight - bounds.height);
+                return new RectInt(bounds.xMin - horizontalRoom, bounds.yMin - verticalRoom,
+                    bounds.width + 2 * horizontalRoom, bounds.height + 2 * verticalRoom);
+            }
+        }
         internal static int InventoryItemCount => InventoryItems.Length;
+        internal static int InventoryPouchIndex => InventoryItems.Length - 1;
         internal static BloomItem InventoryItemAt(int index) => InventoryItems[index];
+        internal static int InventoryIndexOf(BloomItem item) => System.Array.IndexOf(InventoryItems, item);
         internal BloomStopKind Stop { get; private set; }
         internal float Elapsed { get; private set; }
         internal bool Muted => muted;
@@ -376,15 +392,25 @@ namespace Bloom
 
         internal bool BeginPacking(BloomItem item)
         {
-            if (State != Phase.Inventory || HeldInventoryItem.HasValue || Gear.OwnedRank(item) == 0) return false;
-            InventorySelection = System.Array.IndexOf(InventoryItems, item);
-            HeldInventoryItem = item;
-            InventoryRotation = 0;
-            if (Gear.TryGetPlacement(item, out Vector2Int position, out int rotation))
+            if (State != Phase.Inventory || HeldInventoryItem.HasValue) return false;
+            if (item == BloomItem.Pouch)
             {
+                if (!Gear.TryFindPouchPlacement(out Vector2Int position, out int rotation)) return false;
                 InventoryCell = position;
                 InventoryRotation = rotation;
             }
+            else
+            {
+                if (Gear.OwnedRank(item) == 0) return false;
+                InventoryRotation = 0;
+                if (Gear.TryGetPlacement(item, out Vector2Int position, out int rotation))
+                {
+                    InventoryCell = position;
+                    InventoryRotation = rotation;
+                }
+            }
+            InventorySelection = InventoryIndexOf(item);
+            HeldInventoryItem = item;
             InventoryOnGrid = true;
             return true;
         }
@@ -392,8 +418,9 @@ namespace Bloom
         internal void FocusInventoryCell(Vector2Int cell)
         {
             if (State != Phase.Inventory) return;
-            InventoryCell = new Vector2Int(Mathf.Clamp(cell.x, 0, Gear.BackpackWidth - 1),
-                Mathf.Clamp(cell.y, 0, Gear.BackpackHeight - 1));
+            RectInt bounds = InventoryGridBounds;
+            InventoryCell = new Vector2Int(Mathf.Clamp(cell.x, bounds.xMin, bounds.xMax - 1),
+                Mathf.Clamp(cell.y, bounds.yMin, bounds.yMax - 1));
             InventoryOnGrid = true;
         }
 
@@ -407,9 +434,10 @@ namespace Bloom
         {
             if (State != Phase.Inventory || HeldInventoryItem is not BloomItem item ||
                 !Gear.Place(item, cell, InventoryRotation)) return false;
-            FocusInventoryCell(cell);
+            Vector2Int focus = item == BloomItem.Pouch ? cell + Gear.Footprint(item, InventoryRotation)[0] : cell;
             CancelPacking();
-            ApplyRunBonuses();
+            FocusInventoryCell(focus);
+            if (item != BloomItem.Pouch) ApplyRunBonuses();
             sound.Play(BloomCue.Dock);
             return true;
         }
@@ -417,16 +445,21 @@ namespace Bloom
         internal bool StashHeldItem()
         {
             if (State != Phase.Inventory || HeldInventoryItem is not BloomItem item) return false;
-            Gear.Stash(item);
             CancelPacking();
             InventoryOnGrid = false;
-            ApplyRunBonuses();
+            if (item != BloomItem.Pouch)
+            {
+                Gear.Stash(item);
+                ApplyRunBonuses();
+            }
             sound.Play(BloomCue.Dock);
             return true;
         }
 
         internal void CancelPacking()
         {
+            if (HeldInventoryItem.HasValue && !Gear.IsBackpackCell(InventoryCell))
+                InventoryCell = Vector2Int.zero;
             HeldInventoryItem = null;
             InventoryRotation = 0;
         }
@@ -450,10 +483,28 @@ namespace Bloom
             var move = new Vector2Int(Player.MenuDirection, Player.InventoryVertical);
             if (move != Vector2Int.zero)
             {
-                if (InventoryOnGrid) FocusInventoryCell(InventoryCell + move);
+                if (InventoryOnGrid) MoveInventoryFocus(move);
                 else InspectInventory((InventorySelection + (move.y != 0 ? move.y : move.x) + InventoryItemCount) % InventoryItemCount);
             }
             if (Player.ConfirmPressed) ActivateInventoryItem();
+        }
+
+        private void MoveInventoryFocus(Vector2Int move)
+        {
+            Vector2Int cell = InventoryCell + move;
+            if (HeldInventoryItem.HasValue)
+            {
+                FocusInventoryCell(cell);
+                return;
+            }
+
+            RectInt bounds = Gear.BackpackBounds;
+            for (; bounds.Contains(cell); cell += move)
+            {
+                if (!Gear.IsBackpackCell(cell)) continue;
+                FocusInventoryCell(cell);
+                return;
+            }
         }
 
         internal void ToggleSound()
@@ -484,7 +535,7 @@ namespace Bloom
             if (DriveTest) PositionCamera(dt);
             Vector2 center = view.transform.position;
             var halfView = new Vector2(view.orthographicSize * view.aspect, view.orthographicSize);
-            Combat.Step(dt, new Rect(center - halfView, 2f * halfView));
+            Combat.Step(dt, new Rect(center - halfView, 2f * halfView), Gear.ShotgunRank, Gear.HasHammer);
             if (Player.Health > 0)
             {
                 Fuel.Step(dt);
@@ -576,7 +627,7 @@ namespace Bloom
             {
                 case BloomStopKind.Relay:
                 case BloomStopKind.Town:
-                    Player.Restore(1);
+                    Player.Restore(Player.StandardRecovery);
                     break;
                 case BloomStopKind.Spillway:
                     swingBoost = .15f;
@@ -585,7 +636,7 @@ namespace Bloom
                     weaponBoost = 1.15f;
                     break;
                 case BloomStopKind.Reservoir:
-                    Player.Restore(2);
+                    Player.Restore(Player.RepairHealing);
                     break;
             }
         }
@@ -594,7 +645,7 @@ namespace Bloom
         {
             Player.SetRopePower(1f + swingBoost + Gear.SwingBonus + (Combat.Level - 1) * .055f);
             Player.SetDashRecoveryMultiplier(Gear.DashMultiplier);
-            Combat.SetWeaponBoost(weaponBoost * Gear.FireMultiplier);
+            Combat.SetWeaponBoost(weaponBoost * Gear.MeleeRateMultiplier);
         }
 
         private void OnCue(BloomCue cue)

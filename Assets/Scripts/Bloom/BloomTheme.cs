@@ -8,7 +8,7 @@ namespace Bloom
         Player, Grip, Riser, Skimmer, EliteRiser, EliteSkimmer, Warden,
         HostileShot, Melee, Telegraph, Impact, Fuel, ClosedCase, OpenCase,
         Repair, Reel, Coil, Capacitor, Transport, BoardingZone, Ground,
-        Boundary, Divider, Rope, AimMarker, MiniMap, AreaMap
+        Boundary, Divider, Rope, AimMarker, MiniMap, AreaMap, BagPatch, Shotgun, Hammer
     }
 
     internal enum BloomPrimitive { Circle, Square, Ring, Capsule, Arc }
@@ -21,12 +21,15 @@ namespace Bloom
         [SerializeField] private Color color;
         [SerializeField, Tooltip("Optional visual prefab. Its root is centered on the gameplay object.")]
         private GameObject prefab;
+        [SerializeField, Tooltip("Optional 2D world sprite and inventory icon. A visual prefab takes priority in the world.")]
+        private Sprite sprite;
         [SerializeField, Tooltip("Changes the prefab's visual size independently of collision.")]
         private Vector2 prefabScale = Vector2.one;
 
         internal BloomVisualKind Kind => kind;
         internal BloomPrimitive Shape => shape;
         internal Color Color => color;
+        internal Sprite Sprite => sprite;
         internal GameObject Prefab => prefab != null ? prefab : kind switch
         {
             BloomVisualKind.Riser => Resources.Load<GameObject>("BloomLocalEnemyArt/Riser Sprite"),
@@ -35,12 +38,14 @@ namespace Bloom
         };
         internal Vector2 PrefabScale => prefabScale;
 
-        internal BloomVisualStyle(BloomVisualKind kind, BloomPrimitive shape, Color color, GameObject prefab = null)
+        internal BloomVisualStyle(BloomVisualKind kind, BloomPrimitive shape, Color color, GameObject prefab = null,
+            Sprite sprite = null)
         {
             this.kind = kind;
             this.shape = shape;
             this.color = color;
             this.prefab = prefab;
+            this.sprite = sprite;
         }
     }
 
@@ -63,6 +68,8 @@ namespace Bloom
         [SerializeField] private Color reward = new Color32(255, 192, 96, 255);
         [SerializeField] private Color overlay = new Color(.024f, .038f, .07f, .89f);
         [SerializeField] private BloomBackpackPalette backpackPalette = BloomBackpackPalette.Copper;
+        [SerializeField, Tooltip("Use imported local art for repair kits when available.")]
+        private bool useLocalRepairSprite = true;
 
         [Header("World placeholders")]
         [SerializeField] private BloomVisualStyle[] visuals = DefaultStyles();
@@ -80,6 +87,7 @@ namespace Bloom
         internal Color Reward => reward;
         internal Color Overlay => overlay;
         internal BloomBackpackPalette BackpackPalette => backpackPalette;
+        internal bool UseLocalRepairSprite => useLocalRepairSprite;
 
         internal Color GetColor(BloomVisualKind kind) => GetStyle(kind).Color;
 
@@ -87,7 +95,7 @@ namespace Bloom
         internal void SetTestPrefab(BloomVisualKind kind, GameObject prefab)
         {
             var style = GetStyle(kind);
-            visuals[(int)kind] = new BloomVisualStyle(kind, style.Shape, style.Color, prefab);
+            visuals[(int)kind] = new BloomVisualStyle(kind, style.Shape, style.Color, prefab, style.Sprite);
         }
 #endif
 
@@ -134,7 +142,10 @@ namespace Bloom
                 Style(BloomVisualKind.Rope, BloomPrimitive.Square, 0xF6F4E5),
                 Style(BloomVisualKind.AimMarker, BloomPrimitive.Ring, 0xF6F4E5),
                 Style(BloomVisualKind.MiniMap, BloomPrimitive.Ring, 0x74E1C3),
-                Style(BloomVisualKind.AreaMap, BloomPrimitive.Square, 0xCFDF8B)
+                Style(BloomVisualKind.AreaMap, BloomPrimitive.Square, 0xCFDF8B),
+                Style(BloomVisualKind.BagPatch, BloomPrimitive.Square, 0x80C9CA),
+                Style(BloomVisualKind.Shotgun, BloomPrimitive.Square, 0xE6B388),
+                Style(BloomVisualKind.Hammer, BloomPrimitive.Square, 0xCFDEF0)
             };
         }
 

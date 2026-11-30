@@ -1,0 +1,31 @@
+Bloom item sprite credits
+
+Modern Items Asset Pack by Supernova Files (2026)
+https://supernovafiles.itch.io/modern-items-asset-pack
+
+The sourced artwork is licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+Bloom crops seven tiles from the source sheets, trims transparent margins, and
+assigns the resulting sprites to in-game gear. Original artwork and colors are
+preserved.
+
+Reel, Coil, Capacitor, and Minimap from eletronics_items.png.
+Repair Kit from health_items.png.
+Area Map and Bag Patch from common_items.png.
+
+Shotguns by PixelShack (iPixl, 2020)
+https://opengameart.org/content/shotguns
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Bloom crops one frame from shotgun_1.png and flips it horizontally to give the
+equipped sprite a right-facing default. The original colors are preserved.
+
+Optional local repair sprite
+Pixel art items part 1 by iPixl
+https://ipixl.itch.io/pixel-art-items-part-1
+
+When the supplied sheet is imported locally, Bloom crops one red medical item
+from items_7.png for the repair kit. Its original colors are preserved. The
+creator's page describes the terms for using that pack.

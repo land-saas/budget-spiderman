@@ -52,7 +52,7 @@ namespace Bloom
                 "The playable scene references the editable theme and uses its solid camera color");
             CheckThemeFonts();
             CheckThemeReplacement();
-            CheckMeshArt("The default scene limits sprites to the town map and regular enemies");
+            CheckMeshArt("The default scene limits sprites to the town map, regular enemies and equipment");
             CheckEnemySpriteAssignments();
             yield return Capture("Bloom-title.png");
 
@@ -274,12 +274,15 @@ namespace Bloom
             for (int i = 0; i < 28; i++) Step(0, loot);
             Check(game.Gear.OpenedCount == 1 && game.Gear.UsedCount == 0 && game.Gear.EquipmentCount == 0
                 && game.Gear.NearbyAction != "OPEN CASE", "One interaction opens the case and reveals the equipment");
-            CheckMeshArt("Town pickups and characters retain their editable placeholder meshes");
+            CheckItemSprites(game.Gear.ItemAt(0));
+            CheckMeshArt("Town equipment uses sprites while fuel and other placeholders retain their meshes");
             yield return Capture("Bloom-case-open.png", playerZoom: 2.35f);
             Step(0, loot, interact: true);
             Check(game.Gear.EquipmentCount == 1 && game.Gear.UsedCount == 1 &&
-                (game.Gear.SwingBonus > 0 || game.Gear.FireMultiplier > 1 || game.Gear.DashMultiplier < 1),
+                (game.Gear.SwingBonus > 0 || game.Gear.MeleeRateMultiplier > 1 || game.Gear.DashMultiplier < 1),
                 "A second interaction packs the item and applies its effect");
+            game.UpdateCamera(0f);
+            Check(!VisibleItemSprite(game.Gear.ItemAt(0)), "Taking the case reward hides its sprite in the world");
             player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
             Step(0, arena.Exit, interact: true);
             Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
@@ -288,20 +291,24 @@ namespace Bloom
             int previousTripSeed = course.Seed;
             for (int i = 0; i < 7 && game.State == BloomGame.Phase.Playing; i++)
             {
-                player.Hurt(1, player.Position + Vector2.right);
+                player.Hurt(20, player.Position + Vector2.right);
                 for (int j = 0; j < 125 && game.State == BloomGame.Phase.Playing; j++)
                     Step(0, player.Position + Vector2.up);
             }
             Check(game.State == BloomGame.Phase.Lost, "A depleted suit triggers the loss screen");
             game.StartRun();
             Check(game.State == BloomGame.Phase.Playing && game.Stop == BloomStopKind.Town
-                && player.Health == player.MaxHealth && combat.Kills == 0 && game.Gear.EquipmentCount == 0
+                && player.Health == 100 && player.Health == player.MaxHealth && player.HealthFraction == 1f &&
+                combat.Kills == 0 && game.Gear.EquipmentCount == 0
                 && game.Gear.OpenedCount == 0 && course.Seed != previousTripSeed,
                 "Retry resets the run and generates a fresh route");
-            Check(game.Gear.BackpackWidth == 3 && game.Gear.BackpackHeight == 3 && game.Gear.RepairKits == 0 &&
+            Check(game.Gear.BackpackWidth == 3 && game.Gear.BackpackHeight == 3 && game.Gear.BackpackCellCount == 9 &&
+                game.Gear.PatchedBackpackCells == 0 && game.Gear.Pouches == 0 && game.Gear.RepairKits == 0 &&
                 game.Gear.OwnedRank(BloomItem.Reel) == 0 &&
                 game.Gear.OwnedRank(BloomItem.Coil) == 0 && game.Gear.OwnedRank(BloomItem.Capacitor) == 0,
-                "Retry resets the backpack and clears packed parts, stashed parts and repair kits");
+                "Retry resets the backpack and clears installed patches, packed parts, stashed parts and repair kits");
+
+            yield return CheckShotgun(swingSeed);
 
             var completedBranches = new System.Collections.Generic.HashSet<BloomStopKind>();
             for (int seed = 28417; seed < 28437 && completedBranches.Count < 4; seed++)
@@ -432,6 +439,11 @@ namespace Bloom
             }
             Check(player.Attached && combat.PlayerAutomaticMeleeHit && combat.MeleeActive && combat.Kills == 1,
                 "A roof-edge swing kills an enemy automatically with no manual attack input");
+            game.UpdateCamera(0f);
+            bool hammerShown = Array.Exists(game.GetComponentsInChildren<SpriteRenderer>(), renderer =>
+                renderer.enabled && renderer.transform.parent?.name == "Hammer swing" &&
+                renderer.sprite == BloomItemArt.SpriteFor(BloomItem.Hammer, game.Theme));
+            Check(hammerShown, "Automatic swing melee shows the equipped hammer sprite");
             yield return Capture("Bloom-street-swing.png");
 
             game.StartRun(seed);
@@ -783,6 +795,92 @@ namespace Bloom
                     "The Warden returns outside the camera when it gets too far away");
             }
             view.ResetAspect();
+        }
+
+        private IEnumerator CheckShotgun(int seed)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var player = game.Player;
+            var gear = game.Gear;
+            var combat = game.Combat;
+            int index = FindGearCase(BloomItem.Shotgun);
+            Check(index >= 0 && gear.MainHand == BloomItem.Hammer && gear.OffHand == null,
+                "Crosswind starts with a main-hand hammer and an empty off hand");
+            if (index < 0) yield break;
+
+            Vector2 site = arena.SupplySites[index];
+            player.EnterStop(site, player.MaxHealth, arena.Floor, streetMap: true);
+            OpenAndUse(site);
+            Check(gear.OwnedRank(BloomItem.Shotgun) == 1 && gear.MainHand == BloomItem.Hammer && gear.OffHand == null,
+                "Taking the shotgun stores it in the stash without switching the equipped weapon");
+            game.OpenInventory();
+            bool lifted = game.BeginPacking(BloomItem.Shotgun);
+            game.RotateInventoryPlacement();
+            var vertical = new Vector2Int(2, 1);
+            Check(lifted && game.DropInventoryAt(vertical) && gear.MainHand == BloomItem.Shotgun &&
+                gear.OffHand == BloomItem.Shotgun && !gear.HasHammer &&
+                gear.HandCost(BloomItem.Hammer) == 1 && gear.HandCost(BloomItem.Shotgun) == 2 &&
+                gear.ShotgunRank == 1 && gear.Footprint(BloomItem.Shotgun, 0).Count == 2,
+                "Packing the shotgun takes both hands and puts away the one-handed hammer");
+            Check(gear.TryGetPlacement(BloomItem.Shotgun, out Vector2Int at, out int rotation) &&
+                at == vertical && rotation == 1,
+                "The shotgun rotates and packs vertically into two slots");
+            yield return Capture("Bloom-shotgun-inventory.png");
+            game.CloseInventory();
+
+            Vector2 start = arena.Spawn;
+            bool openLane = FindEmptyShot(start, 4.6f, out Vector2 direction);
+            Check(openLane, "Crosswind provides an unobstructed test lane for the shotgun");
+            if (!openLane) yield break;
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            Vector2 target = start + direction * 2.5f;
+            StepStreet(Vector2.zero, target, melee: true);
+            Check(!combat.MeleeActive && !combat.PlayerSwung, "A two-handed shotgun disables the stowed hammer's attack");
+            combat.AddTestRiser(target);
+            int kills = combat.Kills;
+            StepStreet(Vector2.zero, target, shotgun: true);
+            Check(combat.ShotgunActive && !combat.ShotgunReady && combat.Kills == kills + 1 &&
+                combat.ExperiencePops.Count > 0 && !combat.MeleeActive,
+                "An equipped shotgun kills at ranged distance and awards XP independently of melee");
+            yield return Capture("Bloom-shotgun-fire.png");
+
+            combat.AddTestRiser(target);
+            int victim = combat.EnemyCount - 1;
+            int priorHealth = combat.TestEnemyHealth(victim);
+            StepStreet(Vector2.zero, target, shotgun: true);
+            Check(combat.TestEnemyHealth(victim) == priorHealth,
+                "An immediate second trigger press cannot shoot during recovery");
+
+            for (int i = 0; i < 180 && !combat.ShotgunReady; i++) StepStreet(Vector2.zero, target);
+            bool checkedCover = false;
+            foreach (var building in arena.Street.Buildings)
+            {
+                Vector2 edge = building.Outline[1] - building.Outline[0];
+                Vector2 normal = new Vector2(-edge.y, edge.x).normalized;
+                Vector2 face = building.Outline[0] + edge * .5f;
+                Vector2 approach = face + normal * 1.05f;
+                Vector2 behind = face - normal * .94f;
+                if (!arena.Street.Walkable(approach, BloomPlayer.Radius) || arena.ClearPath(approach, behind)) continue;
+                player.EnterStop(approach, player.MaxHealth, arena.Floor, streetMap: true);
+                combat.AddTestRiser(behind);
+                int screened = combat.EnemyCount - 1;
+                int screenedHealth = combat.TestEnemyHealth(screened);
+                StepStreet(Vector2.zero, behind, shotgun: true);
+                checkedCover = combat.ShotgunActive && combat.TestEnemyHealth(screened) == screenedHealth;
+                break;
+            }
+            Check(checkedCover, "Buildings block shotgun pellets and protect a target in cover");
+
+            game.OpenInventory();
+            bool stashed = game.BeginPacking(BloomItem.Shotgun) && game.StashHeldItem();
+            game.CloseInventory();
+            for (int i = 0; i < 180 && !combat.ShotgunReady; i++) StepStreet(Vector2.zero, target);
+            StepStreet(Vector2.zero, target, shotgun: true);
+            Check(stashed && gear.MainHand == BloomItem.Hammer && gear.OffHand == null &&
+                combat.ShotgunReady && !combat.ShotgunActive, "Stashing the shotgun lowers it and returns the hammer");
+            StepStreet(Vector2.zero, target, melee: true);
+            Check(combat.MeleeActive, "The hammer can attack again after the shotgun is stashed");
         }
 
         private bool EnemyArtIsOffCamera()
@@ -1139,13 +1237,13 @@ namespace Bloom
 
             foreach (BloomItem part in parts)
                 if (gear.IsEquipped(part) && game.BeginPacking(part)) game.StashHeldItem();
-            Check(gear.EquipmentCount == 0 && gear.SwingBonus == 0f && gear.FireMultiplier == 1f &&
+            Check(gear.EquipmentCount == 0 && gear.SwingBonus == 0f && gear.MeleeRateMultiplier == 1f &&
                 gear.DashMultiplier == 1f, "Stashing packed parts disables their effects without consuming them");
 
             bool reelPlaced = game.BeginPacking(BloomItem.Reel) && game.DropInventoryAt(Vector2Int.zero);
             Check(reelPlaced && gear.TryGetPlacement(BloomItem.Reel, out Vector2Int reelCell, out _) &&
-                reelCell == Vector2Int.zero && gear.SwingBonus > 0f && !gear.IsLinked(BloomItem.Reel),
-                "Dropping a stashed Reel into the grid restores its base effect");
+                reelCell == Vector2Int.zero && Mathf.Approximately(gear.SwingBonus, gear.OwnedRank(BloomItem.Reel) * .12f) &&
+                !gear.IsLinked(BloomItem.Reel), "Packing the Reel applies 12% swing power per rank");
             float unlinkedSwingBonus = gear.SwingBonus;
 
             var edgeCell = new Vector2Int(2, 0);
@@ -1165,8 +1263,9 @@ namespace Bloom
                 "Rotating the Capacitor lets it fit vertically while an overlapping drop is rejected");
 
             Check(gear.IsLinked(BloomItem.Reel) && gear.IsLinked(BloomItem.Capacitor) &&
-                gear.SwingBonus > unlinkedSwingBonus && gear.DashMultiplier < 1f,
-                "Adjacent packed parts share a link and apply their enhanced effects");
+                Mathf.Approximately(gear.SwingBonus, unlinkedSwingBonus + .06f) &&
+                Mathf.Approximately(gear.DashMultiplier, 1f - gear.OwnedRank(BloomItem.Capacitor) * .12f - .06f),
+                "Linked Reel and Capacitor apply their balanced rank and edge bonuses");
             int capacitorRank = gear.OwnedRank(BloomItem.Capacitor);
             bool stashed = game.BeginPacking(BloomItem.Capacitor) && game.StashHeldItem();
             Check(stashed && !gear.IsEquipped(BloomItem.Capacitor) && gear.OwnedRank(BloomItem.Capacitor) == capacitorRank &&
@@ -1178,7 +1277,7 @@ namespace Bloom
                 game.DropInventoryAt(edgeCell);
             }
 
-            game.InspectInventory(3);
+            game.InspectInventory(BloomGame.InventoryIndexOf(BloomItem.Repair));
             game.ActivateInventoryItem();
             Check(gear.RepairKits == 3 && player.Health == player.MaxHealth,
                 "Activating a repair kit at full health keeps it in the inventory");
@@ -1187,43 +1286,65 @@ namespace Bloom
             Check(game.State == BloomGame.Phase.Playing && game.Elapsed > elapsed,
                 "Closing the inventory resumes the run");
 
-            player.EnterStop(inventoryPosition, player.MaxHealth - 2, arena.Floor, streetMap: true);
+            player.EnterStop(inventoryPosition, 34, arena.Floor, streetMap: true);
+            Check(player.MaxHealth == 100 && Mathf.Approximately(player.HealthFraction, .34f),
+                "The suit uses a proportional 100 HP scale");
+            yield return Capture("Bloom-hp-hud.png");
             game.OpenInventory();
-            game.InspectInventory(3);
+            game.InspectInventory(BloomGame.InventoryIndexOf(BloomItem.Repair));
             Check(gear.CanUseRepair, "A damaged suit can use a stored repair kit");
             game.ActivateInventoryItem();
-            Check(gear.RepairKits == 2 && player.Health == player.MaxHealth,
-                "Using a repair kit from inventory heals two suit points and consumes one kit");
+            Check(gear.RepairKits == 2 && player.Health == 74 && Mathf.Approximately(player.HealthFraction, .74f),
+                "Using a repair kit from inventory restores 40 HP and consumes one kit");
             yield return Capture("Bloom-inventory.png");
             game.CloseInventory();
 
-            AdvancePastTown();
-            Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
-                gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int carriedCell, out int carriedRotation) &&
-                carriedCell == edgeCell && carriedRotation == 1 && gear.IsLinked(BloomItem.Reel) &&
-                gear.OwnedRank(BloomItem.Coil) > 0 && !gear.IsEquipped(BloomItem.Coil) && gear.RepairKits == 2,
-                "Backpack placement, links, stashed parts and repair kits carry into the next stop");
-            CheckBackpackPouch();
+            yield return CheckBackpackPouch();
         }
 
-        private void CheckBackpackPouch()
+        private IEnumerator CheckBackpackPouch()
         {
             var arena = game.Arena;
             var player = game.Player;
             var gear = game.Gear;
             int pouch = FindGearCase(BloomItem.Pouch);
-            Check(pouch >= 0 && !arena.IsStreetMap, "The next road stop offers a backpack pouch");
-            if (pouch < 0 || arena.IsStreetMap) return;
+            Check(pouch == 1 && arena.IsStreetMap, "A case near the Crosswind spawn offers the first bag patch");
+            if (pouch < 0 || !arena.IsStreetMap) yield break;
 
             Vector2 position = arena.SupplySites[pouch];
-            player.EnterStop(position, player.Health, arena.Floor);
+            player.EnterStop(position, player.Health, arena.Floor, streetMap: true);
             OpenAndUse(position);
-            Check(gear.BackpackWidth == 4 && gear.BackpackHeight == 3 && gear.UsedCount == 1 &&
-                gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int capacitorCell, out int capacitorRotation) &&
+            bool capacitorPacked = gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int capacitorCell,
+                out int capacitorRotation);
+            Check(gear.BackpackCellCount == 9 && gear.Pouches == 1 && capacitorPacked &&
                 capacitorCell == new Vector2Int(2, 0) && capacitorRotation == 1,
-                "Collecting a pouch adds a backpack column without moving its contents");
+                "Collecting a bag patch adds it to the stash and leaves existing gear in place");
 
             game.OpenInventory();
+            game.InspectInventory(BloomGame.InventoryPouchIndex);
+            game.ActivateInventoryItem();
+            Check(game.HeldInventoryItem == BloomItem.Pouch && game.InventoryOnGrid && game.InventoryPlacementValid,
+                "Lifting a patch suggests a valid edge placement");
+            var overlap = new Vector2Int(1, 0);
+            game.FocusInventoryCell(overlap);
+            Check(!game.InventoryPlacementValid && !game.DropInventoryAt(overlap) && gear.Pouches == 1 &&
+                !gear.CanPlace(BloomItem.Pouch, new Vector2Int(3, -2), 0),
+                "A patch cannot overlap the bag or connect only at a corner");
+            yield return Capture("Bloom-backpack-patch-blocked.png");
+            Check(game.StashHeldItem() && game.HeldInventoryItem == null && gear.Pouches == 1 && gear.BackpackCellCount == 9,
+                "Returning a patch to the stash leaves it available");
+
+            var right = new Vector2Int(3, 1);
+            bool pickedUpPatch = game.BeginPacking(BloomItem.Pouch);
+            game.FocusInventoryCell(right);
+            yield return Capture("Bloom-backpack-patch-preview.png");
+            Check(pickedUpPatch && game.DropInventoryAt(right) && gear.Pouches == 0 && gear.BackpackCellCount == 12 &&
+                gear.IsBackpackCell(new Vector2Int(3, 2)) && gear.IsBackpackCell(new Vector2Int(4, 2)) &&
+                !gear.IsBackpackCell(new Vector2Int(4, 1)) &&
+                gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int retained, out int retainedRotation) &&
+                retained == capacitorCell && retainedRotation == capacitorRotation,
+                "Attaching an L-shaped patch opens only its own slots and preserves packed positions");
+
             bool capacitorStashed = game.BeginPacking(BloomItem.Capacitor) && game.StashHeldItem();
             bool coilPickedUp = game.BeginPacking(BloomItem.Coil);
             for (int i = 0; i < 3; i++) game.RotateInventoryPlacement();
@@ -1231,12 +1352,42 @@ namespace Bloom
             Check(capacitorStashed && coilPickedUp && coilPlaced && !gear.IsLinked(BloomItem.Coil) &&
                 !gear.IsLinked(BloomItem.Reel), "Parts that touch only at a corner do not share a link");
 
-            bool shiftedCoil = game.BeginPacking(BloomItem.Coil) && game.DropInventoryAt(new Vector2Int(1, 1));
-            bool pickedUpCapacitor = game.BeginPacking(BloomItem.Capacitor);
-            game.RotateInventoryPlacement();
-            bool placedInNewColumn = game.DropInventoryAt(new Vector2Int(3, 0));
-            Check(shiftedCoil && pickedUpCapacitor && placedInNewColumn && gear.EquipmentCount == 3,
-                "The expanded grid has room to pack all three parts together");
+            bool repackedCoil = game.BeginPacking(BloomItem.Coil) && game.StashHeldItem() &&
+                game.BeginPacking(BloomItem.Coil) && game.DropInventoryAt(new Vector2Int(2, 0));
+            bool placedInNewSlots = game.BeginPacking(BloomItem.Capacitor) &&
+                game.DropInventoryAt(new Vector2Int(1, 2));
+            Check(repackedCoil && placedInNewSlots && gear.EquipmentCount == 3 &&
+                !gear.CanPlace(BloomItem.Capacitor, new Vector2Int(4, 0), 1),
+                "Gear may use the new patch slots while the rest of the outline stays unavailable");
+            Check(Mathf.Approximately(gear.MeleeRateMultiplier, 1f + gear.OwnedRank(BloomItem.Coil) * .15f + .07f),
+                "A linked Coil applies 15% melee speed per rank and a 7% edge bonus");
+            yield return Capture("Bloom-backpack-patch-attached.png");
+            game.CloseInventory();
+
+            AdvanceToNextStop();
+            Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
+                gear.BackpackCellCount == 12 && gear.EquipmentCount == 3 && gear.RepairKits == 2 &&
+                gear.IsBackpackCell(new Vector2Int(4, 2)) && gear.IsLinked(BloomItem.Reel) &&
+                gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int carried, out int carriedRotation) &&
+                carried == new Vector2Int(1, 2) && carriedRotation == 0,
+                "Installed patch cells, gear positions, links and repair kits carry to the next stop");
+            int second = FindGearCase(BloomItem.Pouch);
+            Check(second >= 0, "A later stop can offer another bag patch");
+            if (second < 0) yield break;
+
+            position = arena.SupplySites[second];
+            player.EnterStop(position, player.Health, arena.Floor);
+            OpenAndUse(position);
+            game.OpenInventory();
+            bool holding = game.BeginPacking(BloomItem.Pouch);
+            for (int i = 0; i < 4 && game.InventoryRotation != 2; i++) game.RotateInventoryPlacement();
+            var above = new Vector2Int(0, -2);
+            game.FocusInventoryCell(above);
+            Check(holding && game.InventoryCell == above && game.InventoryPlacementValid &&
+                game.DropInventoryAt(above) && gear.BackpackBounds.yMin == -2 &&
+                gear.BackpackCellCount == 15 && gear.EquipmentCount == 3,
+                "Rotating a second patch lets it attach above the starter grid without shifting gear");
+            yield return Capture("Bloom-backpack-patches.png");
             game.CloseInventory();
         }
 
@@ -1311,7 +1462,7 @@ namespace Bloom
                 game.Resume();
             }
 
-            AdvancePastTown();
+            AdvanceToNextStop();
             Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
                 gear.HasMiniMap && gear.HasAreaMap, "Both map tools carry into the next stop");
 
@@ -1323,11 +1474,12 @@ namespace Bloom
             game.CloseMap();
 
             game.OpenInventory();
-            game.InspectInventory(5);
+            int mapCard = BloomGame.InventoryIndexOf(BloomItem.AreaMap);
+            game.InspectInventory(mapCard);
             game.ActivateInventoryItem();
             Check(game.State == BloomGame.Phase.Map, "The unlocked area map can open from its inventory card");
             game.CloseMap();
-            Check(game.State == BloomGame.Phase.Inventory && game.InventorySelection == 5,
+            Check(game.State == BloomGame.Phase.Inventory && game.InventorySelection == mapCard,
                 "Closing the area map returns to the selected inventory card");
             game.CloseInventory();
         }
@@ -1339,12 +1491,12 @@ namespace Bloom
             return -1;
         }
 
-        private void AdvancePastTown()
+        private void AdvanceToNextStop()
         {
             var arena = game.Arena;
             game.Combat.CollectFuel(game.Combat.FuelRequired);
-            game.Player.EnterStop(arena.Exit, game.Player.Health, arena.Floor, streetMap: true);
-            StepStreet(Vector2.zero, arena.Exit, interact: true);
+            game.Player.EnterStop(arena.Exit, game.Player.Health, arena.Floor, streetMap: arena.IsStreetMap);
+            Step(0f, arena.Exit, interact: true);
             for (int i = 0; i < 320 && game.State == BloomGame.Phase.Departing; i++) game.StepDeparture(Tick);
             game.ChooseStop(0);
         }
@@ -1381,6 +1533,7 @@ namespace Bloom
                 int direction = 1;
                 for (int i = 0; i < 18000 && game.State == BloomGame.Phase.Playing; i++)
                 {
+                    bool needsTownGear = leg == 0 && game.Gear.OwnedRank(game.Gear.ItemAt(0)) == 0;
                     if (Mathf.Abs(player.Position.x - patrol) < 1.6f)
                     {
                         if (patrol > arena.Right - 12f || patrol < arena.Left + 10f) direction = -direction;
@@ -1400,14 +1553,14 @@ namespace Bloom
                     }
                     else if (leg < BloomRoute.FinalLeg)
                     {
-                        if (leg == 0 && game.Gear.UsedCount == 0)
+                        if (needsTownGear)
                             target = arena.SupplySites[0];
                         else if (NearestCache() is Vector2 cell)
                             target = cell;
                         travel = false;
                     }
-                    Navigate(target, travel, interact: combat.StopCleared
-                        || (leg == 0 && (game.Gear.UsedCount == 0 || game.Fuel.NearbyReserve || game.Fuel.Siphoning)));
+                    Navigate(target, travel, interact: combat.StopCleared || needsTownGear
+                        || (leg == 0 && (game.Fuel.NearbyReserve || game.Fuel.Siphoning)));
 
                     if (i % 15 == 0)
                     {
@@ -1456,7 +1609,7 @@ namespace Bloom
                 $"Seed {seed} finds fuel across areas and carries equipment into the finale");
             if (!record) yield break;
             Check(risers && skimmers && struck && hostileShot, "The trip combines aimed melee with distinct enemy attacks");
-            CheckMeshArt("Road encounters, pickups and effects retain their simple mesh visuals");
+            CheckMeshArt("Road gear renders as sprites alongside the existing simple effects");
             Check(game.HeavyUnlocked, "A completed road trip unlocks the heavy strike");
             yield return Capture("Bloom-extracted.png");
         }
@@ -1543,9 +1696,9 @@ namespace Bloom
         }
 
         private void StepStreet(Vector2 move, Vector2 aim, bool rope = false, bool dash = false,
-            bool interact = false, bool melee = false)
+            bool interact = false, bool melee = false, bool shotgun = false)
         {
-            game.Player.SetTestStreetInput(move, aim, rope, dash, interact, melee);
+            game.Player.SetTestStreetInput(move, aim, rope, dash, interact, melee, shotgun);
             game.StepRun(Tick);
         }
 
@@ -1556,7 +1709,8 @@ namespace Bloom
             bool correct = filters.Length > 20;
             foreach (var sprite in game.GetComponentsInChildren<SpriteRenderer>(true))
             {
-                if (sprite.name == "Crosswind pixel map") continue;
+                if (sprite.name == "Crosswind pixel map" ||
+                    sprite.transform.parent?.name is "Equipment case" or "Hammer swing") continue;
                 bool regularEnemy = false;
                 for (Transform parent = sprite.transform; parent != null && parent != game.transform; parent = parent.parent)
                     if (parent.parent != null && parent.parent.name == "Enemies")
@@ -1573,6 +1727,33 @@ namespace Bloom
                     || (filter.name == "Capsule" && filter.sharedMesh == capsule);
             }
             Check(correct, description);
+        }
+
+        private void CheckItemSprites(BloomItem visibleItem)
+        {
+            var unique = new System.Collections.Generic.HashSet<Sprite>();
+            bool filtered = true;
+            foreach (BloomItem item in Enum.GetValues(typeof(BloomItem)))
+            {
+                Sprite sprite = BloomItemArt.SpriteFor(item, game.Theme);
+                filtered &= sprite != null && sprite.texture.filterMode == FilterMode.Point && unique.Add(sprite);
+            }
+            game.UpdateCamera(0f);
+            Check(filtered && VisibleItemSprite(visibleItem),
+                "All nine editable item sprites are distinct and pixel-filtered, and case contents appear when opened");
+            var fuel = game.transform.Find("Bloom World/Fuel caches");
+            Check(fuel != null && fuel.GetComponentInChildren<MeshRenderer>(true) != null &&
+                fuel.GetComponentInChildren<SpriteRenderer>(true) == null, "Fuel retains its existing mesh markers");
+        }
+
+        private bool VisibleItemSprite(BloomItem item)
+        {
+            Sprite expected = BloomItemArt.SpriteFor(item, game.Theme);
+            if (expected == null) return false;
+            foreach (var sprite in game.GetComponentsInChildren<SpriteRenderer>())
+                if (sprite.enabled && sprite.sprite == expected && sprite.transform.parent?.name == "Equipment case")
+                    return true;
+            return false;
         }
 
         private void CheckEnemySpriteAssignments()
