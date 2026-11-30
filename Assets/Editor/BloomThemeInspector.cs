@@ -12,6 +12,7 @@ internal sealed class BloomThemeInspector : Editor
         root.Add(new PropertyField(serializedObject.FindProperty("background"), "Solid background"));
         root.Add(new PropertyField(serializedObject.FindProperty("menuFont"), "Menu font"));
         root.Add(new PropertyField(serializedObject.FindProperty("hudFont"), "HUD font"));
+        root.Add(new PropertyField(serializedObject.FindProperty("backpackPalette"), "Backpack palette"));
         var palette = new Foldout { text = "Interface colors", value = false };
         foreach (string name in new[] { "text", "muted", "guide", "accent", "warning", "reward", "overlay" })
             palette.Add(new PropertyField(serializedObject.FindProperty(name)));

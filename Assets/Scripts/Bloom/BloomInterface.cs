@@ -13,6 +13,7 @@ namespace Bloom
         private Color ExperienceColor => Color.Lerp(game.Theme.Reward, new Color(1f, .95f, .25f), .72f);
         private readonly BloomGame game;
         private readonly BloomButtonArt buttonArt = new();
+        private readonly BloomBackpackArt backpackArt = new();
         private readonly Texture2D disc;
         private readonly Texture2D ring;
         private readonly Font fallbackFont;
@@ -453,7 +454,9 @@ namespace Bloom
             int rows = gear.BackpackHeight;
             float boardSection = contentWidth * .51f;
             float boardHeight = 308f;
-            float cell = Mathf.Min(102f, Mathf.Min((boardSection - 20f) / columns, boardHeight / rows));
+            const float frame = 2 * BloomBackpackArt.FrameWidth;
+            float cell = Mathf.Min(102f,
+                Mathf.Min((boardSection - 20f) / (columns + frame), boardHeight / (rows + frame)));
             var grid = new Rect(x + (boardSection - cell * columns) * .5f, y + 106f + (boardHeight - cell * rows) * .5f,
                 cell * columns, cell * rows);
             float sideX = x + boardSection + 28f;
@@ -574,15 +577,9 @@ namespace Bloom
 
         private void DrawBackpack(Rect grid, float cell, int columns, int rows)
         {
-            for (int column = 0; column < columns; column++)
-            for (int row = 0; row < rows; row++)
-            {
-                Rect tile = BackpackTile(grid, cell, new Vector2Int(column, row));
-                var fill = Color.Lerp(game.Theme.Background, Dim, .09f);
-                Texture(Texture2D.whiteTexture, tile, fill);
-                Rule(tile.x, tile.yMax - 1, tile.width, 1, Guide);
-                Circle(tile.center.x, tile.center.y, 4f, Guide);
-            }
+            float frame = cell * BloomBackpackArt.FrameWidth;
+            var board = new Rect(grid.x - frame, grid.y - frame, grid.width + 2 * frame, grid.height + 2 * frame);
+            Texture(backpackArt.Board(columns, rows, game.Theme.BackpackPalette), board, Color.white);
 
             for (int i = 0; i < BackpackModules; i++)
             {
@@ -606,42 +603,69 @@ namespace Bloom
                     ? game.Theme.Reward : color;
                 DrawBackpackPiece(grid, cell, held, game.InventoryCell, game.InventoryRotation, color, edge);
             }
-            Rule(focus.x, focus.y, focus.width, 2, game.Theme.Text);
-            Rule(focus.x, focus.y, 2, focus.height, game.Theme.Text);
+            float marker = Mathf.Min(13f, cell * .18f);
+            Rule(focus.x, focus.y, marker, 3, game.Theme.Text);
+            Rule(focus.x, focus.y, 3, marker, game.Theme.Text);
+            Rule(focus.xMax - marker, focus.yMax - 3, marker, 3, game.Theme.Text);
+            Rule(focus.xMax - 3, focus.yMax - marker, 3, marker, game.Theme.Text);
         }
 
         private void DrawBackpackPiece(Rect grid, float cell, BloomItem item, Vector2Int origin,
             int rotation, Color accent, Color edge)
         {
-            var fill = Color.Lerp(game.Theme.Background, accent, .30f);
+            Color fill = Color.Lerp(game.Theme.Background, accent, .36f);
+            Color shadow = Color.Lerp(game.Theme.Background, edge, .34f);
+            Color seam = Color.Lerp(fill, edge, .25f);
+            float bevel = Mathf.Max(2f, Mathf.Round(cell * .04f));
             var offsets = game.Gear.Footprint(item, rotation);
             Rect? head = null;
             foreach (Vector2Int offset in offsets)
             {
-                Rect tile = BackpackTile(grid, cell, origin + offset);
+                Vector2Int location = origin + offset;
+                Rect tile = BackpackTile(grid, cell, location);
                 if (!grid.Contains(tile.center)) continue;
-                Texture(Texture2D.whiteTexture, tile, fill);
-                Rule(tile.x, tile.y, tile.width, 2, edge);
-                Rule(tile.x, tile.yMax - 1, tile.width, 1, accent);
                 if (head == null || offset == Vector2Int.zero)
                     head = tile;
-                foreach (Vector2Int neighbor in offsets)
-                {
-                    if (neighbor == offset + Vector2Int.right && tile.xMax + cell * .5f < grid.xMax)
-                        Rule(tile.xMax, tile.y + 2f, 4f, tile.height - 3f, fill);
-                    if (neighbor == offset + Vector2Int.up && tile.yMax + cell * .5f < grid.yMax)
-                        Rule(tile.x, tile.yMax, tile.width, 4f, fill);
-                }
+
+                bool left = location.x > 0 && HasCell(offsets, offset + Vector2Int.left);
+                bool top = location.y > 0 && HasCell(offsets, offset + Vector2Int.down);
+                bool right = tile.center.x + cell < grid.xMax && HasCell(offsets, offset + Vector2Int.right);
+                bool bottom = tile.center.y + cell < grid.yMax && HasCell(offsets, offset + Vector2Int.up);
+                float inset = cell * .06f;
+                if (left) tile.xMin -= inset;
+                if (top) tile.yMin -= inset;
+                if (right) tile.xMax += inset;
+                if (bottom) tile.yMax += inset;
+                Texture(Texture2D.whiteTexture, tile, fill);
+                Rule(tile.x, tile.y, tile.width, top ? 1 : bevel, top ? seam : edge);
+                Rule(tile.x, tile.y, left ? 1 : bevel, tile.height, left ? seam : edge);
+                float topRim = top ? 1 : bevel;
+                float leftRim = left ? 1 : bevel;
+                if (!right) Rule(tile.xMax - bevel, tile.y + topRim, bevel, tile.height - topRim, shadow);
+                if (!bottom) Rule(tile.x + leftRim, tile.yMax - bevel, tile.width - leftRim, bevel, shadow);
             }
 
             if (head is not Rect label) return;
-            InventoryGlyph(item, label.center + Vector2.down * 11f, accent);
-            Text(BloomGear.Name(item), label.x + 3, label.center.y + 8, label.width - 6, 22,
-                14, game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleCenter);
+            bool showName = cell >= 58f;
+            InventoryGlyph(item, label.center + (showName ? Vector2.down * 10f : Vector2.zero), accent);
+            if (showName)
+                Text(BloomGear.Name(item), label.x + 3, label.center.y + 8, label.width - 6, 22,
+                    14, game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleCenter);
         }
 
-        private static Rect BackpackTile(Rect grid, float cell, Vector2Int location) =>
-            new Rect(grid.x + location.x * cell + 2, grid.y + location.y * cell + 2, cell - 4, cell - 4);
+        private static bool HasCell(IReadOnlyList<Vector2Int> offsets, Vector2Int cell)
+        {
+            for (int i = 0; i < offsets.Count; i++)
+                if (offsets[i] == cell) return true;
+            return false;
+        }
+
+        private static Rect BackpackTile(Rect grid, float cell, Vector2Int location)
+        {
+            float inset = cell * .06f;
+            return new Rect(grid.x + location.x * cell + inset, grid.y + location.y * cell + inset,
+                cell - 2 * inset, cell - 2 * inset);
+        }
 
         private static Rect StashRow(Rect stash, int index) =>
             new Rect(stash.x + 9f, stash.y + 8f + index * 54f, stash.width - 18f, 48f);
@@ -1127,6 +1151,7 @@ namespace Bloom
 
         internal void Dispose()
         {
+            backpackArt.Dispose();
             Object.Destroy(disc);
             Object.Destroy(ring);
         }

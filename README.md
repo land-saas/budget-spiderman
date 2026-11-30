@@ -42,7 +42,7 @@ Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity 
 
 - **Bloom → Edit Town Layout** opens Crosswind’s layout asset and Scene view tools. Choose what to edit, then drag its handles in the Scene view. The asset stores roads, the lake, authored houses, the player spawn, transport, fuel, and equipment locations. Press **Cmd/Ctrl+Z** to undo scene handle edits.
 - **Bloom → Edit Gameplay Settings** opens the balance asset. The **Backpack** section lets you edit the grid size, module footprints, and rank and link bonuses. Other sections cover walking, grappling, dash, enemies, melee, and fuel.
-- **Bloom → Edit Theme** opens the visual asset. Set the menu and HUD fonts, camera color, and interface colors. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
+- **Bloom → Edit Theme** opens the visual asset. Set the menu and HUD fonts, camera color, interface colors, and **Backpack Palette**. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
 
 The full outline of every house in Crosswind is grappleable. Suggested aim points are visible in the town editor. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake guides as extra point anchors. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
 

@@ -62,6 +62,7 @@ namespace Bloom
         [SerializeField] private Color warning = new Color32(255, 115, 124, 255);
         [SerializeField] private Color reward = new Color32(255, 192, 96, 255);
         [SerializeField] private Color overlay = new Color(.024f, .038f, .07f, .89f);
+        [SerializeField] private BloomBackpackPalette backpackPalette = BloomBackpackPalette.Copper;
 
         [Header("World placeholders")]
         [SerializeField] private BloomVisualStyle[] visuals = DefaultStyles();
@@ -78,6 +79,7 @@ namespace Bloom
         internal Color Warning => warning;
         internal Color Reward => reward;
         internal Color Overlay => overlay;
+        internal BloomBackpackPalette BackpackPalette => backpackPalette;
 
         internal Color GetColor(BloomVisualKind kind) => GetStyle(kind).Color;
 
