@@ -12,9 +12,11 @@ namespace Bloom
         private readonly BloomGame game;
         private readonly Texture2D disc;
         private readonly Texture2D ring;
-        private readonly Font font;
-        private readonly Font display;
-        private readonly Dictionary<(int, FontStyle, TextAnchor), GUIStyle> styles = new();
+        private readonly Font fallbackFont;
+        private readonly Font menuFont;
+        private readonly Font hudFont;
+        private readonly GUIContent labelContent = new();
+        private readonly Dictionary<(Font, int, FontStyle, TextAnchor), GUIStyle> styles = new();
         private GUIStyle invisibleButton;
         private float width;
         private float height;
@@ -22,10 +24,9 @@ namespace Bloom
         internal BloomInterface(BloomGame game)
         {
             this.game = game;
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            var installed = Font.GetOSInstalledFontNames();
-            string face = System.Array.Find(installed, name => name == "Arial Black" || name == "Arial-Black");
-            display = string.IsNullOrEmpty(face) ? font : Font.CreateDynamicFontFromOSFont(face, 96);
+            fallbackFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            menuFont = game.Theme.MenuFont ? game.Theme.MenuFont : fallbackFont;
+            hudFont = game.Theme.HudFont ? game.Theme.HudFont : menuFont;
             disc = MakeCircle(false);
             ring = MakeCircle(true);
         }
@@ -96,31 +97,30 @@ namespace Bloom
 
         private void Title()
         {
-            float x = width * .5f - 249f;
-            float y = height * .27f;
-            var title = Style(96, FontStyle.Bold, TextAnchor.MiddleLeft);
-            var previousFont = title.font;
-            title.font = display;
-            Label("BLOOM", new Rect(x - 6, y, 505, 115), title, game.Theme.Text);
-            title.font = previousFont;
-            Text("Scavenge Crosswind. Then take the road.", x, y + 113, 498, 34, 22, Dim);
-            Rule(x, y + 163, 294, 1, Guide);
-            if (Action("Start trip", "Space / A", x, y + 182, 294, true))
+            const float menuWidth = 560f;
+            float x = (width - menuWidth) * .5f;
+            float y = height * .5f - 208f;
+            Rule(x, y + 3, menuWidth, 1, Guide);
+            Rule(x, y + 2, 44, 3, game.Theme.Accent);
+            Text("BLOOM", x, y + 30, menuWidth, 114, 104, game.Theme.Text, FontStyle.Bold);
+            Text("Scavenge Crosswind. Then take the road.", x, y + 148, menuWidth, 33, 22, Dim);
+            string start = game.Player.ControllerActive ? "A" : "Space";
+            if (Action("Start trip", start, x, y + 206, 352, true))
                 game.StartRun();
 
             if (game.HeavyUnlocked
-                && Action(game.UseHeavy ? "Heavy strike" : "Quick strike", "Tab / Y", x, y + 232, 294, false))
+                && Action(game.UseHeavy ? "Heavy strike" : "Quick strike", game.Player.ControllerActive ? "Y" : "Tab",
+                    x, y + 258, 352, false))
                 game.SwitchLoadout();
 
             Sound(width - 204, 33);
-            float foot = height - 102;
-            Rule(x, foot, 625, 1, Guide);
-            Hint("WASD", "Move", x, foot + 16);
-            Hint("HOLD LMB", "Grapple", x + 122, foot + 16);
-            Hint("SPACE", "Dash", x + 292, foot + 16);
-            Hint("F / RMB", "Melee", x + 481, foot + 16);
-            Text("PAD   STICKS MOVE / AIM  ·  RT GRAPPLE  ·  A DASH  ·  Y MELEE",
-                x, foot + 49, 612, 21, 13, Dim, FontStyle.Bold);
+            float foot = height - 91;
+            Rule(x, foot, menuWidth, 1, Guide);
+            bool controller = game.Player.ControllerActive;
+            Hint(controller ? "STICKS" : "WASD", controller ? "Move / Aim" : "Move", x, foot + 21, 145);
+            Hint(controller ? "HOLD RT" : "HOLD LMB", "Grapple", x + 151, foot + 21, 160);
+            Hint(controller ? "A" : "SPACE", "Dash", x + 319, foot + 21, 100);
+            Hint(controller ? "Y" : "F / RMB", "Melee", x + 424, foot + 21, 136);
         }
 
         private void Road()
@@ -186,7 +186,7 @@ namespace Bloom
                     if (available)
                     {
                         int fuel = game.FuelRequiredFor(kind);
-                        string detail = fuel > 0 ? fuel + " fuel  ·  " + BloomRoute.Reward(kind) : "Defeat the Warden";
+                        string detail = fuel > 0 ? fuel + " fuel  •  " + BloomRoute.Reward(kind) : "Defeat the Warden";
                         float detailY = labelY + (upper ? -23 : 24);
                         Text(detail, point.x - 110, detailY, 220, 20, 14, Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
                         if (GUI.Button(hit, GUIContent.none, invisibleButton))
@@ -195,11 +195,11 @@ namespace Bloom
                 }
             }
 
-            float actions = width * .5f - 153f;
-            if (Action(final ? "Enter final stop" : "Travel", "Space / A", actions, y + 176, 306, true))
+            float actions = width * .5f - 184f;
+            if (Action(final ? "Enter final stop" : "Travel", "Space / A", actions, y + 176, 368, true))
                 game.ChooseStop(game.RouteSelection);
             if (!final)
-                Text("A / D or stick to choose", actions, y + 228, 306, 22, 14, Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
+                Text("A / D or stick to choose", actions, y + 228, 368, 22, 14, Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
         }
 
         private static Vector2 RoadNode(float x, float y, int leg, int option)
@@ -320,10 +320,10 @@ namespace Bloom
             if (!street && game.Elapsed < 19f)
             {
                 string hint = player.Attached ? "Release to carry speed" : player.RopeInFlight ? "Rope in flight"
-                    : player.ControllerActive ? "Aim and fire   ·   Hold RT / RB" : "Aim and fire   ·   Hold left click";
+                    : player.ControllerActive ? "Aim and fire   •   Hold RT / RB" : "Aim and fire   •   Hold left click";
                 Text(hint, left, height - 76, 345, 23, 16, game.Theme.Accent, FontStyle.Bold);
                 const string attack = "Swing through enemies to strike";
-                Text(final ? attack : attack + "     Gold circles  ·  Fuel", left, height - 49, 430, 21, 14, Dim);
+                Text(final ? attack : attack + "     Gold circles  •  Fuel", left, height - 49, 430, 21, 14, Dim);
             }
         }
 
@@ -353,7 +353,7 @@ namespace Bloom
             float x = width * .5f - mapWidth * .5f;
             string label = BloomRoute.Name(game.Stop).ToUpperInvariant();
             if (arena.AreaCount > 1)
-                label += "   ·   AREA " + (arena.AreaAt(game.Player.Position.x) + 1) + "/" + arena.AreaCount;
+                label += "   •   AREA " + (arena.AreaAt(game.Player.Position.x) + 1) + "/" + arena.AreaCount;
             Text(label, x, y - 25, mapWidth, 20, 13, Dim,
                 FontStyle.Bold, TextAnchor.MiddleCenter);
 
@@ -528,8 +528,8 @@ namespace Bloom
             bool result = game.State != BloomGame.Phase.Paused;
             if (result)
             {
-                Text(Clock(game.Elapsed) + "    ·    " + game.Combat.Kills + " kills    ·    Seed " + game.Route.Seed,
-                    x + 2, y + 106, 372, 24, 17, Dim);
+                Text(Clock(game.Elapsed) + "    •    " + game.Combat.Kills + " kills    •    Seed " + game.Route.Seed,
+                    x + 2, y + 106, 415, 24, 17, Dim);
                 if (game.UnlockedThisRun)
                     Text("Heavy strike unlocked", x + 2, y + 138, 360, 25, 16, game.Theme.Reward, FontStyle.Bold);
             }
@@ -559,39 +559,64 @@ namespace Bloom
             var bounds = new Rect(x, y, w, 42);
             bool hover = bounds.Contains(Event.current.mousePosition);
             Color color = hover ? game.Theme.Text : primary ? game.Theme.Accent : Dim;
+            if (primary)
+            {
+                Color fill = game.Theme.Accent;
+                fill.a = hover ? .17f : .08f;
+                Texture(Texture2D.whiteTexture, bounds, fill);
+                Rule(x, y, 2f, bounds.height, color);
+            }
             Circle(x + 18, y + 20, primary ? 36f : 13f, color, !primary || !hover);
             if (primary)
             {
                 Color arrowColor = hover ? game.Theme.Background : color;
-                Text("›", x + 1, y + 0.5f, 34, 34, 31, arrowColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+                Text(">", x + 1, y + 2, 34, 34, 31, arrowColor, FontStyle.Bold, TextAnchor.MiddleCenter);
             }
-            Text(label, x + 44, y + 1, w - 44, 35, primary ? 23 : 16, color, FontStyle.Bold);
-            if (!string.IsNullOrEmpty(binding))
-                Text(binding, x + w - 104, y + 3, 103, 33, 15, color, FontStyle.Normal, TextAnchor.MiddleRight);
+            float bindingWidth = string.IsNullOrEmpty(binding) ? 0f : Mathf.Min(105f, w * .36f);
+            Text(label, x + 44, y + 1, w - 52 - bindingWidth, 35, primary ? 23 : 16, color, FontStyle.Bold);
+            if (bindingWidth > 0f)
+                Text(binding, x + w - bindingWidth - 8, y + 3, bindingWidth, 33, 15, color, FontStyle.Normal, TextAnchor.MiddleRight);
             Rule(x + 44, y + 39, w - 44, 1, hover ? color : Guide);
             return GUI.Button(bounds, GUIContent.none, invisibleButton);
         }
 
-        private void Hint(string binding, string label, float x, float y)
+        private void Hint(string binding, string label, float x, float y, float columnWidth)
         {
             Circle(x + 4, y + 8, 5, game.Theme.Accent);
-            Text(binding + "   " + label, x + 14, y - 3, 229, 22, 14, game.Theme.Text);
+            Text(binding + "  " + label, x + 14, y - 3, columnWidth - 14, 22, 14, game.Theme.Text);
         }
 
         private void Text(string value, float x, float y, float w, float h, int size, Color color,
             FontStyle style = FontStyle.Normal, TextAnchor alignment = TextAnchor.MiddleLeft)
         {
-            Label(value, new Rect(x, y, w, h), Style(size, style, alignment), color);
+            bool heading = size >= 30;
+            Font face = heading ? menuFont : hudFont;
+            int renderedSize = size;
+            if (face != fallbackFont)
+            {
+                // Both pixel faces have small ink for their em size. Keep their native weight.
+                float scale = heading ? 1.72f : 1.85f;
+                renderedSize = Mathf.Max(16, 8 * Mathf.RoundToInt(size * scale / 8f));
+                style = FontStyle.Normal;
+            }
+
+            labelContent.text = value;
+            var label = Style(face, renderedSize, style, alignment);
+            float measured = label.CalcSize(labelContent).x;
+            if (measured > w)
+                label = Style(face, Mathf.Max(1, Mathf.FloorToInt(renderedSize * w / measured)), style, alignment);
+            label.normal.textColor = color;
+            GUI.Label(new Rect(x, y, w, h), labelContent, label);
         }
 
-        private GUIStyle Style(int size, FontStyle weight, TextAnchor alignment)
+        private GUIStyle Style(Font face, int size, FontStyle weight, TextAnchor alignment)
         {
-            var key = (size, weight, alignment);
+            var key = (face, size, weight, alignment);
             if (!styles.TryGetValue(key, out var style))
             {
                 style = new GUIStyle(GUIStyle.none)
                 {
-                    font = font,
+                    font = face,
                     fontSize = size,
                     fontStyle = weight,
                     alignment = alignment,
@@ -601,12 +626,6 @@ namespace Bloom
                 styles.Add(key, style);
             }
             return style;
-        }
-
-        private static void Label(string value, Rect rect, GUIStyle style, Color color)
-        {
-            style.normal.textColor = color;
-            GUI.Label(rect, value, style);
         }
 
         private void Circle(float x, float y, float diameter, Color color, bool hollow = false)
@@ -662,7 +681,6 @@ namespace Bloom
         {
             Object.Destroy(disc);
             Object.Destroy(ring);
-            if (display != font) Object.Destroy(display);
         }
     }
 }

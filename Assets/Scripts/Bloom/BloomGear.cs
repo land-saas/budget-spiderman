@@ -118,16 +118,16 @@ namespace Bloom
                 if (!nearby.Opened) return "OPEN CASE";
                 BloomItem item = nearby.Item;
                 if (MapFor(item) != Maps.None)
-                    return (CanUse(item) ? "UNLOCK " : "UNLOCKED  ·  ") + Name(item).ToUpperInvariant();
+                    return (CanUse(item) ? "UNLOCK " : "UNLOCKED  •  ") + Name(item).ToUpperInvariant();
                 if (!CanUse(item))
-                    return item == BloomItem.Repair ? "REPAIR  ·  SUIT FULL" : Name(item).ToUpperInvariant() + "  ·  MAX RANK";
+                    return item == BloomItem.Repair ? "REPAIR  •  SUIT FULL" : Name(item).ToUpperInvariant() + "  •  MAX RANK";
                 if (item == BloomItem.Repair) return "REPAIR +2";
                 int rank = Rank(item);
                 if (rank > 0) return Name(item).ToUpperInvariant() + "  II";
                 int slot = InstallSlot();
                 return installed[slot] is BloomItem replaced
                     ? "SWAP " + Name(replaced).ToUpperInvariant() + " FOR " + Name(item).ToUpperInvariant()
-                    : "EQUIP " + Name(item).ToUpperInvariant() + "   ·   " + Effect(item);
+                    : "EQUIP " + Name(item).ToUpperInvariant() + "   •   " + Effect(item);
             }
         }
 

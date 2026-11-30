@@ -50,6 +50,7 @@ namespace Bloom
             Check(game.Theme.name == "Bloom Theme" && game.View.clearFlags == CameraClearFlags.SolidColor
                 && game.View.backgroundColor == game.Theme.Background,
                 "The playable scene references the editable theme and uses its solid camera color");
+            CheckThemeFonts();
             CheckThemeReplacement();
             CheckMeshArt("The default scene limits sprites to the town map and regular enemies");
             CheckEnemySpriteAssignments();
@@ -1428,6 +1429,20 @@ namespace Bloom
             Check(model != null && model.childCount == 1 && filter != null && renderer != null
                 && filter.sharedMesh == Resources.GetBuiltinResource<Mesh>("Capsule.fbx"),
                 "The player is one built-in Unity capsule");
+        }
+
+        private void CheckThemeFonts()
+        {
+            var menu = game.Theme.MenuFont;
+            var hud = game.Theme.HudFont;
+            Check(menu != null && menu.name == "MGS1 Codec", "The theme assigns MGS1 Codec to the menu");
+            Check(hud != null && hud.name == "MGS1 HUD", "The theme assigns MGS1 HUD to the gameplay display");
+
+            char[] sample = "AaZz04>•".ToCharArray();
+            Check(menu != null && Array.TrueForAll(sample, menu.HasCharacter),
+                "The menu font covers the sampled letters, digits, chevron and bullet");
+            Check(hud != null && Array.TrueForAll(sample, hud.HasCharacter),
+                "The HUD font covers the sampled letters, digits, chevron and bullet");
         }
 
         private void CheckThemeReplacement()

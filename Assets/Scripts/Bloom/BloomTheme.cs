@@ -50,6 +50,10 @@ namespace Bloom
         [Header("Camera")]
         [SerializeField] private Color background = new Color32(13, 16, 22, 255);
 
+        [Header("Typography")]
+        [SerializeField] private Font menuFont;
+        [SerializeField] private Font hudFont;
+
         [Header("Interface")]
         [SerializeField] private Color text = new Color32(246, 244, 229, 255);
         [SerializeField] private Color muted = new Color32(156, 174, 197, 255);
@@ -65,6 +69,8 @@ namespace Bloom
         private static readonly BloomVisualStyle[] defaults = DefaultStyles();
 
         internal Color Background => background;
+        internal Font MenuFont => menuFont;
+        internal Font HudFont => hudFont;
         internal Color Text => text;
         internal Color Muted => muted;
         internal Color Guide => guide;

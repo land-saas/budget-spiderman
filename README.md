@@ -36,7 +36,7 @@ Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity 
 
 - **Bloom → Edit Town Layout** opens Crosswind’s layout asset and Scene view tools. Choose what to edit, then drag its handles in the Scene view. The asset stores roads, the lake, authored houses, the player spawn, transport, fuel, and equipment locations. Press **Cmd/Ctrl+Z** to undo scene handle edits.
 - **Bloom → Edit Gameplay Settings** opens the balance asset. Expand a section to edit walking, grappling, dash, enemy pacing and health, melee, or fuel and siphoning. The opening town and the later side-view stops have separate movement settings.
-- **Bloom → Edit Theme** opens the visual asset. Pick the solid camera color and interface colors. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
+- **Bloom → Edit Theme** opens the visual asset. Set the menu and HUD fonts, camera color, and interface colors. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
 
 Crosswind displays one suggested aim point per house by default. The full outline of every house, including hand-placed houses, is grappleable. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake guide dots as extra point anchors. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
 
@@ -47,3 +47,5 @@ Author visual prefabs around their origin, with a roughly one-unit footprint in 
 Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**.
 
 Regular Risers and Skimmers use Bloom’s overhead zombie sprites. To try optional local art, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). Use a local theme copy with the Riser and Skimmer prefab fields cleared to preview the imported sprites. The importer saves the art in Git-ignored folders.
+
+The UI uses Andrew Gleeson’s unmodified MGS1 Codec and MGS1 HUD fonts under CC BY-SA 4.0. [Font pack](https://gleeson.itch.io/mgs1-fonts) · [License](https://creativecommons.org/licenses/by-sa/4.0/) · [Included credits](Assets/StreamingAssets/Bloom%20Font%20Credits.txt)

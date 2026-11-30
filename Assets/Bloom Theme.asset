@@ -13,6 +13,8 @@ MonoBehaviour:
   m_Name: Bloom Theme
   m_EditorClassIdentifier: Assembly-CSharp::Bloom.BloomTheme
   background: {r: 0.050980393, g: 0.0627451, b: 0.08627451, a: 1}
+  menuFont: {fileID: 12800000, guid: bb64e5f4505a12fd06fb1a5edde19adc, type: 3}
+  hudFont: {fileID: 12800000, guid: b393137625d758ff5c73be242b69ac9b, type: 3}
   text: {r: 0.9647059, g: 0.95686275, b: 0.8980392, a: 1}
   muted: {r: 0.6117647, g: 0.68235296, b: 0.77254903, a: 1}
   guide: {r: 0.3529412, g: 0.4509804, b: 0.54509807, a: 0.8039216}
