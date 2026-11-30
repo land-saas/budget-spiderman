@@ -46,6 +46,7 @@ namespace Bloom
             public float RouteTime;
             public int LastDashStrike = -1;
             public int LastCloseRangeHitStep = -1;
+            public bool InSwingContact;
             public float Flash;
             public float Phase;
             public int AttackCount;
@@ -286,9 +287,9 @@ namespace Bloom
         public void SetWeaponBoost(float multiplier) => weaponBoost = Mathf.Clamp(multiplier, .5f, 2f);
 
 #if UNITY_EDITOR || BLOOM_PLAYTEST
-        internal void AddTestRiser(Vector2 position)
+        internal void AddTestRiser(Vector2 position, bool elite = false)
         {
-            var enemy = MakeEnemy(EnemyKind.Riser, position);
+            var enemy = MakeEnemy(elite ? EnemyKind.EliteRiser : EnemyKind.Riser, position);
             enemy.SpawnTime = 0f;
             enemy.AttackTime = 5f;
             enemies.Add(enemy);
@@ -573,10 +574,27 @@ namespace Bloom
                     continue;
 
                 float touchRadius = enemy.Radius + BloomPlayer.Radius;
-                Vector2 closest = ClosestPoint(player.PreviousPosition - previousEnemy, player.Position - enemy.Position, Vector2.zero);
-                float separation = closest.sqrMagnitude;
+                // Compare the two moving bodies at their closest point in this step.
+                Vector2 startOffset = player.PreviousPosition - previousEnemy;
+                Vector2 endOffset = player.Position - enemy.Position;
+                float closestFraction = ClosestApproachFraction(startOffset, endOffset);
+                float separation = Vector2.LerpUnclamped(startOffset, endOffset, closestFraction).sqrMagnitude;
                 float strikeRadius = touchRadius + .22f;
-                if (separation >= strikeRadius * strikeRadius || !arena.ClearPath(player.Position, enemy.Position))
+                float strikeRadiusSquared = strikeRadius * strikeRadius;
+                if (startOffset.sqrMagnitude >= strikeRadiusSquared)
+                    enemy.InSwingContact = false;
+
+                if (!enemy.InSwingContact && player.SwingMomentumActive && separation <= touchRadius * touchRadius &&
+                    arena.ClearPath(Vector2.LerpUnclamped(player.PreviousPosition, player.Position, closestFraction),
+                        Vector2.LerpUnclamped(previousEnemy, enemy.Position, closestFraction)))
+                {
+                    enemy.InSwingContact = true;
+                    enemy.ContactDelay = Mathf.Max(enemy.ContactDelay, .3f);
+                    DamageEnemy(i, Tuning.RegularHealth);
+                    continue;
+                }
+
+                if (separation >= strikeRadiusSquared || !arena.ClearPath(player.Position, enemy.Position))
                     continue;
 
                 if (player.DashStriking && enemy.LastDashStrike != player.StrikeId)
@@ -1038,13 +1056,13 @@ namespace Bloom
             return fraction >= 0f && fraction <= 1f;
         }
 
-        private static Vector2 ClosestPoint(Vector2 start, Vector2 finish, Vector2 point)
+        private static float ClosestApproachFraction(Vector2 start, Vector2 finish)
         {
             Vector2 segment = finish - start;
             float lengthSquared = segment.sqrMagnitude;
             if (lengthSquared < .0000001f)
-                return start;
-            return start + segment * Mathf.Clamp01(Vector2.Dot(point - start, segment) / lengthSquared);
+                return 0f;
+            return Mathf.Clamp01(-Vector2.Dot(start, segment) / lengthSquared);
         }
 
         private static Vector2 ClipToDivider(BloomArena arena, Vector2 start, Vector2 end)

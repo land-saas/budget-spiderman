@@ -123,7 +123,7 @@ namespace Bloom
                     yield return Capture("Bloom-melee.png");
             }
             Check(combat.Kills > 0, "An aimed melee strike kills an enemy through the normal input path");
-            yield return CheckSwingMelee(swingSeed);
+            yield return CheckSwingCombat(swingSeed);
             yield return CheckRoofFlight(swingSeed);
             CheckStreetHooks(swingSeed);
             yield return CheckFreelyAimedRope(swingSeed);
@@ -309,7 +309,7 @@ namespace Bloom
 #endif
         }
 
-        private IEnumerator CheckSwingMelee(int seed)
+        private IEnumerator CheckSwingCombat(int seed)
         {
             game.StartRun(seed);
             var player = game.Player;
@@ -394,6 +394,14 @@ namespace Bloom
             Check(groundDashBlocked, "A ground dash still stops at the house facade");
 
             game.StartRun(seed);
+            combat.AddTestRiser(player.Position);
+            int enemyHealth = combat.TestEnemyHealth(0);
+            StepStreet(Vector2.zero, player.Position + Vector2.right);
+            Check(!player.SwingMomentumActive && player.Health < player.MaxHealth && combat.Kills == 0 &&
+                combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == enemyHealth && !combat.PlayerSwung,
+                "Ground contact hurts the player and leaves the enemy unharmed");
+
+            game.StartRun(seed);
             bool attackedOnEmptySwing = false;
             for (int i = 0; i <= contactTick; i++)
             {
@@ -403,12 +411,22 @@ namespace Bloom
             Check(!attackedOnEmptySwing, "An empty street swing does not attack");
             bool movingOnRope = player.Attached && player.SwingMomentumActive;
             combat.AddTestRiser(player.Position);
-            int enemyHealth = combat.TestEnemyHealth(0);
             StepStreet(steer, hook, rope: true);
-            Check(movingOnRope && player.Health < player.MaxHealth && !combat.PlayerSwung &&
-                !combat.PlayerMeleeHit && !combat.MeleeActive &&
-                combat.Kills == 0 && combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == enemyHealth,
-                "Swinging into an enemy without an attack press leaves its health unchanged");
+            Check(movingOnRope && player.Attached && player.Health == player.MaxHealth &&
+                combat.Kills == 1 && combat.EnemyCount == 0 && combat.ExperiencePops.Count == 1,
+                "Fast rope contact takes down a regular enemy and awards XP");
+            Check(!combat.PlayerSwung && !combat.PlayerMeleeHit && !combat.MeleeActive && !combat.ShotgunActive,
+                "A rope takedown leaves both manual weapons idle");
+            yield return Capture("Bloom-swing-takedown.png");
+
+            game.StartRun(seed);
+            for (int i = 0; i <= contactTick; i++) StepStreet(steer, hook, rope: true);
+            combat.AddTestRiser(player.Position, elite: true);
+            int eliteHealth = combat.TestEnemyHealth(0);
+            for (int i = 0; i < 5; i++) StepStreet(steer, hook, rope: true);
+            Check(player.Attached && combat.EnemyCount == 1 && combat.Kills == 0 &&
+                combat.TestEnemyHealth(0) == eliteHealth - enemyHealth,
+                "One swing pass deals one impact to a surviving elite even across several simulation steps");
 
             game.StartRun(seed);
             for (int i = 0; i <= contactTick - 24; i++) StepStreet(steer, hook, rope: true);
@@ -439,13 +457,29 @@ namespace Bloom
             Check(combat.MeleeReady && !repeatedAttack, "One attack press does not repeat after the hammer recovers");
 
             game.StartRun(seed);
+            int shotgunCase = FindGearCase(BloomItem.Shotgun);
+            bool packedShotgun = false;
+            if (shotgunCase >= 0)
+            {
+                Vector2 site = arena.SupplySites[shotgunCase];
+                player.EnterStop(site, player.MaxHealth, arena.Floor, streetMap: true);
+                OpenAndUse(site);
+                game.OpenInventory();
+                packedShotgun = game.BeginPacking(BloomItem.Shotgun) && game.DropInventoryAt(Vector2Int.zero);
+                game.CloseInventory();
+                player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
+            }
             for (int i = 0; i <= contactTick; i++) StepStreet(steer, hook, rope: true);
             Vector2 velocity = player.Velocity;
             Check(player.CurrentAnchor == pivot && RopeHookPresented(pivot),
                 "An attached town grapple keeps its visible hook at the facade endpoint");
+            combat.AddTestRiser(player.Position);
             StepStreet(steer, hook);
             Check(!player.Attached && player.SwingMomentumActive && Vector2.Dot(velocity, player.Velocity) > velocity.sqrMagnitude * .7f,
                 "Releasing a town grapple carries swing momentum down the street");
+            Check(packedShotgun && !game.Gear.HasHammer && combat.Kills == 1 && player.Health == player.MaxHealth &&
+                !combat.PlayerSwung && !combat.PlayerMeleeHit && !combat.MeleeActive && !combat.ShotgunActive,
+                "Released rope momentum takes down an enemy while the hammer is stowed and the shotgun is idle");
             Check(RopeHookPresented(null), "Releasing a town grapple hides the hook and rope");
             game.Pause();
             yield return Capture("Bloom-street-overview.png");

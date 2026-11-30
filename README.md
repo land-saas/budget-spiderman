@@ -28,7 +28,7 @@ Aim and press grapple to fire the hook in that direction. In Crosswind, the hook
 
 Crosswind keeps its streets and landmarks between runs. Building frontages, equipment cases, and enemy fuel drops vary with the seed. The **Minimap** adds a small HUD map. The **Area Map** opens a larger view of Crosswind with discovered drops and cases. Find both tools in equipment cases to unlock them for future runs.
 
-Every run starts with a Hammer in the main hand. Aim a strike at close range while running, swinging, or after releasing the rope. Each Hammer strike and Shotgun shot takes a fresh press. An aimed dash can hit on contact. Enemy kills award XP immediately and show it as yellow dots.
+Build speed on the rope and swing through enemies. A fast impact defeats regular enemies and damages tougher ones. Every run starts with a Hammer in the main hand. Each Hammer strike and Shotgun shot takes a fresh press. An aimed dash can also hit on contact. Enemy kills award XP immediately and show it as yellow dots.
 
 Each enemy kill has a **5%** chance to drop **one fuel**. Move through the gold marker to collect it. Collect **10 fuel**, reach the Depot, and press **E** or **X** inside the extraction ring to win. Enemies enter from off-screen and keep coming until you board.
 

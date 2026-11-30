@@ -49,7 +49,7 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Pause or back out | Esc | Start or B, depending on screen |
 | Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
-The Hammer needs a fresh press for each strike, including during a swing or after releasing the rope. The Shotgun also needs a fresh press for each shot and has its own recovery timer. Packing the Shotgun uses both hands by default. Stash it to bring the Hammer back. The player can still aim a dash to hit on contact or fire the hook to hit the first enemy along its flight path. A hook can still attach after hitting an enemy. Houses block ranged attacks.
+Fast contact from rope momentum defeats regular enemies and damages tougher ones. The Hammer needs a fresh press for each strike, including during a swing or after releasing the rope. The Shotgun also needs a fresh press for each shot and has its own recovery timer. Packing the Shotgun uses both hands by default. Stash it to bring the Hammer back. The player can still aim a dash to hit on contact or fire the hook to hit the first enemy along its flight path. A hook can still attach after hitting an enemy. Houses block ranged attacks.
 
 ## Balance baseline
 
@@ -114,6 +114,7 @@ Use this table at each balance pass. Keep the acceptance checks visible, then re
 | Milestone | State | Acceptance checks |
 | --- | --- | --- |
 | Core run | Implemented | Start in Crosswind, kill enemies, collect their drops, verify the transport stays locked at nine, then extract at ten and retry from a loss. |
+| Rope impacts | Implemented | Swing through a regular enemy at speed, then verify a tougher enemy takes damage. Check that slow contact does not trigger a rope impact. |
 | Weapon inputs | Implemented | Check a grounded Hammer strike and a mid-swing strike. Hold each attack input through recovery and confirm a single attack before a fresh press. Check that Y rotates in inventory and dash and hook contact still deal damage. |
 | Gear and progression | Implemented | Earn and rotate a bag patch, pack all four gear types across test layouts, verify rank and links, verify the Shotgun takes both hands, stash it to restore Hammer attacks, and verify that healing clamps at 100 HP. |
 | Readability and feel pass | Next | Check the first minute with a new player. Record where they miss the rope latch, fuel prompt, case interaction, stash, or extraction. Test mouse and controller separately. |
