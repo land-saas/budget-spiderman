@@ -17,11 +17,12 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Board inside the extraction ring | E | X |
 | Choose a route stop | A / D or arrows, then Space | Left stick, then A |
 | Pause | Esc | Start |
+| Open or close the area map after unlocking it | M | LB |
 | Change melee style after unlocking the heavy strike | Tab | Y |
 
 Aim and press grapple to fire the hook in that direction. In Crosswind, the hook catches wherever it reaches a house edge. It deals 1 damage to the first enemy it hits and can still latch on the same throw. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
 
-Crosswind keeps its streets and landmarks between runs. Building frontages, fuel caches, and equipment vary with the seed. You can swing over houses and spot fuel beyond them. Pause to see the fuel you’ve discovered.
+Crosswind keeps its streets and landmarks between runs. Building frontages, fuel caches, and equipment vary with the seed. You can swing over houses and spot fuel beyond them. Look for two navigation tools in Crosswind’s cases. The **Minimap** adds a small HUD map. The **Area Map** opens a larger view of the current stop and its discovered fuel and cases. Both tools stay unlocked across runs.
 
 Swing through enemies to strike automatically, including just after letting go of the rope. Aim and use the manual strike whenever you want to attack from close range. A dash can also hit on contact. Dash or swing through the marked openings at later stops.
 

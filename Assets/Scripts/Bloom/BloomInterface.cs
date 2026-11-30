@@ -53,8 +53,9 @@ namespace Bloom
                     break;
                 case BloomGame.Phase.Paused:
                     Overlay("Paused", "Resume", game.Resume);
-                    if (game.Stop == BloomStopKind.Town)
-                        TownOverview();
+                    break;
+                case BloomGame.Phase.Map:
+                    AreaMap();
                     break;
                 case BloomGame.Phase.Lost:
                     Overlay("Signal lost", "New run", game.StartRun);
@@ -69,18 +70,29 @@ namespace Bloom
             GUI.matrix = previous;
         }
 
-        internal bool MousePressOnPause()
+        internal bool MousePressOnPause() =>
+            PointerPress(out Vector2 pointer, out Vector2 view) && PauseBounds(view.x).Contains(pointer);
+
+        internal bool MousePressOnMap() =>
+            game.Gear.HasAreaMap && PointerPress(out Vector2 pointer, out Vector2 view) &&
+            MapButtonBounds(view.x, view.y).Contains(pointer);
+
+        private static bool PointerPress(out Vector2 pointer, out Vector2 view)
         {
+            pointer = view = Vector2.zero;
             if (!Input.GetMouseButtonDown(0)) return false;
             float scale = InterfaceScale();
             if (scale <= 0) return false;
-            Vector2 pointer = Input.mousePosition;
-            pointer.y = Screen.height - pointer.y;
-            return PauseBounds(Screen.width / scale).Contains(pointer / scale);
+            Vector2 mouse = Input.mousePosition;
+            pointer = new Vector2(mouse.x, Screen.height - mouse.y) / scale;
+            view = new Vector2(Screen.width, Screen.height) / scale;
+            return true;
         }
 
         private static float InterfaceScale() => Mathf.Min(Screen.width / 1280f, Screen.height / 780f);
         private static Rect PauseBounds(float screenWidth) => new Rect(screenWidth - 82f, 26f, 42f, 42f);
+        private static Rect MapButtonBounds(float screenWidth, float screenHeight) =>
+            new Rect(screenWidth - 155f, screenHeight - 48f, 111f, 29f);
 
         private void Title()
         {
@@ -274,14 +286,23 @@ namespace Bloom
 
             if (game.HasAnnouncement && game.State == BloomGame.Phase.Playing)
             {
-                bool boss = game.Announcement == BloomCue.Boss;
-                var color = boss ? Alarm : game.Theme.Accent;
+                string announcement = game.Announcement switch
+                {
+                    BloomCue.Boss => "WARDEN INBOUND",
+                    BloomCue.MiniMapUnlocked => "MINIMAP UNLOCKED",
+                    BloomCue.AreaMapUnlocked => "AREA MAP UNLOCKED",
+                    _ => "WEAPON UPGRADED"
+                };
+                var color = game.Announcement == BloomCue.Boss ? Alarm : game.Theme.Accent;
                 color.a = game.AnnouncementOpacity;
-                Text(boss ? "WARDEN INBOUND" : "WEAPON UPGRADED", width * .5f - 134, 105, 268, 29, 14,
+                Text(announcement, width * .5f - 134, 105, 268, 29, 14,
                     color, FontStyle.Bold, TextAnchor.MiddleCenter);
             }
 
-            MiniMap();
+            if (game.Gear.HasMiniMap)
+                MiniMap();
+            if (game.Gear.HasAreaMap)
+                AreaMapButton();
 
             if (game.State != BloomGame.Phase.Playing) return;
             if (game.NearExit && combat.StopCleared)
@@ -336,54 +357,100 @@ namespace Bloom
             Text(label, x, y - 25, mapWidth, 20, 13, Dim,
                 FontStyle.Bold, TextAnchor.MiddleCenter);
 
-            DrawMap(new Rect(x, y, mapWidth, mapHeight));
+            DrawSideMap(new Rect(x, y, mapWidth, mapHeight), false);
         }
 
-        private void TownOverview()
+        private void AreaMapButton()
         {
-            if (!game.Arena.IsStreetMap) return;
-            float mapX = width * .5f + 206f;
-            float mapY = height * .5f - 112f;
-            Text("CROSSWIND", mapX, mapY - 27, 229, 21, 14, game.Theme.Text, FontStyle.Bold);
-            DrawStreetMap(new Rect(mapX, mapY, 229, 195), true);
+            Rect button = MapButtonBounds(width, height);
+            bool hover = button.Contains(Event.current.mousePosition);
+            var color = hover ? game.Theme.Text : game.Theme.Accent;
+            Color background = game.Theme.Background;
+            background.a = .88f;
+            Texture(Texture2D.whiteTexture, button, background);
+            Rule(button.x, button.yMax - 1, button.width, 1, hover ? color : Guide);
+            string key = game.Player.ControllerActive ? "LB" : "M";
+            Text(key + "   MAP", button.x, button.y, button.width, button.height, 13,
+                color, FontStyle.Bold, TextAnchor.MiddleCenter);
+        }
+
+        private void AreaMap()
+        {
+            Texture(Texture2D.whiteTexture, new Rect(0, 0, width, height), game.Theme.Overlay);
+            var arena = game.Arena;
+            float aspect = (arena.Right - arena.Left) / Mathf.Max(1f, arena.Ceiling - arena.Floor);
+            float maxMapWidth = Mathf.Min(960f, width - 136f);
+            float mapHeight = Mathf.Min(maxMapWidth / aspect, Mathf.Min(510f, height - 186f));
+            float mapWidth = mapHeight * aspect;
+            float panelWidth = Mathf.Max(650f, mapWidth);
+            float x = (width - panelWidth) * .5f;
+            float y = (height - mapHeight - 130f) * .5f;
+            var map = new Rect((width - mapWidth) * .5f, y + 58f, mapWidth, mapHeight);
+
+            Text(BloomRoute.Name(game.Stop), x, y, panelWidth, 48, 35, game.Theme.Text, FontStyle.Bold);
+            int area = arena.AreaAt(game.Player.Position.x);
+            if (arena.AreaCount > 1)
+                Text(arena.AreaName(area), x + panelWidth - 220, y + 11, 220, 27, 16, Dim,
+                    FontStyle.Bold, TextAnchor.MiddleRight);
+            Rule(x, y + 48, panelWidth, 1, Guide);
+            if (arena.IsStreetMap)
+                DrawStreetMap(map, true);
+            else
+                DrawSideMap(map, true);
+
+            float legend = map.yMax + 34f;
+            MapKey("You", x + 8, legend, game.Theme.Accent);
+            MapKey("Fuel", x + 73, legend, game.Theme.Reward);
+            MapKey("Case", x + 143, legend, game.Theme.GetColor(BloomVisualKind.ClosedCase), true);
+            MapKey("Transport", x + 222, legend, game.Combat.StopCleared ? game.Theme.Accent : game.Theme.Text, true);
+            if (game.Combat.BossPosition.HasValue)
+                MapKey("Warden", x + 348, legend, Alarm);
+
+            string close = game.Player.ControllerActive ? "LB / B" : "M / Esc";
+            if (Action("Close", close, x + panelWidth - 192, map.yMax + 13, 192, false))
+                game.CloseMap();
+        }
+
+        private void MapKey(string label, float x, float y, Color color, bool hollow = false)
+        {
+            Circle(x, y, 8, color, hollow);
+            Text(label, x + 10, y - 10, 100, 20, 13, Dim);
         }
 
         private void DrawStreetMap(Rect map, bool detailed)
         {
             var arena = game.Arena;
-            if (arena.Street.MapTexture == null) return;
             Texture(Texture2D.whiteTexture, new Rect(map.xMin - 2, map.yMin - 2, map.width + 4, map.height + 4), game.Theme.Background);
-            Texture(arena.Street.MapTexture, map, new Color(.72f, .75f, .79f, 1f));
-            if (detailed)
-                foreach (Vector2 hook in arena.Anchors)
-                {
-                    Vector2 anchor = MapPoint(hook, map);
-                    Circle(anchor.x, anchor.y, 4, game.Theme.Accent, true);
-                }
-            Vector2 exit = MapPoint(arena.Exit, map);
-            Circle(exit.x, exit.y, detailed ? 9 : 6, game.Combat.StopCleared ? game.Theme.Accent : game.Theme.Text, true);
-            if (!game.Combat.StopCleared)
-                for (int i = 0; i < game.Fuel.Count; i++)
-                    if (game.Fuel.PositionAt(i, discoveredOnly: true) is Vector2 fuel)
-                    {
-                        Vector2 point = MapPoint(fuel, map);
-                        Circle(point.x, point.y, detailed ? 6 : 4, game.Theme.Reward, game.Fuel.IsReserve(i));
-                    }
-            Vector2 player = MapPoint(game.Player.Position, map);
-            Circle(player.x, player.y, detailed ? 8 : 6, game.Theme.Accent);
+            if (arena.Street.MapTexture != null)
+                Texture(arena.Street.MapTexture, map, new Color(.72f, .75f, .79f, 1f));
+            DrawMapMarkers(map, detailed);
         }
 
-        private void DrawMap(Rect map)
+        private void DrawSideMap(Rect map, bool detailed)
         {
             var arena = game.Arena;
             int area = arena.AreaAt(game.Player.Position.x);
+            if (detailed)
+            {
+                Texture(Texture2D.whiteTexture, map, game.Theme.Background);
+                Rule(map.xMin, map.yMin, map.width, 1, Guide);
+                Rule(map.xMin, map.yMin, 1, map.height, Guide);
+                Rule(map.xMax - 1, map.yMin, 1, map.height, Guide);
+            }
             for (int i = 0; i < arena.AreaCount; i++)
             {
                 float left = i == 0 ? arena.Left : arena.AreaEdges[i - 1];
                 float right = i == arena.AreaEdges.Length ? arena.Right : arena.AreaEdges[i];
                 float from = MapPoint(new Vector2(left, 0), map).x;
                 float to = MapPoint(new Vector2(right, 0), map).x;
-                Color border = i == area ? game.Theme.Accent : game.VisitedArea(i) ? Dim : Guide;
+                bool visited = game.VisitedArea(i);
+                Color border = i == area ? game.Theme.Accent : visited ? Dim : Guide;
+                if (detailed && visited)
+                {
+                    var fill = border;
+                    fill.a = i == area ? .1f : .055f;
+                    Texture(Texture2D.whiteTexture, new Rect(from, map.yMin, to - from, map.height), fill);
+                }
                 Rule(from + 2f, map.yMax, to - from - 4f, 1f, border);
             }
             foreach (var divider in arena.Dividers)
@@ -394,28 +461,42 @@ namespace Bloom
                 Rule(bottomGap.x, bottomGap.y, 1, map.yMax - bottomGap.y, Guide);
             }
 
+            if (detailed)
+                foreach (Vector2 anchor in arena.Anchors)
+                    if (game.VisitedArea(arena.AreaAt(anchor.x)))
+                    {
+                        Vector2 point = MapPoint(anchor, map);
+                        Circle(point.x, point.y, 4, Dim, true);
+                    }
+            DrawMapMarkers(map, detailed);
+        }
+
+        private void DrawMapMarkers(Rect map, bool detailed)
+        {
+            var arena = game.Arena;
             Vector2 exit = MapPoint(arena.Exit, map);
-            Circle(exit.x, exit.y, 9, game.Combat.StopCleared ? game.Theme.Accent : Dim, true);
+            Circle(exit.x, exit.y, detailed ? 14 : 8, game.Combat.StopCleared ? game.Theme.Accent : game.Theme.Text, true);
             if (!game.Combat.StopCleared)
                 for (int i = 0; i < game.Fuel.Count; i++)
                     if (game.Fuel.PositionAt(i, discoveredOnly: true) is Vector2 position)
                     {
                         Vector2 cell = MapPoint(position, map);
-                        Circle(cell.x, cell.y, 5, game.Theme.Reward);
+                        Circle(cell.x, cell.y, detailed ? 9 : 5, game.Theme.Reward, game.Fuel.IsReserve(i));
                     }
             for (int i = 0; i < game.Gear.Count; i++)
                 if (game.Gear.PositionAt(i, discoveredOnly: true) is Vector2 position)
                 {
                     Vector2 pod = MapPoint(position, map);
-                    Circle(pod.x, pod.y, 5, game.Gear.MarkerAt(i), true);
+                    Circle(pod.x, pod.y, detailed ? 10 : 5, game.Gear.MarkerAt(i), true);
                 }
             if (game.Combat.BossPosition is Vector2 boss)
             {
                 Vector2 marker = MapPoint(boss, map);
-                Circle(marker.x, marker.y, 7, Alarm);
+                Circle(marker.x, marker.y, detailed ? 11 : 7, Alarm);
             }
             Vector2 player = MapPoint(game.Player.Position, map);
-            Circle(player.x, player.y, 7, game.Theme.Accent);
+            if (detailed) Circle(player.x, player.y, 16, game.Theme.Background);
+            Circle(player.x, player.y, detailed ? 11 : 7, game.Theme.Accent);
         }
 
         private Vector2 MapPoint(Vector2 world, Rect map)
@@ -459,7 +540,12 @@ namespace Bloom
             if (Action("Main menu", "", x, buttons + 49, 354, false))
                 game.ShowTitle();
             if (game.State == BloomGame.Phase.Paused)
+            {
+                if (game.Gear.HasAreaMap && Action("Area map", game.Player.ControllerActive ? "LB" : "M",
+                    x, buttons + 98, 354, false))
+                    game.OpenMap();
                 Sound(width - 204, 33);
+            }
         }
 
         private void Sound(float x, float y)

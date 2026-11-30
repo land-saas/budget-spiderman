@@ -335,6 +335,7 @@ namespace Bloom
                         yield return SimulateCampaign(seed, option, completedBranches.Count == 1);
             }
             Check(completedBranches.Count == 4, "All four selectable stops are covered by full trips");
+            yield return CheckMapTools(swingSeed);
 
             Debug.Log(failures == 0 ? "BLOOM_PLAYTEST_OK" : $"BLOOM_PLAYTEST_FAILED ({failures} checks)");
             AudioListener.pause = false;
@@ -1082,6 +1083,100 @@ namespace Bloom
             for (int i = 0; i < 140; i++) StepStreet(Vector2.zero, reserve, interact: i == 40 || i == 120);
             Check(!fuel.Siphoning && !fuel.NearbyReserve && combat.Fuel == 1 && fuel.CollectedCount == 1,
                 "Finishing a siphon grants exactly one fuel, even with repeated interact input");
+        }
+
+        private IEnumerator CheckMapTools(int seed)
+        {
+            game.StartRun(seed);
+            var gear = game.Gear;
+            var player = game.Player;
+            var arena = game.Arena;
+            game.OpenMap();
+            Check(!gear.HasMiniMap && !gear.HasAreaMap && game.State == BloomGame.Phase.Playing,
+                "A new pilot has neither map tool and cannot open the area map");
+            if (game.State != BloomGame.Phase.Playing) yield break;
+
+            int miniMapCase = FindGearCase(BloomItem.MiniMap);
+            int areaMapCase = FindGearCase(BloomItem.AreaMap);
+            Check(miniMapCase > 0 && areaMapCase > 0 && miniMapCase != areaMapCase,
+                "Crosswind has separate cases for both map tools");
+            Check(gear.Count > 0 && gear.ItemAt(0) is (BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor) &&
+                FindGearCase(BloomItem.Repair) >= 0, "Map tools leave the first combat part and a repair in Crosswind");
+            if (miniMapCase < 0 || areaMapCase < 0) yield break;
+
+            var caseIndices = new[] { miniMapCase, areaMapCase };
+            for (int i = 0; i < caseIndices.Length; i++)
+            {
+                int index = caseIndices[i];
+                bool isMiniMap = i == 0;
+                string tool = isMiniMap ? "minimap" : "area map";
+                Vector2 position = arena.SupplySites[index];
+                player.EnterStop(position, player.Health, arena.Floor, streetMap: true);
+                StepStreet(Vector2.zero, position, interact: true);
+                Check(gear.OpenedCount == i + 1 && gear.UsedCount == i && !gear.HasAreaMap &&
+                    gear.HasMiniMap == !isMiniMap, $"Opening the {tool} case reveals the tool without granting it");
+
+                StepStreet(Vector2.zero, position);
+                StepStreet(Vector2.zero, position, interact: true);
+                Check(gear.HasMiniMap && gear.HasAreaMap == !isMiniMap && gear.UsedCount == i + 1 &&
+                    !gear.PositionAt(index, discoveredOnly: false).HasValue && gear.EquipmentCount == 0,
+                    $"A second interaction unlocks the {tool} without using an equipment slot");
+
+                if (isMiniMap)
+                {
+                    game.OpenMap();
+                    Check(game.State == BloomGame.Phase.Playing, "The minimap alone does not unlock the area map");
+                    if (game.State == BloomGame.Phase.Map) game.CloseMap();
+                    yield return Capture("Bloom-minimap.png");
+                }
+            }
+
+            StepStreet(Vector2.right, player.Position + Vector2.right);
+            game.OpenMap();
+            Check(game.State == BloomGame.Phase.Map, "The acquired area map opens during a run");
+            if (game.State == BloomGame.Phase.Map)
+            {
+                float elapsed = game.Elapsed;
+                Vector2 position = player.Position;
+                for (int i = 0; i < 30; i++) game.StepRun(Tick);
+                Check(game.Elapsed == elapsed && player.Position == position,
+                    "The area map pauses the run and player movement");
+                yield return Capture("Bloom-area-map.png");
+                game.CloseMap();
+                StepStreet(Vector2.zero, position);
+                Check(game.State == BloomGame.Phase.Playing && game.Elapsed > elapsed,
+                    "Closing the area map resumes the run");
+
+                game.Pause();
+                game.OpenMap();
+                bool openedFromPause = game.State == BloomGame.Phase.Map;
+                game.CloseMap();
+                Check(openedFromPause && game.State == BloomGame.Phase.Paused,
+                    "Closing an area map opened from pause returns to pause");
+                game.Resume();
+            }
+
+            game.Combat.CollectFuel(game.Combat.FuelRequired);
+            player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, arena.Exit, interact: true);
+            for (int i = 0; i < 320 && game.State == BloomGame.Phase.Departing; i++) game.StepDeparture(Tick);
+            game.ChooseStop(0);
+            Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
+                gear.HasMiniMap && gear.HasAreaMap, "Both map tools carry into the next stop");
+
+            game.StartRun(seed + 1);
+            Check(gear.HasMiniMap && gear.HasAreaMap && gear.EquipmentCount == 0,
+                "Both map tools remain unlocked on a new trip");
+            game.OpenMap();
+            Check(game.State == BloomGame.Phase.Map, "A new trip can open the area map without finding it again");
+            game.CloseMap();
+        }
+
+        private int FindGearCase(BloomItem item)
+        {
+            for (int i = 0; i < game.Gear.Count; i++)
+                if (game.Gear.ItemAt(i) == item) return i;
+            return -1;
         }
 
         private IEnumerator SimulateCampaign(int seed, int branch, bool record)

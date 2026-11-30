@@ -5,7 +5,7 @@ namespace Bloom
     [DisallowMultipleComponent]
     public sealed class BloomGame : MonoBehaviour
     {
-        internal enum Phase { Title, Route, Playing, Paused, Departing, Lost, Won }
+        internal enum Phase { Title, Route, Playing, Paused, Departing, Lost, Won, Map }
 
         private const float Tick = 1f / 120f;
         private const float TakeoffDuration = 2.1f;
@@ -41,6 +41,7 @@ namespace Bloom
         private float boardInput;
         private float announcementTime;
         private BloomCue announcement;
+        private Phase mapReturnState;
         private bool muted;
         private float swingBoost;
         private float weaponBoost;
@@ -100,7 +101,7 @@ namespace Bloom
             Player = new BloomPlayer(paint, gameplaySettings);
             Combat = new BloomCombat(paint, Arena, Player, gameplaySettings);
             Fuel = new BloomFuel(paint, Arena, Player, Combat, gameplaySettings);
-            Gear = new BloomGear(paint, Arena, Player);
+            Gear = new BloomGear(paint, Arena, Player, () => DriveTest);
             sound = new BloomAudio(gameObject);
             ui = new BloomInterface(this);
             muted = PlayerPrefs.GetInt("Bloom.Muted", 0) != 0;
@@ -126,6 +127,11 @@ namespace Bloom
             Player.ReadInput(view);
             if (State == Phase.Playing)
             {
+                if (Gear.HasAreaMap && (Player.MapPressed || ui.MousePressOnMap()))
+                {
+                    OpenMap();
+                    return;
+                }
                 if (Player.PausePressed || ui.MousePressOnPause())
                 {
                     Pause();
@@ -155,8 +161,13 @@ namespace Bloom
             }
             else if (State == Phase.Paused)
             {
-                if (Player.ConfirmPressed || Player.PausePressed) Resume();
+                if (Player.MapPressed && Gear.HasAreaMap) OpenMap();
+                else if (Player.ConfirmPressed || Player.PausePressed) Resume();
                 else if (Player.BackPressed) ShowTitle();
+            }
+            else if (State == Phase.Map)
+            {
+                if (Player.MapPressed || Player.PausePressed || Player.BackPressed) CloseMap();
             }
             else if (Player.ConfirmPressed)
                 StartRun();
@@ -262,6 +273,21 @@ namespace Bloom
             State = Phase.Playing;
         }
 
+        internal void OpenMap()
+        {
+            if (!Gear.HasAreaMap || (State != Phase.Playing && State != Phase.Paused)) return;
+            mapReturnState = State;
+            Pause();
+            State = Phase.Map;
+        }
+
+        internal void CloseMap()
+        {
+            if (State != Phase.Map) return;
+            State = Phase.Paused;
+            if (mapReturnState == Phase.Playing) Resume();
+        }
+
         internal void ToggleSound()
         {
             muted = !muted;
@@ -319,12 +345,15 @@ namespace Bloom
                     boardInput = 0f;
                     return;
                 }
+                bool hadAreaMap = Gear.HasAreaMap;
                 var action = Gear.TryUse();
                 if (action != BloomCaseAction.None)
                 {
                     boardInput = 0f;
                     if (action == BloomCaseAction.Opened)
                         sound.Play(BloomCue.Case);
+                    else if (action == BloomCaseAction.Unlocked)
+                        OnCue(hadAreaMap || !Gear.HasAreaMap ? BloomCue.MiniMapUnlocked : BloomCue.AreaMapUnlocked);
                     else
                     {
                         ApplyRunBonuses();
@@ -405,7 +434,7 @@ namespace Bloom
             sound.Play(cue);
             if (cue == BloomCue.Hurt)
                 shake = .22f;
-            if (cue == BloomCue.Boss || cue == BloomCue.Level)
+            if (cue is BloomCue.Boss or BloomCue.Level or BloomCue.MiniMapUnlocked or BloomCue.AreaMapUnlocked)
             {
                 announcement = cue;
                 announcementTime = cue == BloomCue.Boss ? 3.5f : 2.2f;

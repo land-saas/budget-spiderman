@@ -4,23 +4,31 @@ using Object = UnityEngine.Object;
 
 namespace Bloom
 {
-    internal enum BloomItem { Repair, Reel, Coil, Capacitor }
-    internal enum BloomCaseAction { None, Opened, Used }
+    internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap }
+    internal enum BloomCaseAction { None, Opened, Used, Unlocked }
 
     internal sealed class BloomGear
     {
         private const float RevealRange = 10.5f;
         private const float UseRange = 2.15f;
         private const int SlotCount = 2;
+        private const string NavigationKey = "Bloom.NavigationTools";
+
+        [Flags]
+        private enum Maps { None = 0, MiniMap = 1, AreaMap = 2, Both = MiniMap | AreaMap }
+
         private readonly BloomPaint paint;
         private readonly BloomArena arena;
         private readonly BloomPlayer player;
+        private readonly Func<bool> isPlaytest;
         private readonly BloomItem?[] installed = new BloomItem?[SlotCount];
         private readonly int[] ranks = new int[SlotCount];
         private Pickup[] supplies = Array.Empty<Pickup>();
         private Transform field;
         private int nextReplacement;
         private Pickup nearby;
+        private Maps? storedMaps;
+        private Maps testMaps, deferredMaps;
 
         private sealed class Pickup
         {
@@ -39,16 +47,22 @@ namespace Bloom
         internal int Count => supplies.Length;
         internal int UsedCount { get; private set; }
         internal int OpenedCount { get; private set; }
+        internal bool HasMiniMap => (UnlockedMaps & Maps.MiniMap) != 0;
+        internal bool HasAreaMap => (UnlockedMaps & Maps.AreaMap) != 0;
         internal int EquipmentCount => (installed[0].HasValue ? 1 : 0) + (installed[1].HasValue ? 1 : 0);
         internal float SwingBonus => Rank(BloomItem.Reel) * .13f;
         internal float FireMultiplier => 1f + Rank(BloomItem.Coil) * .17f;
         internal float DashMultiplier => 1f - Rank(BloomItem.Capacitor) * .18f;
+        private bool IsPlaytest => isPlaytest?.Invoke() == true;
+        private Maps UnlockedMaps => IsPlaytest ? testMaps : PersistentMaps;
+        private Maps PersistentMaps => storedMaps ??= (Maps)PlayerPrefs.GetInt(NavigationKey, 0);
 
-        internal BloomGear(BloomPaint paint, BloomArena arena, BloomPlayer player)
+        internal BloomGear(BloomPaint paint, BloomArena arena, BloomPlayer player, Func<bool> isPlaytest = null)
         {
             this.paint = paint;
             this.arena = arena;
             this.player = player;
+            this.isPlaytest = isPlaytest;
         }
 
         internal void ResetRun()
@@ -56,6 +70,7 @@ namespace Bloom
             Array.Clear(installed, 0, SlotCount);
             Array.Clear(ranks, 0, SlotCount);
             nextReplacement = 0;
+            deferredMaps = Maps.None;
         }
 
         internal void BeginStop(int seed)
@@ -72,15 +87,26 @@ namespace Bloom
             var random = new System.Random(seed ^ 0x2C383795);
             supplies = new Pickup[arena.SupplySites.Length];
             int repairIndex = supplies.Length > 1 ? random.Next(1, supplies.Length) : -1;
+            Maps mapsToPlace = (arena.IsStreetMap ? Maps.Both : deferredMaps) & ~UnlockedMaps;
+            int mapsNeeded = mapsToPlace == Maps.Both ? 2 : mapsToPlace == Maps.None ? 0 : 1;
+            // A sparse authored town can defer tools. Use the later stop's repair slot only if needed.
+            bool useRepairSlot = !arena.IsStreetMap && mapsNeeded > supplies.Length - 2;
             for (int i = 0; i < supplies.Length; i++)
             {
                 BloomItem kind = i == repairIndex ? BloomItem.Repair : (BloomItem)random.Next(1, 4);
+                if (i > 0 && (i != repairIndex || useRepairSlot) && mapsToPlace != Maps.None)
+                {
+                    kind = (mapsToPlace & Maps.MiniMap) != 0 ? BloomItem.MiniMap : BloomItem.AreaMap;
+                    mapsToPlace &= ~MapFor(kind);
+                }
                 Vector2 position = arena.SupplySites[i];
                 Transform root = paint.Group(field, "Equipment case");
                 root.localPosition = position;
                 supplies[i] = BuildCase(root, position, kind);
                 root.gameObject.SetActive(false);
             }
+            if (arena.IsStreetMap)
+                deferredMaps = mapsToPlace;
             UpdateNearby();
         }
 
@@ -91,6 +117,8 @@ namespace Bloom
                 if (nearby == null) return null;
                 if (!nearby.Opened) return "OPEN CASE";
                 BloomItem item = nearby.Item;
+                if (MapFor(item) != Maps.None)
+                    return (CanUse(item) ? "UNLOCK " : "UNLOCKED  ·  ") + Name(item).ToUpperInvariant();
                 if (!CanUse(item))
                     return item == BloomItem.Repair ? "REPAIR  ·  SUIT FULL" : Name(item).ToUpperInvariant() + "  ·  MAX RANK";
                 if (item == BloomItem.Repair) return "REPAIR +2";
@@ -146,7 +174,10 @@ namespace Bloom
             }
             if (!CanUse(nearby.Item)) return BloomCaseAction.None;
             BloomItem item = nearby.Item;
-            if (item == BloomItem.Repair)
+            Maps map = MapFor(item);
+            if (map != Maps.None)
+                UnlockMap(map);
+            else if (item == BloomItem.Repair)
                 player.Restore(2);
             else
             {
@@ -164,7 +195,21 @@ namespace Bloom
             nearby.Used = true;
             UsedCount++;
             nearby = null;
-            return BloomCaseAction.Used;
+            return map == Maps.None ? BloomCaseAction.Used : BloomCaseAction.Unlocked;
+        }
+
+        private void UnlockMap(Maps map)
+        {
+            if (IsPlaytest)
+            {
+                testMaps |= map;
+                return;
+            }
+
+            Maps unlocked = PersistentMaps | map;
+            storedMaps = unlocked;
+            PlayerPrefs.SetInt(NavigationKey, (int)unlocked);
+            PlayerPrefs.Save();
         }
 
         internal void Present()
@@ -186,6 +231,8 @@ namespace Bloom
             BloomItem.Reel => "Reel",
             BloomItem.Coil => "Coil",
             BloomItem.Capacitor => "Capacitor",
+            BloomItem.MiniMap => "Minimap",
+            BloomItem.AreaMap => "Area Map",
             _ => "Repair"
         };
 
@@ -202,8 +249,20 @@ namespace Bloom
             return slot >= 0 ? ranks[slot] : 0;
         }
 
-        private bool CanUse(BloomItem item) => item == BloomItem.Repair
-            ? player.Health > 0 && player.Health < player.MaxHealth : Rank(item) < 2;
+        private bool CanUse(BloomItem item) => item switch
+        {
+            BloomItem.Repair => player.Health > 0 && player.Health < player.MaxHealth,
+            BloomItem.MiniMap => !HasMiniMap,
+            BloomItem.AreaMap => !HasAreaMap,
+            _ => Rank(item) < 2
+        };
+
+        private static Maps MapFor(BloomItem item) => item switch
+        {
+            BloomItem.MiniMap => Maps.MiniMap,
+            BloomItem.AreaMap => Maps.AreaMap,
+            _ => Maps.None
+        };
 
         private int InstallSlot()
         {
@@ -234,6 +293,8 @@ namespace Bloom
             BloomItem.Reel => BloomVisualKind.Reel,
             BloomItem.Coil => BloomVisualKind.Coil,
             BloomItem.Capacitor => BloomVisualKind.Capacitor,
+            BloomItem.MiniMap => BloomVisualKind.MiniMap,
+            BloomItem.AreaMap => BloomVisualKind.AreaMap,
             _ => BloomVisualKind.Repair
         };
     }

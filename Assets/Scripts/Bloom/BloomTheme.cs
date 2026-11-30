@@ -8,7 +8,7 @@ namespace Bloom
         Player, Grip, Riser, Skimmer, EliteRiser, EliteSkimmer, Warden,
         HostileShot, Melee, Telegraph, Impact, Fuel, ClosedCase, OpenCase,
         Repair, Reel, Coil, Capacitor, Transport, BoardingZone, Ground,
-        Boundary, Divider, Rope, AimMarker
+        Boundary, Divider, Rope, AimMarker, MiniMap, AreaMap
     }
 
     internal enum BloomPrimitive { Circle, Square, Ring, Capsule, Arc }
@@ -124,7 +124,9 @@ namespace Bloom
                 Style(BloomVisualKind.Boundary, BloomPrimitive.Square, 0x50718D, .70f),
                 Style(BloomVisualKind.Divider, BloomPrimitive.Square, 0x91B4C8),
                 Style(BloomVisualKind.Rope, BloomPrimitive.Square, 0xF6F4E5),
-                Style(BloomVisualKind.AimMarker, BloomPrimitive.Ring, 0xF6F4E5)
+                Style(BloomVisualKind.AimMarker, BloomPrimitive.Ring, 0xF6F4E5),
+                Style(BloomVisualKind.MiniMap, BloomPrimitive.Ring, 0x74E1C3),
+                Style(BloomVisualKind.AreaMap, BloomPrimitive.Square, 0xCFDF8B)
             };
         }
 
