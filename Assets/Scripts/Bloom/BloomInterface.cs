@@ -592,12 +592,71 @@ namespace Bloom
                 if (!bottom) Rule(tile.x + leftRim, tile.yMax - bevel, tile.width - leftRim, bevel, shadow);
             }
 
-            if (item == BloomItem.Pouch || head is not Rect label) return;
+            if (item == BloomItem.Pouch || head is not Rect label || DrawBackpackSprite(grid, cell, item, origin, rotation))
+                return;
             bool showName = cell >= 58f;
             InventoryGlyph(item, label.center + (showName ? Vector2.down * 10f : Vector2.zero), accent);
             if (showName)
                 Text(BloomGear.Name(item), label.x + 3, label.center.y + 8, label.width - 6, 22,
                     14, game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleCenter);
+        }
+
+        private bool DrawBackpackSprite(Rect grid, float cell, BloomItem item, Vector2Int origin, int rotation)
+        {
+            if (!TryGetItemSprite(item, out Texture2D texture, out Rect source)) return false;
+
+            var footprint = game.Gear.Footprint(item, 0);
+            Vector2Int footprintSize = Vector2Int.one;
+            foreach (Vector2Int offset in footprint)
+                footprintSize = Vector2Int.Max(footprintSize, offset + Vector2Int.one);
+
+            bool alignToLongSide = footprintSize.x != footprintSize.y && source.width != source.height &&
+                (footprintSize.x > footprintSize.y) != (source.width > source.height);
+            Vector2 artSize = alignToLongSide ? new Vector2(source.height, source.width) : source.size;
+            const float padding = .12f;
+            RectInt artRegion = FitBackpackSprite(footprint, footprintSize, artSize, padding);
+            Vector2 pivot = artRegion.center;
+            Vector2 rotatedPivot = (rotation & 3) switch
+            {
+                1 => new Vector2(footprintSize.y - pivot.y, pivot.x),
+                2 => (Vector2)footprintSize - pivot,
+                3 => new Vector2(pivot.y, footprintSize.x - pivot.x),
+                _ => pivot
+            };
+            float scale = cell * Mathf.Min((artRegion.width - 2 * padding) / artSize.x,
+                (artRegion.height - 2 * padding) / artSize.y);
+
+            DrawItemSprite(texture, source, grid.position + (origin + rotatedPivot) * cell, scale, 1f,
+                (rotation + (alignToLongSide ? 1 : 0)) & 3, grid);
+            return true;
+        }
+
+        private static RectInt FitBackpackSprite(IReadOnlyList<Vector2Int> footprint, Vector2Int size,
+            Vector2 artSize, float padding)
+        {
+            if (footprint.Count == size.x * size.y) return new RectInt(Vector2Int.zero, size);
+
+            // Resize within occupied cells so a complete icon fits even in a concave module.
+            RectInt region = default;
+            float bestScale = 0f;
+            foreach (Vector2Int corner in footprint)
+            {
+                int width = size.x - corner.x;
+                for (int y = corner.y; y < size.y && width > 0; y++)
+                {
+                    int occupied = 0;
+                    while (occupied < width && HasCell(footprint, new Vector2Int(corner.x + occupied, y))) occupied++;
+                    width = occupied;
+                    if (width == 0) break;
+
+                    int height = y - corner.y + 1;
+                    float scale = Mathf.Min((width - 2 * padding) / artSize.x, (height - 2 * padding) / artSize.y);
+                    if (scale <= bestScale) continue;
+                    region = new RectInt(corner.x, corner.y, width, height);
+                    bestScale = scale;
+                }
+            }
+            return region;
         }
 
         private static bool HasCell(IReadOnlyList<Vector2Int> offsets, Vector2Int cell)
@@ -788,23 +847,70 @@ namespace Bloom
 
         private bool DrawItemSprite(BloomItem item, Vector2 center, float size, float opacity)
         {
+            if (!TryGetItemSprite(item, out Texture2D texture, out Rect source)) return false;
+            DrawItemSprite(texture, source, center, size / Mathf.Max(source.width, source.height), opacity);
+            return true;
+        }
+
+        private bool TryGetItemSprite(BloomItem item, out Texture2D texture, out Rect source)
+        {
+            texture = null;
+            source = default;
             Sprite sprite = BloomItemArt.SpriteFor(item, game.Theme);
             if (sprite == null) return false;
             if (sprite.packed && (sprite.packingMode != SpritePackingMode.Rectangle ||
                 sprite.packingRotation != SpritePackingRotation.None)) return false;
 
-            Texture2D texture = sprite.texture;
-            Rect source = sprite.packed ? sprite.textureRect : sprite.rect;
-            Vector2 dimensions = source.size * (size / Mathf.Max(source.width, source.height));
-            var target = new Rect(center - dimensions * .5f, dimensions);
-            var uv = new Rect(source.x / texture.width, source.y / texture.height,
-                source.width / texture.width, source.height / texture.height);
-            Color previous = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, opacity);
-            GUI.DrawTextureWithTexCoords(target, texture, uv);
-            GUI.color = previous;
+            texture = sprite.texture;
+            source = sprite.packed ? sprite.textureRect : sprite.rect;
             return true;
         }
+
+        private static void DrawItemSprite(Texture2D texture, Rect source, Vector2 center, float scale, float opacity,
+            int rotation = 0, Rect? clip = null)
+        {
+            Vector2 dimensions = source.size * scale;
+            var target = new Rect(center - dimensions * .5f, dimensions);
+            if (clip is Rect bounds && !ClipItemSprite(ref target, ref source, center, rotation, bounds)) return;
+            var uv = new Rect(source.x / texture.width, source.y / texture.height,
+                source.width / texture.width, source.height / texture.height);
+            var matrix = GUI.matrix;
+            if (rotation != 0)
+            {
+                var heading = Quaternion.Euler(0f, 0f, rotation * 90f);
+                GUI.matrix = matrix * Matrix4x4.TRS(center, heading, Vector3.one) * Matrix4x4.Translate(-center);
+            }
+            Color color = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, opacity);
+            GUI.DrawTextureWithTexCoords(target, texture, uv);
+            GUI.color = color;
+            if (rotation != 0) GUI.matrix = matrix;
+        }
+
+        private static bool ClipItemSprite(ref Rect target, ref Rect source, Vector2 center, int rotation, Rect board)
+        {
+            // Bring the board into the sprite's local orientation before cropping. The UV origin is at the bottom.
+            Vector2 first = Unrotate(board.min - center, rotation) + center;
+            Vector2 last = Unrotate(board.max - center, rotation) + center;
+            Vector2 min = Vector2.Max(target.min, Vector2.Min(first, last));
+            Vector2 max = Vector2.Min(target.max, Vector2.Max(first, last));
+            if (min.x >= max.x || min.y >= max.y) return false;
+
+            Vector2 offset = new Vector2(min.x - target.xMin, target.yMax - max.y);
+            Vector2 pixelsPerUnit = new Vector2(source.width / target.width, source.height / target.height);
+            source = new Rect(source.position + Vector2.Scale(offset, pixelsPerUnit),
+                Vector2.Scale(max - min, pixelsPerUnit));
+            target = new Rect(min, max - min);
+            return true;
+        }
+
+        private static Vector2 Unrotate(Vector2 offset, int rotation) => rotation switch
+        {
+            1 => new Vector2(offset.y, -offset.x),
+            2 => -offset,
+            3 => new Vector2(-offset.y, offset.x),
+            _ => offset
+        };
 
         private void InventoryGlyph(BloomItem item, Vector2 center, Color color, float opacity = 1f)
         {

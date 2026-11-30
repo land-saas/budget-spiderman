@@ -787,6 +787,10 @@ namespace Bloom
                 "Taking the shotgun stores it in the stash without switching the equipped weapon");
             game.OpenInventory();
             bool lifted = game.BeginPacking(BloomItem.Shotgun);
+            game.FocusInventoryCell(Vector2Int.zero);
+            yield return Capture("Bloom-shotgun-horizontal-preview.png");
+            game.FocusInventoryCell(new Vector2Int(2, 0));
+            yield return Capture("Bloom-shotgun-edge-preview.png");
             game.RotateInventoryPlacement();
             var vertical = new Vector2Int(2, 1);
             Check(lifted && game.DropInventoryAt(vertical) && gear.MainHand == BloomItem.Shotgun &&
