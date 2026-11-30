@@ -83,3 +83,29 @@ MonoBehaviour:
     reserveReach: 1.85
     siphonDuration: 0.74
     looseTownCaches: 2
+  backpack:
+    startingColumns: 3
+    maximumColumns: 5
+    rows: 3
+    reel:
+      cells:
+      - {x: 0, y: 0}
+      - {x: 1, y: 0}
+      - {x: 0, y: 1}
+      - {x: 1, y: 1}
+      rankBonus: 0.13
+      linkBonus: 0.07
+    coil:
+      cells:
+      - {x: 0, y: 0}
+      - {x: 0, y: 1}
+      - {x: 1, y: 1}
+      rankBonus: 0.17
+      linkBonus: 0.08
+    capacitor:
+      cells:
+      - {x: 0, y: 0}
+      - {x: 1, y: 0}
+      - {x: 2, y: 0}
+      rankBonus: 0.18
+      linkBonus: 0.09

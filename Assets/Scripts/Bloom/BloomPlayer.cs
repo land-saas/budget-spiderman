@@ -40,7 +40,7 @@ namespace Bloom
         private bool meleeQueued, meleeHeld;
         private bool mouseInitialized, gamepadAvailable, isStreetMap, reversingSwing;
         private GamepadLayout padLayout;
-        private int menuStickDirection, menuDpadDirection;
+        private int menuStickDirection, menuDpadDirection, inventoryStickDirection, inventoryDpadDirection;
 
         internal event Action<Vector2> Grabbed, Released, Dodged;
 
@@ -84,6 +84,9 @@ namespace Bloom
         internal bool LoadoutPressed { get; private set; }
         internal bool MapPressed { get; private set; }
         internal bool InventoryPressed { get; private set; }
+        internal bool InventoryRotatePressed { get; private set; }
+        internal bool InventorySectionPressed { get; private set; }
+        internal int InventoryVertical { get; private set; }
         internal int MenuDirection { get; private set; }
         private BloomGameplaySettings.GrappleTuning Grapple => isStreetMap ? settings.Street.Grapple : settings.Side.Grapple;
         private float SwingSpeedLimit => Mathf.Min(MaxSpeed, Grapple.SpeedLimit * ropePower);
@@ -168,9 +171,9 @@ namespace Bloom
             HookTravel = null;
             stickAim = streetMove = Vector2.zero;
             ropeHeld = interactQueued = PausePressed = ConfirmPressed = BackPressed = LoadoutPressed = false;
-            MapPressed = InventoryPressed = false;
+            MapPressed = InventoryPressed = InventoryRotatePressed = InventorySectionPressed = false;
             meleeQueued = meleeHeld = false;
-            MenuDirection = 0;
+            MenuDirection = InventoryVertical = 0;
         }
 
         internal bool ConsumeInteract()
@@ -187,7 +190,7 @@ namespace Bloom
             return attack;
         }
 
-        internal void ReadInput(Camera camera)
+        internal void ReadInput(Camera camera, bool inventoryOpen = false)
         {
             UpdateGamepadLayout();
             bool left = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow);
@@ -206,6 +209,9 @@ namespace Bloom
             bool keyboardLoadout = Input.GetKeyDown(KeyCode.Tab);
             bool keyboardMap = Input.GetKeyDown(KeyCode.M);
             bool keyboardInventory = Input.GetKeyDown(KeyCode.I);
+            bool inventoryUp = inventoryOpen && (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow));
+            bool inventoryDown = inventoryOpen && (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow));
+            bool keyboardRotate = inventoryOpen && (Input.GetKeyDown(KeyCode.R) || Input.GetMouseButtonDown(1));
             bool mouseHeld = Input.GetMouseButton(0);
             bool mousePressed = Input.GetMouseButtonDown(0);
             Vector2 mouseScreen = Input.mousePosition;
@@ -213,7 +219,7 @@ namespace Bloom
             lastMouse = mouseScreen;
             mouseInitialized = true;
 
-            float padStickX = 0f, padStickY = 0f, padDpadX = 0f;
+            float padStickX = 0f, padStickY = 0f, padDpadX = 0f, inventoryStickY = 0f, inventoryDpadY = 0f;
             Vector2 rightStick = Vector2.zero;
             bool padRope = false, padDash = false, padInteract = false;
             bool padPause = false, padBack = false, padLoadout = false, padMelee = false, padMap = false, padInventory = false;
@@ -225,6 +231,11 @@ namespace Bloom
                 if (isStreetMap && !up && !down)
                     padStickY = Input.GetAxisRaw("Vertical");
                 padDpadX = Input.GetAxisRaw("Bloom D-Pad X");
+                if (inventoryOpen)
+                {
+                    inventoryStickY = -Input.GetAxisRaw("Vertical");
+                    inventoryDpadY = -Input.GetAxisRaw("Bloom D-Pad Y");
+                }
                 rightStick = playStation
                     ? new Vector2(Input.GetAxisRaw("Bloom Axis 3"), -Input.GetAxisRaw("Bloom Axis 6"))
                     : new Vector2(Input.GetAxisRaw("Bloom Axis 4"), -Input.GetAxisRaw("Bloom Axis 5"));
@@ -252,14 +263,18 @@ namespace Bloom
             bool keyboardMoving = left || right || up || down;
             int stickEdge = MenuEdge(padStickX, ref menuStickDirection);
             int dpadEdge = MenuEdge(padDpadX, ref menuDpadDirection);
+            int verticalStick = MenuEdge(inventoryStickY, ref inventoryStickDirection);
+            int verticalDpad = MenuEdge(inventoryDpadY, ref inventoryDpadDirection);
+            InventoryVertical = inventoryUp || inventoryDown ? (inventoryDown ? 1 : 0) - (inventoryUp ? 1 : 0)
+                : verticalDpad != 0 ? verticalDpad : verticalStick;
             int padMenuDirection = dpadEdge != 0 ? dpadEdge : stickEdge;
             MenuDirection = menuLeft || menuRight ? (menuRight ? 1 : 0) - (menuLeft ? 1 : 0) : padMenuDirection;
 
             if (keyboardMoving || keyboardDash || keyboardInteract || keyboardPause || keyboardConfirm || keyboardLoadout || keyboardMap ||
-                keyboardInventory || mousePressed || mouseMoved || attackPressed || attackHeld)
+                keyboardInventory || keyboardRotate || inventoryUp || inventoryDown || mousePressed || mouseMoved || attackPressed || attackHeld)
                 ControllerActive = false;
             else if (padStreetMove.sqrMagnitude > .08f * .08f || rightStick != Vector2.zero || padRope || padDash || padInteract ||
-                padPause || padBack || padLoadout || padMelee || padMap || padInventory || padMenuDirection != 0)
+                padPause || padBack || padLoadout || padMelee || padMap || padInventory || padMenuDirection != 0 || InventoryVertical != 0)
                 ControllerActive = true;
 
             float horizontal = (right ? 1f : 0f) - (left ? 1f : 0f);
@@ -282,6 +297,8 @@ namespace Bloom
             LoadoutPressed = keyboardLoadout || padLoadout;
             MapPressed = keyboardMap || padMap;
             InventoryPressed = keyboardInventory || padInventory;
+            InventoryRotatePressed = keyboardRotate || (inventoryOpen && padLoadout);
+            InventorySectionPressed = inventoryOpen && (keyboardLoadout || padInteract);
         }
 
         internal void SetTestInput(float move, Vector2 worldAim, bool ropeHeld, bool dashPressed = false,

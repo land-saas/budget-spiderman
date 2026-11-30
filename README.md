@@ -18,6 +18,9 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Choose a route stop | A / D or arrows, then Space | Left stick, then A |
 | Pause | Esc | Start |
 | Open or close inventory | I | Right stick click |
+| Move a held module on the backpack grid | WASD, arrows, or mouse | Left stick or D-pad |
+| Rotate a held module | R or right click | Y |
+| Switch backpack and stash focus | Tab | X |
 | Open or close the area map after unlocking it | M | LB |
 | Change melee style after unlocking the heavy strike | Tab | Y |
 
@@ -25,23 +28,23 @@ Aim and press grapple to fire the hook in that direction. In Crosswind, the hook
 
 Crosswind keeps its streets and landmarks between runs. Building frontages, fuel caches, and equipment vary with the seed. You can swing over houses and spot fuel beyond them. Look for two navigation tools in Crosswind’s cases. The **Minimap** adds a small HUD map. The **Area Map** opens a larger view of the current stop and its discovered fuel and cases. Both tools stay unlocked across runs.
 
-Swing through enemies to strike automatically, including just after letting go of the rope. Aim and use the manual strike whenever you want to attack from close range. A dash can also hit on contact. Dash or swing through the marked openings at later stops.
+Swing through enemies to strike automatically, including just after letting go of the rope. Aim and use the manual strike at close range. A dash can also hit on contact. Enemy kills award XP immediately and show it as yellow dots. Dash or swing through the marked openings at later stops.
 
 Pass through solid gold fuel markers to collect them. In town, a gold ring marks a reserve. Land nearby and press **E** or **X** to start siphoning, then stay within reach until it fills. Gather four fuel to unlock the transport. Enemies enter from off-screen and keep coming until you board, so weigh another equipment case against leaving with what you have.
 
-Press **E** beside a closed case to reveal its item, then press **E** again to take it. Reel boosts swing power, Coil speeds up attacks, and Capacitor shortens the dash cooldown. The first two modules equip automatically. Spare modules stay in your bag, and a matching part upgrades it to rank II. Carry up to three repair kits and use one from inventory to restore two suit health.
+Press **E** beside a closed case to reveal its item, then press **E** again to take it. New modules pack into the backpack if they fit, and overflow goes to the stash. Matching parts upgrade to rank II. A pouch adds a column to the backpack. The default backpack starts three columns wide and can grow to five. Carry up to three repair kits and use one to restore two suit health.
 
-Open **Inventory** from the HUD or pause menu, or press **I**. Select a card with the mouse, **A/D**, arrow keys, or the controller stick or D-pad. Use the shown action or press **Space / A**. Unequip a module to make room, or open the unlocked Area Map from its card. Items and repairs carry between stops and reset on a new trip. Map unlocks carry between trips. A completed trip unlocks the heavy strike.
+Open **Inventory** from the HUD or pause menu, or press **I**. Drag modules between the grid and stash, or use **Space / A** to lift and place them. Only packed modules grant bonuses. Modules that share an edge gain a link bonus for swing power, attack speed, or dash recharge. Repair kits and maps have their own utility slots. The backpack, ranks, and repair kits carry between stops and reset on a new trip. Map unlocks carry between trips. A completed trip unlocks the heavy strike.
 
 ## Edit the Unity project
 
 Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity Hub with **6000.6.9f1**. In Unity, choose **Bloom → Open Game Scene**.
 
 - **Bloom → Edit Town Layout** opens Crosswind’s layout asset and Scene view tools. Choose what to edit, then drag its handles in the Scene view. The asset stores roads, the lake, authored houses, the player spawn, transport, fuel, and equipment locations. Press **Cmd/Ctrl+Z** to undo scene handle edits.
-- **Bloom → Edit Gameplay Settings** opens the balance asset. Expand a section to edit walking, grappling, dash, enemy pacing and health, melee, or fuel and siphoning. The opening town and the later side-view stops have separate movement settings.
+- **Bloom → Edit Gameplay Settings** opens the balance asset. The **Backpack** section lets you edit the grid size, module footprints, and rank and link bonuses. Other sections cover walking, grappling, dash, enemies, melee, and fuel.
 - **Bloom → Edit Theme** opens the visual asset. Set the menu and HUD fonts, camera color, and interface colors. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
 
-Crosswind displays one suggested aim point per house by default. The full outline of every house, including hand-placed houses, is grappleable. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake guide dots as extra point anchors. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
+The full outline of every house in Crosswind is grappleable. Suggested aim points are visible in the town editor. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake guides as extra point anchors. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
 
 To iterate on a repeatable layout, select the **Bloom** object in the scene and enable **Start At Town In Editor**. Use the same run seed in the town editor. Later maps still generate procedurally. Run **Bloom → Validate Town Layout** after moving boundaries, pickups, or hooks.
 

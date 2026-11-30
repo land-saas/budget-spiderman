@@ -6,9 +6,11 @@ namespace Bloom
 {
     internal sealed class BloomInterface
     {
+        private const int BackpackModules = 3;
         private Color Dim => game.Theme.Muted;
         private Color Guide => game.Theme.Guide;
         private Color Alarm => game.Theme.Warning;
+        private Color ExperienceColor => Color.Lerp(game.Theme.Reward, new Color(1f, .95f, .25f), .72f);
         private readonly BloomGame game;
         private readonly BloomButtonArt buttonArt = new();
         private readonly Texture2D disc;
@@ -21,6 +23,11 @@ namespace Bloom
         private GUIStyle invisibleButton;
         private float width;
         private float height;
+        private Vector2? backpackPickupPointer;
+        private Vector2Int backpackGrabOffset;
+        private int backpackPickupRotation;
+        private bool backpackDragged;
+        private Vector2 lastBackpackPointer;
 
         internal BloomInterface(BloomGame game)
         {
@@ -232,6 +239,7 @@ namespace Bloom
             const float left = 41f;
             var player = game.Player;
             var combat = game.Combat;
+            DrawExperiencePops();
             bool street = game.Arena.IsStreetMap;
             Color streetPanel = game.Theme.Background;
             streetPanel.a = .84f;
@@ -255,8 +263,7 @@ namespace Bloom
             Circle(dashX, 43, 11 * player.DashCharge, game.Theme.Accent);
             Text("DASH", dashX + 16, 33, 62, 21, 13, Dim, FontStyle.Bold);
 
-            Rule(left, 68, 263, 1, Guide);
-            Rule(left, 68, 263 * Mathf.Clamp01(combat.Experience / Mathf.Max(1f, combat.ExperienceToNext)), 2, game.Theme.Accent);
+            DrawExperienceProgress(left, combat.Experience, combat.ExperienceToNext);
             Text("LV " + combat.Level, left, 76, 70, 24, 17, game.Theme.Accent, FontStyle.Bold);
             Text("THREAT " + combat.Threat, left + 95, 76, 168, 24, 15, combat.Threat >= 3 ? Alarm : Dim,
                 FontStyle.Bold, TextAnchor.MiddleRight);
@@ -340,13 +347,15 @@ namespace Bloom
 
         private void InstalledGear(float x, float y)
         {
+            float spacing = game.Gear.EquipmentCount > 2 ? 87f : 122f;
             for (int slot = 0; slot < game.Gear.Slots; slot++)
             {
                 if (game.Gear.At(slot) is not BloomItem item) continue;
                 var color = game.Gear.ColorFor(item);
                 string suffix = game.Gear.RankAt(slot) == 2 ? " II" : "";
-                Circle(x + slot * 122f + 5, y + 10f, 8.5f, color, true);
-                Text(BloomGear.Name(item) + suffix, x + slot * 122f + 17, y, 105, 20, 14, color, FontStyle.Bold);
+                Circle(x + slot * spacing + 5, y + 10f, 8.5f, color, true);
+                Text(BloomGear.Name(item) + suffix, x + slot * spacing + 17, y, spacing - 17f, 20,
+                    14, color, FontStyle.Bold);
             }
         }
 
@@ -379,128 +388,384 @@ namespace Bloom
                 color, FontStyle.Bold, TextAnchor.MiddleCenter);
         }
 
+        private void DrawExperienceProgress(float left, int experience, int nextLevel)
+        {
+            int count = Mathf.Clamp(nextLevel, 1, 15);
+            float filled = count * Mathf.Clamp01(experience / (float)Mathf.Max(nextLevel, 1));
+            float spacing = Mathf.Min(19f, 256f / count);
+            Color empty = ExperienceColor;
+            empty.a *= .24f;
+            for (int i = 0; i < count; i++)
+            {
+                float x = left + 4f + i * spacing;
+                Circle(x, 67f, 6f, empty, true);
+                if (filled > i)
+                    Circle(x, 67f, 6f * Mathf.Sqrt(Mathf.Clamp01(filled - i)), ExperienceColor);
+            }
+        }
+
+        private void DrawExperiencePops()
+        {
+            float scale = Screen.height / height;
+            foreach (var pop in game.Combat.ExperiencePops)
+            {
+                Vector3 screen = game.View.WorldToScreenPoint(pop.Position);
+                if (screen.z <= 0f || screen.x < 0f || screen.x > Screen.width ||
+                    screen.y < 0f || screen.y > Screen.height) continue;
+
+                float age = 1f - pop.Life;
+                Vector2 center = new Vector2(screen.x, Screen.height - screen.y) / scale + Vector2.down * (age * 18f);
+                float spread = pop.Amount == 1 ? 0f : Mathf.Lerp(5f, 19f, Mathf.Clamp01(age * 2.4f));
+                Color color = ExperienceColor;
+                color.a *= Mathf.Clamp01(pop.Life * 2.7f);
+                for (int i = 0; i < pop.Amount; i++)
+                {
+                    float angle = i * (2f * Mathf.PI / pop.Amount) - Mathf.PI * .5f;
+                    Vector2 point = center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * spread;
+                    Circle(point.x, point.y, Mathf.Lerp(4f, 8f, pop.Life), color);
+                }
+            }
+        }
+
         private void Inventory()
         {
             Texture(Texture2D.whiteTexture, new Rect(0, 0, width, height), game.Theme.Overlay);
-            float panelWidth = Mathf.Min(1000f, width - 110f);
-            var panel = new Rect((width - panelWidth) * .5f, (height - 476f) * .5f, panelWidth, 476f);
+            float panelWidth = Mathf.Min(1030f, width - 100f);
+            var panel = new Rect((width - panelWidth) * .5f, (height - 592f) * .5f, panelWidth, 592f);
             Texture(Texture2D.whiteTexture, panel, game.Theme.Background);
             Rule(panel.x, panel.y, panel.width, 1, Guide);
             Rule(panel.x, panel.y, 44, 3, game.Theme.Accent);
 
-            float x = panel.x + 24;
-            float y = panel.y + 16;
-            float contentWidth = panel.width - 48;
+            float x = panel.x + 24f;
+            float y = panel.y + 16f;
+            float contentWidth = panel.width - 48f;
             bool controller = game.Player.ControllerActive;
-            Text("Inventory", x, y, 390, 49, 38, game.Theme.Text, FontStyle.Bold);
+            Text("Backpack", x, y, 500, 49, 38, game.Theme.Text, FontStyle.Bold);
             if (Action("Close", controller ? "R3 / B" : "I / Esc", x + contentWidth - 206, y + 3, 206, false))
             {
                 game.CloseInventory();
                 return;
             }
-            Rule(x, y + 62, contentWidth, 1, Guide);
+            Rule(x, y + 61, contentWidth, 1, Guide);
 
-            Text("Equipped", x, y + 79, 160, 24, 15, Dim, FontStyle.Bold);
-            float slotWidth = (contentWidth - 11) * .5f;
-            for (int slot = 0; slot < game.Gear.Slots; slot++)
-                InventorySlot(new Rect(x + slot * (slotWidth + 11), y + 108, slotWidth, 46), slot);
+            var gear = game.Gear;
+            int columns = gear.BackpackWidth;
+            int rows = gear.BackpackHeight;
+            float boardSection = contentWidth * .51f;
+            float boardHeight = 308f;
+            float cell = Mathf.Min(102f, Mathf.Min((boardSection - 20f) / columns, boardHeight / rows));
+            var grid = new Rect(x + (boardSection - cell * columns) * .5f, y + 106f + (boardHeight - cell * rows) * .5f,
+                cell * columns, cell * rows);
+            float sideX = x + boardSection + 28f;
+            var stash = new Rect(sideX, y + 106, x + contentWidth - sideX, 175);
+            HandleBackpackPointer(grid, cell, stash);
 
-            const float gap = 9f;
-            int itemCount = BloomGame.InventoryItemCount;
-            float cardWidth = (contentWidth - (itemCount - 1) * gap) / itemCount;
-            for (int i = 0; i < itemCount; i++)
-            {
-                var card = new Rect(x + i * (cardWidth + gap), y + 180, cardWidth, 112);
-                InventoryCard(card, BloomGame.InventoryItemAt(i), i);
-            }
+            Text("Grid", x, y + 73, 104, 24, 15, Dim, FontStyle.Bold);
+            Text($"{columns} x {rows}", x + boardSection - 112, y + 73, 108, 24, 15, Dim,
+                FontStyle.Bold, TextAnchor.MiddleRight);
+            Rule(sideX - 14f, y + 78, 1, 336, Guide);
+            DrawBackpack(grid, cell, columns, rows);
+            DrawStash(stash);
+            DrawUtilities(new Rect(sideX, y + 311, stash.width, 104));
 
-            BloomItem selected = BloomGame.InventoryItemAt(game.InventorySelection);
-            var accent = game.Gear.ColorFor(selected);
-            float detailY = y + 309;
+            float detailY = y + 434f;
             Rule(x, detailY, contentWidth, 1, Guide);
-            const float actionWidth = 256f;
-            float detailWidth = contentWidth - actionWidth - 20;
-            Text(BloomGear.Name(selected), x, detailY + 13, detailWidth, 25, 22, accent, FontStyle.Bold);
-            Text(BloomGear.Description(selected), x, detailY + 43, detailWidth, 29, 17, Dim);
-
-            string activation = InventoryAction(selected);
-            float actionX = x + contentWidth - actionWidth;
-            if (activation != null)
-            {
-                if (Action(activation, controller ? "A" : "Space", actionX, detailY + 23, actionWidth, true))
-                    game.ActivateInventoryItem();
-            }
-            else
-            {
-                string reason = selected switch
-                {
-                    BloomItem.Repair when game.Gear.RepairKits > 0 => "Suit full",
-                    _ when IsModule(selected) && game.Gear.OwnedRank(selected) > 0 => "Unequip a module first",
-                    _ => null
-                };
-                if (reason != null)
-                    Text(reason, actionX, detailY + 23, actionWidth, 42, 16, Dim,
-                        FontStyle.Bold, TextAnchor.MiddleRight);
-            }
-
-            Rule(x, y + 403, contentWidth, 1, Guide);
-            Text(controller ? "Stick / D-pad to select" : "A / D or arrows to select",
-                x, y + 416, contentWidth, 24, 14, Dim);
+            InventoryDetail(x, detailY + 7, contentWidth, controller);
+            Rule(x, y + 529f, contentWidth, 1, Guide);
+            Text(controller ? "Stick Move    A Lift / Place    Y Rotate    X Grid / Stash    B Cancel / Close"
+                : "Arrows Move    Space Lift / Place    R / RMB Rotate    Tab Grid / Stash    Esc Cancel / Close",
+                x, y + 538f, contentWidth, 23, 14, Dim);
         }
 
-        private void InventorySlot(Rect slot, int index)
+        private void HandleBackpackPointer(Rect grid, float cell, Rect stash)
         {
-            BloomItem? item = game.Gear.At(index);
-            string name = item is BloomItem equipped
-                ? $"{BloomGear.Name(equipped)}  {RankLabel(game.Gear.RankAt(index))}" : "Empty";
-            var color = item is BloomItem kind ? game.Gear.ColorFor(kind) : Dim;
-            ButtonSurface(slot, color, false, false);
-            Circle(slot.x + 20, slot.center.y, 10, item.HasValue ? color : Guide, !item.HasValue);
-            Text(name, slot.x + 36, slot.y, slot.width - 48, slot.height, 17, color, FontStyle.Bold);
+            Event pointer = Event.current;
+            if (game.HeldInventoryItem == null)
+            {
+                backpackPickupPointer = null;
+                backpackDragged = false;
+            }
+
+            Vector2 position = pointer.mousePosition;
+            bool moved = (lastBackpackPointer - position).sqrMagnitude > .5f;
+            if (backpackPickupPointer.HasValue && backpackPickupRotation != game.InventoryRotation)
+            {
+                backpackGrabOffset = Vector2Int.zero;
+                backpackPickupRotation = game.InventoryRotation;
+                moved = true;
+            }
+            if (pointer.type is EventType.Repaint or EventType.MouseMove or EventType.MouseDrag or
+                EventType.MouseDown or EventType.MouseUp)
+                lastBackpackPointer = position;
+            bool onGrid = grid.Contains(position);
+            var target = new Vector2Int(Mathf.FloorToInt((position.x - grid.x) / cell),
+                Mathf.FloorToInt((position.y - grid.y) / cell));
+            Vector2Int placement = backpackPickupPointer.HasValue
+                ? Vector2Int.Max(Vector2Int.zero, target - backpackGrabOffset) : target;
+            if (onGrid && (moved && pointer.type is EventType.Repaint or EventType.MouseMove or EventType.MouseDrag ||
+                pointer.type == EventType.MouseDown && pointer.button == 0))
+                game.FocusInventoryCell(placement);
+
+            if (pointer.type == EventType.MouseDown && pointer.button == 0 && game.HeldInventoryItem == null)
+            {
+                BloomItem? item = onGrid ? PackedItemAt(target) : null;
+                if (item == null && stash.Contains(position))
+                {
+                    for (int i = 0; i < BackpackModules; i++)
+                    {
+                        if (!StashRow(stash, i).Contains(position)) continue;
+                        game.InspectInventory(i);
+                        BloomItem module = BloomGame.InventoryItemAt(i);
+                        if (game.Gear.OwnedRank(module) > 0 && !game.Gear.TryGetPlacement(module, out _, out _))
+                            item = module;
+                        break;
+                    }
+                }
+
+                if (item is BloomItem picked && game.BeginPacking(picked))
+                {
+                    backpackPickupPointer = position;
+                    backpackGrabOffset = onGrid && game.Gear.TryGetPlacement(picked, out Vector2Int origin, out _)
+                        ? target - origin : Vector2Int.zero;
+                    backpackPickupRotation = game.InventoryRotation;
+                    pointer.Use();
+                }
+            }
+            else if (pointer.type == EventType.MouseDrag && pointer.button == 0 &&
+                backpackPickupPointer is Vector2 start && (position - start).sqrMagnitude > 30f)
+            {
+                backpackDragged = true;
+                pointer.Use();
+            }
+            else if (pointer.type == EventType.MouseUp && pointer.button == 0 && game.HeldInventoryItem.HasValue)
+            {
+                bool firstClick = backpackPickupPointer is Vector2 pickup && !backpackDragged &&
+                    (position - pickup).sqrMagnitude <= 30f;
+                backpackPickupPointer = null;
+                backpackDragged = false;
+                if (firstClick)
+                    pointer.Use();
+                else if (onGrid)
+                {
+                    game.FocusInventoryCell(placement);
+                    game.DropInventoryAt(placement);
+                    pointer.Use();
+                }
+                else if (stash.Contains(position))
+                {
+                    game.StashHeldItem();
+                    pointer.Use();
+                }
+            }
         }
 
-        private void InventoryCard(Rect card, BloomItem item, int index)
+        private BloomItem? PackedItemAt(Vector2Int cell)
+        {
+            for (int i = 0; i < BackpackModules; i++)
+            {
+                BloomItem item = BloomGame.InventoryItemAt(i);
+                if (!game.Gear.TryGetPlacement(item, out Vector2Int origin, out int rotation))
+                    continue;
+                foreach (Vector2Int offset in game.Gear.Footprint(item, rotation))
+                    if (origin + offset == cell) return item;
+            }
+            return null;
+        }
+
+        private void DrawBackpack(Rect grid, float cell, int columns, int rows)
+        {
+            for (int column = 0; column < columns; column++)
+            for (int row = 0; row < rows; row++)
+            {
+                Rect tile = BackpackTile(grid, cell, new Vector2Int(column, row));
+                var fill = Color.Lerp(game.Theme.Background, Dim, .09f);
+                Texture(Texture2D.whiteTexture, tile, fill);
+                Rule(tile.x, tile.yMax - 1, tile.width, 1, Guide);
+                Circle(tile.center.x, tile.center.y, 4f, Guide);
+            }
+
+            for (int i = 0; i < BackpackModules; i++)
+            {
+                BloomItem item = BloomGame.InventoryItemAt(i);
+                if (game.HeldInventoryItem == item ||
+                    !game.Gear.TryGetPlacement(item, out Vector2Int origin, out int rotation))
+                    continue;
+                Color accent = game.Gear.ColorFor(item);
+                Color edge = game.Gear.IsLinked(item) ? game.Theme.Reward : accent;
+                DrawBackpackPiece(grid, cell, item, origin, rotation, accent, edge);
+            }
+
+            if (!game.InventoryOnGrid)
+                return;
+            Rect focus = BackpackTile(grid, cell, game.InventoryCell);
+            if (game.HeldInventoryItem is BloomItem held)
+            {
+                bool valid = game.InventoryPlacementValid;
+                Color color = valid ? game.Theme.Accent : Alarm;
+                Color edge = valid && game.Gear.WouldLink(held, game.InventoryCell, game.InventoryRotation)
+                    ? game.Theme.Reward : color;
+                DrawBackpackPiece(grid, cell, held, game.InventoryCell, game.InventoryRotation, color, edge);
+            }
+            Rule(focus.x, focus.y, focus.width, 2, game.Theme.Text);
+            Rule(focus.x, focus.y, 2, focus.height, game.Theme.Text);
+        }
+
+        private void DrawBackpackPiece(Rect grid, float cell, BloomItem item, Vector2Int origin,
+            int rotation, Color accent, Color edge)
+        {
+            var fill = Color.Lerp(game.Theme.Background, accent, .30f);
+            var offsets = game.Gear.Footprint(item, rotation);
+            Rect? head = null;
+            foreach (Vector2Int offset in offsets)
+            {
+                Rect tile = BackpackTile(grid, cell, origin + offset);
+                if (!grid.Contains(tile.center)) continue;
+                Texture(Texture2D.whiteTexture, tile, fill);
+                Rule(tile.x, tile.y, tile.width, 2, edge);
+                Rule(tile.x, tile.yMax - 1, tile.width, 1, accent);
+                if (head == null || offset == Vector2Int.zero)
+                    head = tile;
+                foreach (Vector2Int neighbor in offsets)
+                {
+                    if (neighbor == offset + Vector2Int.right && tile.xMax + cell * .5f < grid.xMax)
+                        Rule(tile.xMax, tile.y + 2f, 4f, tile.height - 3f, fill);
+                    if (neighbor == offset + Vector2Int.up && tile.yMax + cell * .5f < grid.yMax)
+                        Rule(tile.x, tile.yMax, tile.width, 4f, fill);
+                }
+            }
+
+            if (head is not Rect label) return;
+            InventoryGlyph(item, label.center + Vector2.down * 11f, accent);
+            Text(BloomGear.Name(item), label.x + 3, label.center.y + 8, label.width - 6, 22,
+                14, game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleCenter);
+        }
+
+        private static Rect BackpackTile(Rect grid, float cell, Vector2Int location) =>
+            new Rect(grid.x + location.x * cell + 2, grid.y + location.y * cell + 2, cell - 4, cell - 4);
+
+        private static Rect StashRow(Rect stash, int index) =>
+            new Rect(stash.x + 9f, stash.y + 8f + index * 54f, stash.width - 18f, 48f);
+
+        private void DrawStash(Rect stash)
         {
             var gear = game.Gear;
-            int rank = IsModule(item) ? gear.OwnedRank(item) : 0;
-            bool available = item switch
+            bool holding = game.HeldInventoryItem.HasValue;
+            bool target = holding && stash.Contains(Event.current.mousePosition);
+            Text(holding ? "Stash / drop here" : "Stash", stash.x, stash.y - 33, stash.width, 24,
+                15, target ? game.Theme.Accent : Dim, FontStyle.Bold);
+            ButtonSurface(stash, game.Theme.Accent, target, false);
+
+            for (int i = 0; i < BackpackModules; i++)
             {
-                BloomItem.Repair => gear.RepairKits > 0,
-                BloomItem.MiniMap => gear.HasMiniMap,
-                BloomItem.AreaMap => gear.HasAreaMap,
-                _ => rank > 0
-            };
-            string status = item switch
-            {
-                BloomItem.Repair => $"{gear.RepairKits} / {BloomGear.RepairCapacity}",
-                BloomItem.MiniMap or BloomItem.AreaMap => available ? "Unlocked" : "Locked",
-                _ when available => gear.IsEquipped(item) ? RankLabel(rank) + "  •  Equipped" : RankLabel(rank),
-                _ => "Missing"
-            };
-            var accent = gear.ColorFor(item);
-            bool selected = index == game.InventorySelection;
-            bool hover = card.Contains(Event.current.mousePosition);
-            ButtonSurface(card, accent, selected, hover);
-            InventoryGlyph(item, new Vector2(card.center.x, card.y + 31), available || selected ? accent : Dim);
-            Text(BloomGear.Name(item), card.x + 7, card.y + 57, card.width - 14, 26, 17,
-                available || selected || hover ? game.Theme.Text : Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
-            Text(status, card.x + 7, card.y + 84, card.width - 14, 20, 12,
-                available ? accent : Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
-            if (GUI.Button(card, GUIContent.none, invisibleButton))
-                game.InspectInventory(index);
+                BloomItem item = BloomGame.InventoryItemAt(i);
+                Rect row = StashRow(stash, i);
+                int rank = gear.OwnedRank(item);
+                bool packed = gear.TryGetPlacement(item, out _, out _);
+                string status = rank == 0 ? "Missing" : RankLabel(rank) +
+                    (game.HeldInventoryItem == item ? "  •  Held" : packed ? "  •  Packed" : "");
+                Color color = rank > 0 ? gear.ColorFor(item) : Dim;
+                bool selected = !game.InventoryOnGrid && game.InventorySelection == i;
+                ButtonSurface(row, color, selected, row.Contains(Event.current.mousePosition));
+                InventoryGlyph(item, new Vector2(row.x + 23, row.center.y), color);
+                Text(BloomGear.Name(item), row.x + 47, row.y, row.width - 188, row.height,
+                    16, color, FontStyle.Bold);
+                Text(status, row.xMax - 136, row.y, 126, row.height, 13, color,
+                    FontStyle.Normal, TextAnchor.MiddleRight);
+            }
         }
 
-        private string InventoryAction(BloomItem item)
+        private void DrawUtilities(Rect bounds)
         {
-            if (item == BloomItem.Repair)
-                return game.Gear.CanUseRepair ? "Use repair" : null;
-            if (item == BloomItem.AreaMap)
-                return game.Gear.HasAreaMap ? "Open map" : null;
-            if (!IsModule(item) || game.Gear.OwnedRank(item) <= 0)
-                return null;
-            if (game.Gear.IsEquipped(item))
-                return "Unequip";
-            return game.Gear.EquipmentCount < game.Gear.Slots ? "Equip" : null;
+            Text("Utilities", bounds.x, bounds.y - 24f, bounds.width, 24, 15, Dim, FontStyle.Bold);
+            int count = BloomGame.InventoryItemCount - BackpackModules;
+            float cardWidth = (bounds.width - (count - 1) * 8f) / count;
+            for (int i = 0; i < count; i++)
+            {
+                int index = BackpackModules + i;
+                BloomItem item = BloomGame.InventoryItemAt(index);
+                var gear = game.Gear;
+                var card = new Rect(bounds.x + i * (cardWidth + 8f), bounds.y + 7f, cardWidth, bounds.height - 7f);
+                bool available = item switch
+                {
+                    BloomItem.Repair => gear.RepairKits > 0,
+                    BloomItem.MiniMap => gear.HasMiniMap,
+                    _ => gear.HasAreaMap
+                };
+                string status = item == BloomItem.Repair ? $"{gear.RepairKits} / {BloomGear.RepairCapacity}"
+                    : available ? "Unlocked" : "Locked";
+                Color accent = gear.ColorFor(item);
+                bool selected = !game.InventoryOnGrid && game.InventorySelection == index;
+                ButtonSurface(card, accent, selected, card.Contains(Event.current.mousePosition));
+                InventoryGlyph(item, new Vector2(card.center.x, card.y + 25), available || selected ? accent : Dim);
+                Text(BloomGear.Name(item), card.x + 6, card.y + 46, card.width - 12, 24, 15,
+                    game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleCenter);
+                Text(status, card.x + 6, card.y + 71, card.width - 12, 19, 12,
+                    available ? accent : Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
+                if (GUI.Button(card, GUIContent.none, invisibleButton) && game.HeldInventoryItem == null)
+                    game.InspectInventory(index);
+            }
+        }
+
+        private void InventoryDetail(float x, float y, float contentWidth, bool controller)
+        {
+            BloomItem? focused = game.InventoryOnGrid ? PackedItemAt(game.InventoryCell)
+                : BloomGame.InventoryItemAt(game.InventorySelection);
+            BloomItem? held = game.HeldInventoryItem;
+            if ((held ?? focused) is not BloomItem item)
+            {
+                Text("Empty cell", x, y + 5, contentWidth, 58, 17, Dim);
+                return;
+            }
+
+            const float actionWidth = 248f;
+            float infoWidth = contentWidth - actionWidth - 20f;
+            float actionX = x + contentWidth - actionWidth;
+            var gear = game.Gear;
+            Color accent = gear.ColorFor(item);
+            Text(BloomGear.Name(item), x, y, infoWidth, 26, 22, accent, FontStyle.Bold);
+            string detail = BloomGear.Description(item);
+            if (held == null && IsModule(item) && gear.IsLinked(item))
+                detail += "  •  Linked " + LinkBonus(item);
+            else if (held.HasValue && game.InventoryOnGrid && game.InventoryPlacementValid &&
+                gear.WouldLink(item, game.InventoryCell, game.InventoryRotation))
+                detail += "  •  Link preview " + LinkBonus(item);
+            Text(detail, x, y + 31f, infoWidth, 27, 16, Dim);
+
+            string action = null;
+            string unavailable = null;
+            if (held.HasValue)
+            {
+                if (!game.InventoryOnGrid) action = "Stash";
+                else if (game.InventoryPlacementValid) action = "Place";
+                else unavailable = "Does not fit";
+            }
+            else if (item == BloomItem.Repair)
+            {
+                if (gear.CanUseRepair) action = "Use repair";
+                else if (gear.RepairKits > 0) unavailable = "Suit full";
+            }
+            else if (item == BloomItem.AreaMap && gear.HasAreaMap)
+                action = "Open map";
+            else if (IsModule(item) && gear.OwnedRank(item) > 0)
+                action = "Lift";
+
+            if (action != null && Action(action, controller ? "A" : "Space", actionX, y + 7f, actionWidth, true))
+                game.ActivateInventoryItem();
+            if (unavailable != null)
+                Text(unavailable, actionX, y + 7f, actionWidth, 42, 16, held.HasValue ? Alarm : Dim,
+                    FontStyle.Bold, TextAnchor.MiddleRight);
+        }
+
+        private string LinkBonus(BloomItem item)
+        {
+            float percent = game.Gear.LinkBonus(item) * 100f;
+            return item switch
+            {
+                BloomItem.Reel => $"+{percent:0.#}% swing",
+                BloomItem.Coil => $"+{percent:0.#}% attack speed",
+                BloomItem.Capacitor => $"-{percent:0.#}% dash cooldown",
+                _ => string.Empty
+            };
         }
 
         private static bool IsModule(BloomItem item) =>

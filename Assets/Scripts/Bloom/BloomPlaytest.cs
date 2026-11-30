@@ -100,7 +100,9 @@ namespace Bloom
                 "The same seed recreates caches, roof hooks and transport position");
             Check(arena.Anchors.Length > 0 && arena.Anchors.Length == arena.Street.Buildings.Length &&
                 arena.Street.Walkable(arena.Spawn, BloomPlayer.Radius),
-                "The opening town has a walkable spawn and one grapple guide per house");
+                "The opening town has a walkable spawn and an editor guide for each house");
+            Check(game.transform.Find("Bloom World/Town airspace/Grapple points") == null,
+                "Crosswind house edges have no visible grapple dots during play");
 
             for (int i = 0; i < 480 && combat.Fuel == 0; i++)
                 Navigate(arena.CacheSites[0], travel: false);
@@ -277,7 +279,7 @@ namespace Bloom
             Step(0, loot, interact: true);
             Check(game.Gear.EquipmentCount == 1 && game.Gear.UsedCount == 1 &&
                 (game.Gear.SwingBonus > 0 || game.Gear.FireMultiplier > 1 || game.Gear.DashMultiplier < 1),
-                "A second interaction equips the item and applies its effect");
+                "A second interaction packs the item and applies its effect");
             player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
             Step(0, arena.Exit, interact: true);
             Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
@@ -296,9 +298,10 @@ namespace Bloom
                 && player.Health == player.MaxHealth && combat.Kills == 0 && game.Gear.EquipmentCount == 0
                 && game.Gear.OpenedCount == 0 && course.Seed != previousTripSeed,
                 "Retry resets the run and generates a fresh route");
-            Check(game.Gear.RepairKits == 0 && game.Gear.OwnedRank(BloomItem.Reel) == 0 &&
+            Check(game.Gear.BackpackWidth == 3 && game.Gear.BackpackHeight == 3 && game.Gear.RepairKits == 0 &&
+                game.Gear.OwnedRank(BloomItem.Reel) == 0 &&
                 game.Gear.OwnedRank(BloomItem.Coil) == 0 && game.Gear.OwnedRank(BloomItem.Capacitor) == 0,
-                "Retry clears stored and equipped parts and repair kits");
+                "Retry resets the backpack and clears packed parts, stashed parts and repair kits");
 
             var completedBranches = new System.Collections.Generic.HashSet<BloomStopKind>();
             for (int seed = 28417; seed < 28437 && completedBranches.Count < 4; seed++)
@@ -704,11 +707,17 @@ namespace Bloom
                 for (int i = 0; i < 14; i++) TickGrapple(Vector2.zero, aim, true, advanceRun: true);
                 Check(hits == 1 && combat.Kills == 0 && combat.EnemyCount == 2 && !combat.MeleeActive,
                     "One town throw chips only the first enemy and leaves melee idle");
+                Check(combat.Experience == 0 && combat.ExperiencePops.Count == 0,
+                    "A nonlethal hook strike does not award experience");
 
                 TickGrapple(Vector2.zero, aim, false, advanceRun: true);
                 for (int i = 0; i < 14; i++) TickGrapple(Vector2.zero, aim, true, advanceRun: true);
                 Check(hits == 1 && combat.Kills == 1 && combat.Experience == 1 && combat.EnemyCount == 1,
                     "A fresh throw can finish the same zombie and awards the usual experience");
+                var pops = combat.ExperiencePops;
+                Check(pops.Count == 1 && pops[0].Amount == 1 && pops[0].Life > 0f &&
+                    Vector2.Distance(pops[0].Position, start + direction * 2.4f) < .7f,
+                    "A hook kill shows its awarded experience at the enemy's position");
             }
             else
             {
@@ -1066,40 +1075,43 @@ namespace Bloom
             var gear = game.Gear;
             var player = game.Player;
             var parts = new[] { BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor };
+            var partSeeds = new int[parts.Length];
             BloomItem firstPart = gear.ItemAt(0);
+            Check(gear.BackpackWidth == 3 && gear.BackpackHeight == 3 &&
+                gear.TryGetPlacement(firstPart, out _, out _), "A new backpack has a three-by-three gear grid");
 
             player.EnterStop(loot, player.MaxHealth, arena.Floor, streetMap: true);
             gear.BeginStop(lootSeed);
             OpenAndUse(loot);
-            Check(gear.EquipmentCount == 1 && gear.OwnedRank(firstPart) == 2 && gear.RankAt(0) == 2,
-                "A duplicate part upgrades the equipped item without using a second slot");
+            Check(gear.EquipmentCount == 1 && gear.OwnedRank(firstPart) == 2 &&
+                gear.TryGetPlacement(firstPart, out _, out _), "A duplicate upgrades a packed part without occupying more cells");
             gear.BeginStop(lootSeed);
             OpenAndUse(loot);
             Check(gear.OwnedRank(firstPart) == 2 && gear.UsedCount == 0,
                 "A rank II part leaves further duplicates in their cases");
 
-            BloomItem? secondPart = null;
-            int storedSeed = 0;
-            for (int i = 1; i <= 25 && storedSeed == 0; i++)
+            gear.TryGetPlacement(firstPart, out Vector2Int initialPosition, out int initialRotation);
+            for (int i = 1; i <= 25 && !Array.TrueForAll(parts, item => gear.OwnedRank(item) > 0); i++)
             {
                 gear.BeginStop(lootSeed + i);
                 BloomItem item = gear.ItemAt(0);
                 if (gear.OwnedRank(item) > 0) continue;
                 OpenAndUse(loot);
-                if (gear.OwnedRank(item) == 0) continue;
-                if (secondPart.HasValue) storedSeed = lootSeed + i;
-                else secondPart = item;
+                int index = Array.IndexOf(parts, item);
+                if (index >= 0 && gear.OwnedRank(item) > 0) partSeeds[index] = lootSeed + i;
             }
-            int storedIndex = Array.FindIndex(parts, item => gear.OwnedRank(item) > 0 && !gear.IsEquipped(item));
-            Check(storedSeed != 0 && storedIndex >= 0 && gear.EquipmentCount == 2 && gear.At(0) == firstPart &&
-                gear.At(1) == secondPart, "A third distinct part goes into storage and preserves both equipped parts");
-            if (storedIndex < 0) yield break;
+            int stashedIndex = Array.FindIndex(parts, item => gear.OwnedRank(item) > 0 && !gear.IsEquipped(item));
+            Check(Array.TrueForAll(parts, item => gear.OwnedRank(item) > 0) && stashedIndex >= 0 &&
+                gear.TryGetPlacement(firstPart, out Vector2Int packedPosition, out int packedRotation) &&
+                packedPosition == initialPosition && packedRotation == initialRotation,
+                "Parts that do not fit are stashed without moving existing gear");
+            if (stashedIndex < 0 || partSeeds[stashedIndex] == 0) yield break;
 
-            BloomItem storedPart = parts[storedIndex];
-            gear.BeginStop(storedSeed);
+            BloomItem stashedPart = parts[stashedIndex];
+            gear.BeginStop(partSeeds[stashedIndex]);
             OpenAndUse(loot);
-            Check(gear.OwnedRank(storedPart) == 2 && !gear.IsEquipped(storedPart),
-                "A duplicate also upgrades a part while it is stored");
+            Check(gear.OwnedRank(stashedPart) == 2 && !gear.IsEquipped(stashedPart),
+                "A duplicate merges into a stashed part and preserves its status");
 
             for (int i = 1; i <= 4; i++)
             {
@@ -1125,25 +1137,46 @@ namespace Bloom
             Check(game.Elapsed == elapsed && player.Position == inventoryPosition,
                 "The inventory pauses the run and player movement");
 
-            game.InspectInventory(storedIndex);
-            game.ActivateInventoryItem();
-            Check(game.InventorySelection == storedIndex && gear.EquipmentCount == 2 && !gear.IsEquipped(storedPart),
-                "Activating a stored part leaves both slots intact when they are full");
+            foreach (BloomItem part in parts)
+                if (gear.IsEquipped(part) && game.BeginPacking(part)) game.StashHeldItem();
+            Check(gear.EquipmentCount == 0 && gear.SwingBonus == 0f && gear.FireMultiplier == 1f &&
+                gear.DashMultiplier == 1f, "Stashing packed parts disables their effects without consuming them");
 
-            var equippedBonuses = (gear.SwingBonus, gear.FireMultiplier, gear.DashMultiplier);
-            game.InspectInventory(Array.IndexOf(parts, firstPart));
-            game.ActivateInventoryItem();
-            Check(!gear.IsEquipped(firstPart) && gear.OwnedRank(firstPart) == 2 && gear.EquipmentCount == 1 &&
-                (gear.SwingBonus, gear.FireMultiplier, gear.DashMultiplier) != equippedBonuses,
-                "Unequipping preserves the owned rank and removes the equipped bonus");
+            bool reelPlaced = game.BeginPacking(BloomItem.Reel) && game.DropInventoryAt(Vector2Int.zero);
+            Check(reelPlaced && gear.TryGetPlacement(BloomItem.Reel, out Vector2Int reelCell, out _) &&
+                reelCell == Vector2Int.zero && gear.SwingBonus > 0f && !gear.IsLinked(BloomItem.Reel),
+                "Dropping a stashed Reel into the grid restores its base effect");
+            float unlinkedSwingBonus = gear.SwingBonus;
 
-            var remainingBonuses = (gear.SwingBonus, gear.FireMultiplier, gear.DashMultiplier);
-            game.InspectInventory(storedIndex);
-            game.ActivateInventoryItem();
-            int equippedSlot = gear.At(0) == storedPart ? 0 : 1;
-            Check(gear.IsEquipped(storedPart) && gear.RankAt(equippedSlot) == 2 && gear.EquipmentCount == 2 &&
-                (gear.SwingBonus, gear.FireMultiplier, gear.DashMultiplier) != remainingBonuses,
-                "The stored part and its rank apply when an equipment slot is free");
+            var edgeCell = new Vector2Int(2, 0);
+            bool startedPacking = game.BeginPacking(BloomItem.Capacitor);
+            game.FocusInventoryCell(edgeCell);
+            Check(!gear.CanPlace(BloomItem.Capacitor, edgeCell, 0), "A horizontal Capacitor cannot extend past the grid edge");
+            game.RotateInventoryPlacement();
+            bool rejectedOverlap = !game.DropInventoryAt(new Vector2Int(1, 0));
+            Check(gear.WouldLink(BloomItem.Capacitor, edgeCell, 1) &&
+                !gear.WouldLink(BloomItem.Capacitor, new Vector2Int(1, 0), 1),
+                "The placement preview predicts a link only for a valid placement");
+            yield return Capture("Bloom-backpack-placement.png");
+            bool placedAfterRotation = game.DropInventoryAt(edgeCell);
+            Check(startedPacking && rejectedOverlap && placedAfterRotation &&
+                gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int capacitorCell, out int capacitorRotation) &&
+                capacitorCell == edgeCell && capacitorRotation == 1,
+                "Rotating the Capacitor lets it fit vertically while an overlapping drop is rejected");
+
+            Check(gear.IsLinked(BloomItem.Reel) && gear.IsLinked(BloomItem.Capacitor) &&
+                gear.SwingBonus > unlinkedSwingBonus && gear.DashMultiplier < 1f,
+                "Adjacent packed parts share a link and apply their enhanced effects");
+            int capacitorRank = gear.OwnedRank(BloomItem.Capacitor);
+            bool stashed = game.BeginPacking(BloomItem.Capacitor) && game.StashHeldItem();
+            Check(stashed && !gear.IsEquipped(BloomItem.Capacitor) && gear.OwnedRank(BloomItem.Capacitor) == capacitorRank &&
+                !gear.IsLinked(BloomItem.Reel) && gear.SwingBonus == unlinkedSwingBonus && gear.DashMultiplier == 1f,
+                "Removing a neighboring part breaks the link and keeps the part in the stash");
+            if (game.BeginPacking(BloomItem.Capacitor))
+            {
+                game.RotateInventoryPlacement();
+                game.DropInventoryAt(edgeCell);
+            }
 
             game.InspectInventory(3);
             game.ActivateInventoryItem();
@@ -1166,9 +1199,45 @@ namespace Bloom
 
             AdvancePastTown();
             Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
-                gear.OwnedRank(firstPart) == 2 && !gear.IsEquipped(firstPart) &&
-                gear.OwnedRank(storedPart) == 2 && gear.IsEquipped(storedPart) && gear.RepairKits == 2,
-                "Stored parts, equipped parts and repair kits carry into the next stop");
+                gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int carriedCell, out int carriedRotation) &&
+                carriedCell == edgeCell && carriedRotation == 1 && gear.IsLinked(BloomItem.Reel) &&
+                gear.OwnedRank(BloomItem.Coil) > 0 && !gear.IsEquipped(BloomItem.Coil) && gear.RepairKits == 2,
+                "Backpack placement, links, stashed parts and repair kits carry into the next stop");
+            CheckBackpackPouch();
+        }
+
+        private void CheckBackpackPouch()
+        {
+            var arena = game.Arena;
+            var player = game.Player;
+            var gear = game.Gear;
+            int pouch = FindGearCase(BloomItem.Pouch);
+            Check(pouch >= 0 && !arena.IsStreetMap, "The next road stop offers a backpack pouch");
+            if (pouch < 0 || arena.IsStreetMap) return;
+
+            Vector2 position = arena.SupplySites[pouch];
+            player.EnterStop(position, player.Health, arena.Floor);
+            OpenAndUse(position);
+            Check(gear.BackpackWidth == 4 && gear.BackpackHeight == 3 && gear.UsedCount == 1 &&
+                gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int capacitorCell, out int capacitorRotation) &&
+                capacitorCell == new Vector2Int(2, 0) && capacitorRotation == 1,
+                "Collecting a pouch adds a backpack column without moving its contents");
+
+            game.OpenInventory();
+            bool capacitorStashed = game.BeginPacking(BloomItem.Capacitor) && game.StashHeldItem();
+            bool coilPickedUp = game.BeginPacking(BloomItem.Coil);
+            for (int i = 0; i < 3; i++) game.RotateInventoryPlacement();
+            bool coilPlaced = game.DropInventoryAt(new Vector2Int(2, 1));
+            Check(capacitorStashed && coilPickedUp && coilPlaced && !gear.IsLinked(BloomItem.Coil) &&
+                !gear.IsLinked(BloomItem.Reel), "Parts that touch only at a corner do not share a link");
+
+            bool shiftedCoil = game.BeginPacking(BloomItem.Coil) && game.DropInventoryAt(new Vector2Int(1, 1));
+            bool pickedUpCapacitor = game.BeginPacking(BloomItem.Capacitor);
+            game.RotateInventoryPlacement();
+            bool placedInNewColumn = game.DropInventoryAt(new Vector2Int(3, 0));
+            Check(shiftedCoil && pickedUpCapacitor && placedInNewColumn && gear.EquipmentCount == 3,
+                "The expanded grid has room to pack all three parts together");
+            game.CloseInventory();
         }
 
         private IEnumerator CheckMapTools(int seed)

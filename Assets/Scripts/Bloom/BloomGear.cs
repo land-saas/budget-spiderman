@@ -1,17 +1,17 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
 namespace Bloom
 {
-    internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap }
+    internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch }
     internal enum BloomCaseAction { None, Opened, Used, Unlocked }
 
     internal sealed class BloomGear
     {
         private const float RevealRange = 10.5f;
         private const float UseRange = 2.15f;
-        private const int SlotCount = 2;
         private const int ModuleCount = (int)BloomItem.Capacitor - (int)BloomItem.Reel + 1;
         internal const int RepairCapacity = 3;
         private const string NavigationKey = "Bloom.NavigationTools";
@@ -23,7 +23,7 @@ namespace Bloom
         private readonly BloomArena arena;
         private readonly BloomPlayer player;
         private readonly Func<bool> isPlaytest;
-        private readonly BloomItem?[] installed = new BloomItem?[SlotCount];
+        private readonly BloomBackpack backpack;
         private readonly int[] ownedRanks = new int[ModuleCount];
         private Pickup[] supplies = Array.Empty<Pickup>();
         private Transform field;
@@ -44,33 +44,38 @@ namespace Bloom
             internal bool Used;
         }
 
-        internal int Slots => SlotCount;
+        internal int Slots => ModuleCount;
+        internal int BackpackWidth => backpack.Width;
+        internal int BackpackHeight => backpack.Height;
+        internal int MaximumBackpackWidth => backpack.MaximumWidth;
         internal int Count => supplies.Length;
         internal int UsedCount { get; private set; }
         internal int OpenedCount { get; private set; }
         internal bool HasMiniMap => (UnlockedMaps & Maps.MiniMap) != 0;
         internal bool HasAreaMap => (UnlockedMaps & Maps.AreaMap) != 0;
-        internal int EquipmentCount => (installed[0].HasValue ? 1 : 0) + (installed[1].HasValue ? 1 : 0);
+        internal int EquipmentCount => backpack.Count;
         internal int RepairKits { get; private set; }
         internal bool CanUseRepair => RepairKits > 0 && player.Health > 0 && player.Health < player.MaxHealth;
-        internal float SwingBonus => EquippedRank(BloomItem.Reel) * .13f;
-        internal float FireMultiplier => 1f + EquippedRank(BloomItem.Coil) * .17f;
-        internal float DashMultiplier => 1f - EquippedRank(BloomItem.Capacitor) * .18f;
+        internal float SwingBonus => ModuleBonus(BloomItem.Reel);
+        internal float FireMultiplier => 1f + ModuleBonus(BloomItem.Coil);
+        internal float DashMultiplier => 1f - ModuleBonus(BloomItem.Capacitor);
         private bool IsPlaytest => isPlaytest?.Invoke() == true;
         private Maps UnlockedMaps => IsPlaytest ? testMaps : PersistentMaps;
         private Maps PersistentMaps => storedMaps ??= (Maps)PlayerPrefs.GetInt(NavigationKey, 0);
 
-        internal BloomGear(BloomPaint paint, BloomArena arena, BloomPlayer player, Func<bool> isPlaytest = null)
+        internal BloomGear(BloomPaint paint, BloomArena arena, BloomPlayer player, Func<bool> isPlaytest = null,
+            BloomGameplaySettings settings = null)
         {
             this.paint = paint;
             this.arena = arena;
             this.player = player;
             this.isPlaytest = isPlaytest;
+            backpack = new BloomBackpack(BloomGameplaySettings.Resolve(settings));
         }
 
         internal void ResetRun()
         {
-            Array.Clear(installed, 0, SlotCount);
+            backpack.Reset();
             Array.Clear(ownedRanks, 0, ModuleCount);
             RepairKits = 0;
             deferredMaps = Maps.None;
@@ -94,6 +99,7 @@ namespace Bloom
             int mapsNeeded = mapsToPlace == Maps.Both ? 2 : mapsToPlace == Maps.None ? 0 : 1;
             // A sparse authored town can defer tools. Use the later stop's repair slot only if needed.
             bool useRepairSlot = !arena.IsStreetMap && mapsNeeded > supplies.Length - 2;
+            bool offerPouch = backpack.CanExpand;
             for (int i = 0; i < supplies.Length; i++)
             {
                 BloomItem kind = i == repairIndex ? BloomItem.Repair : (BloomItem)random.Next(1, 4);
@@ -101,6 +107,11 @@ namespace Bloom
                 {
                     kind = (mapsToPlace & Maps.MiniMap) != 0 ? BloomItem.MiniMap : BloomItem.AreaMap;
                     mapsToPlace &= ~MapFor(kind);
+                }
+                else if (i > 0 && i != repairIndex && offerPouch)
+                {
+                    kind = BloomItem.Pouch;
+                    offerPouch = false;
                 }
                 Vector2 position = arena.SupplySites[i];
                 Transform root = paint.Group(field, "Equipment case");
@@ -124,19 +135,21 @@ namespace Bloom
                     return (CanUse(item) ? "UNLOCK " : "UNLOCKED  •  ") + Name(item).ToUpperInvariant();
                 if (item == BloomItem.Repair)
                     return CanUse(item) ? $"TAKE REPAIR KIT  •  {RepairKits}/{RepairCapacity}" : "REPAIR KIT  •  BAG FULL";
+                if (item == BloomItem.Pouch)
+                    return CanUse(item) ? "TAKE POUCH  •  +1 COLUMN" : "POUCH  •  MAX SIZE";
                 string name = Name(item).ToUpperInvariant();
                 if (!CanUse(item))
                     return name + "  •  MAX RANK";
                 if (OwnedRank(item) > 0) return "UPGRADE " + name + "  II";
-                string action = EquipmentCount < SlotCount ? "EQUIP " : "CARRY ";
+                string action = backpack.TryFindSpace(item, out _, out _) ? "PACK " : "STASH ";
                 return action + name + "   •   " + Description(item).ToUpperInvariant();
             }
         }
 
         internal bool NearbyCanInteract => nearby != null && (!nearby.Opened || CanUse(nearby.Item));
 
-        internal BloomItem? At(int slot) => installed[slot];
-        internal int RankAt(int slot) => installed[slot] is BloomItem item ? OwnedRank(item) : 0;
+        internal BloomItem? At(int slot) => backpack.ItemAt(slot);
+        internal int RankAt(int slot) => At(slot) is BloomItem item ? OwnedRank(item) : 0;
 
         internal int OwnedRank(BloomItem item)
         {
@@ -144,19 +157,28 @@ namespace Bloom
             return index >= 0 && index < ModuleCount ? ownedRanks[index] : 0;
         }
 
-        internal bool IsEquipped(BloomItem item) => Array.IndexOf(installed, (BloomItem?)item) >= 0;
+        internal bool IsEquipped(BloomItem item) => TryGetPlacement(item, out _, out _);
 
-        internal bool ToggleEquipped(BloomItem item)
-        {
-            if (OwnedRank(item) == 0) return false;
-            int slot = Array.IndexOf(installed, (BloomItem?)item);
-            if (slot >= 0)
-            {
-                installed[slot] = null;
-                return true;
-            }
-            return TryEquip(item);
-        }
+        internal bool TryGetPlacement(BloomItem item, out Vector2Int position, out int rotation) =>
+            backpack.TryGetPlacement(item, out position, out rotation);
+
+        internal bool CanPlace(BloomItem item, Vector2Int position, int rotation) =>
+            OwnedRank(item) > 0 && backpack.CanPlace(item, position, rotation);
+
+        internal bool Place(BloomItem item, Vector2Int position, int rotation) =>
+            OwnedRank(item) > 0 && backpack.Place(item, position, rotation);
+
+        internal bool Stash(BloomItem item) => backpack.Stash(item);
+
+        internal bool IsLinked(BloomItem item) => backpack.IsLinked(item);
+
+        internal bool WouldLink(BloomItem item, Vector2Int position, int rotation) =>
+            CanPlace(item, position, rotation) && backpack.TouchesOther(item, position, rotation);
+
+        internal IReadOnlyList<Vector2Int> Footprint(BloomItem item, int rotation) => backpack.Footprint(item, rotation);
+
+        internal float RankBonus(BloomItem item) => backpack.RankBonus(item);
+        internal float LinkBonus(BloomItem item) => backpack.LinkBonus(item);
 
         internal bool UseRepair()
         {
@@ -209,11 +231,13 @@ namespace Bloom
                 UnlockMap(map);
             else if (item == BloomItem.Repair)
                 RepairKits++;
+            else if (item == BloomItem.Pouch)
+                backpack.Expand();
             else
             {
                 int index = ModuleIndex(item);
                 ownedRanks[index]++;
-                if (ownedRanks[index] == 1) TryEquip(item);
+                if (ownedRanks[index] == 1) TryPack(item);
             }
             nearby.Used = true;
             UsedCount++;
@@ -256,6 +280,7 @@ namespace Bloom
             BloomItem.Capacitor => "Capacitor",
             BloomItem.MiniMap => "Minimap",
             BloomItem.AreaMap => "Area Map",
+            BloomItem.Pouch => "Pouch",
             _ => "Repair Kit"
         };
 
@@ -267,18 +292,22 @@ namespace Bloom
             BloomItem.Repair => "Restores 2 suit health",
             BloomItem.MiniMap => "Shows nearby discoveries",
             BloomItem.AreaMap => "Shows the whole stop",
+            BloomItem.Pouch => "Adds one backpack column",
             _ => string.Empty
         };
 
         private static int ModuleIndex(BloomItem item) => (int)item - (int)BloomItem.Reel;
 
-        private int EquippedRank(BloomItem item) => IsEquipped(item) ? OwnedRank(item) : 0;
+        private float ModuleBonus(BloomItem item) => IsEquipped(item)
+            ? OwnedRank(item) * RankBonus(item) + (IsLinked(item) ? LinkBonus(item) : 0f)
+            : 0f;
 
         private bool CanUse(BloomItem item) => item switch
         {
             BloomItem.Repair => RepairKits < RepairCapacity,
             BloomItem.MiniMap => !HasMiniMap,
             BloomItem.AreaMap => !HasAreaMap,
+            BloomItem.Pouch => backpack.CanExpand,
             BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor => OwnedRank(item) < 2,
             _ => false
         };
@@ -290,13 +319,8 @@ namespace Bloom
             _ => Maps.None
         };
 
-        private bool TryEquip(BloomItem item)
-        {
-            int slot = Array.IndexOf(installed, null);
-            if (slot < 0) return false;
-            installed[slot] = item;
-            return true;
-        }
+        private bool TryPack(BloomItem item) =>
+            backpack.TryFindSpace(item, out Vector2Int position, out int rotation) && backpack.Place(item, position, rotation);
 
         private Pickup BuildCase(Transform root, Vector2 position, BloomItem kind)
         {
@@ -323,6 +347,7 @@ namespace Bloom
             BloomItem.Capacitor => BloomVisualKind.Capacitor,
             BloomItem.MiniMap => BloomVisualKind.MiniMap,
             BloomItem.AreaMap => BloomVisualKind.AreaMap,
+            BloomItem.Pouch => BloomVisualKind.Transport,
             _ => BloomVisualKind.Repair
         };
     }

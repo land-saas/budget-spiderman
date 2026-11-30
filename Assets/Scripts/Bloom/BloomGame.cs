@@ -64,6 +64,12 @@ namespace Bloom
         internal int LegIndex { get; private set; }
         internal int RouteSelection { get; private set; }
         internal int InventorySelection { get; private set; }
+        internal bool InventoryOnGrid { get; private set; }
+        internal Vector2Int InventoryCell { get; private set; }
+        internal BloomItem? HeldInventoryItem { get; private set; }
+        internal int InventoryRotation { get; private set; }
+        internal bool InventoryPlacementValid => HeldInventoryItem is BloomItem item &&
+            Gear.CanPlace(item, InventoryCell, InventoryRotation);
         internal static int InventoryItemCount => InventoryItems.Length;
         internal static BloomItem InventoryItemAt(int index) => InventoryItems[index];
         internal BloomStopKind Stop { get; private set; }
@@ -109,7 +115,7 @@ namespace Bloom
             Player = new BloomPlayer(paint, gameplaySettings);
             Combat = new BloomCombat(paint, Arena, Player, gameplaySettings);
             Fuel = new BloomFuel(paint, Arena, Player, Combat, gameplaySettings);
-            Gear = new BloomGear(paint, Arena, Player, () => DriveTest);
+            Gear = new BloomGear(paint, Arena, Player, () => DriveTest, gameplaySettings);
             sound = new BloomAudio(gameObject);
             ui = new BloomInterface(this);
             muted = PlayerPrefs.GetInt("Bloom.Muted", 0) != 0;
@@ -132,7 +138,7 @@ namespace Bloom
         private void Update()
         {
             if (DriveTest) return;
-            Player.ReadInput(view);
+            Player.ReadInput(view, State == Phase.Inventory);
             if (State == Phase.Playing)
             {
                 if (Player.InventoryPressed || ui.MousePressOnInventory())
@@ -184,17 +190,7 @@ namespace Bloom
                 if (Player.MapPressed || Player.PausePressed || Player.BackPressed) CloseMap();
             }
             else if (State == Phase.Inventory)
-            {
-                if (Player.InventoryPressed || Player.PausePressed || Player.BackPressed)
-                    CloseInventory();
-                else
-                {
-                    if (Player.MenuDirection != 0)
-                        InspectInventory((InventorySelection + Player.MenuDirection + InventoryItemCount) % InventoryItemCount);
-                    if (Player.ConfirmPressed)
-                        ActivateInventoryItem();
-                }
-            }
+                ReadInventoryInput();
             else if (Player.ConfirmPressed)
                 StartRun();
             else if (State == Phase.Title && Player.LoadoutPressed)
@@ -228,6 +224,8 @@ namespace Bloom
             weaponBoost = 1f;
             Gear.ResetRun();
             InventorySelection = 0;
+            InventoryCell = Vector2Int.zero;
+            CancelPacking();
             ApplyRunBonuses();
             LegIndex = 0;
             ShowRoute();
@@ -304,6 +302,7 @@ namespace Bloom
         {
             if (!Gear.HasAreaMap || State is not (Phase.Playing or Phase.Paused or Phase.Inventory)) return;
             mapReturnState = State;
+            CancelPacking();
             Pause();
             State = Phase.Map;
         }
@@ -320,12 +319,14 @@ namespace Bloom
             if (State is not (Phase.Playing or Phase.Paused)) return;
             inventoryReturnState = State;
             Pause();
+            InventoryOnGrid = Gear.EquipmentCount > 0;
             State = Phase.Inventory;
         }
 
         internal void CloseInventory()
         {
             if (State != Phase.Inventory) return;
+            CancelPacking();
             Player.ClearInput();
             State = inventoryReturnState;
         }
@@ -333,12 +334,36 @@ namespace Bloom
         internal void InspectInventory(int index)
         {
             if (State == Phase.Inventory && index >= 0 && index < InventoryItemCount)
+            {
                 InventorySelection = index;
+                InventoryOnGrid = false;
+            }
         }
 
         internal void ActivateInventoryItem()
         {
             if (State != Phase.Inventory) return;
+            if (HeldInventoryItem.HasValue)
+            {
+                if (InventoryOnGrid) DropInventoryAt(InventoryCell);
+                else StashHeldItem();
+                return;
+            }
+            if (InventoryOnGrid)
+            {
+                foreach (BloomItem packed in InventoryItems)
+                {
+                    if (!Gear.TryGetPlacement(packed, out var origin, out int rotation)) continue;
+                    foreach (Vector2Int offset in Gear.Footprint(packed, rotation))
+                    {
+                        if (origin + offset != InventoryCell) continue;
+                        BeginPacking(packed);
+                        return;
+                    }
+                }
+                return;
+            }
+
             BloomItem item = InventoryItemAt(InventorySelection);
             if (item == BloomItem.AreaMap)
                 OpenMap();
@@ -346,11 +371,89 @@ namespace Bloom
             {
                 if (Gear.UseRepair()) sound.Play(BloomCue.Fuel);
             }
-            else if (Gear.ToggleEquipped(item))
+            else BeginPacking(item);
+        }
+
+        internal bool BeginPacking(BloomItem item)
+        {
+            if (State != Phase.Inventory || HeldInventoryItem.HasValue || Gear.OwnedRank(item) == 0) return false;
+            InventorySelection = System.Array.IndexOf(InventoryItems, item);
+            HeldInventoryItem = item;
+            InventoryRotation = 0;
+            if (Gear.TryGetPlacement(item, out Vector2Int position, out int rotation))
             {
-                ApplyRunBonuses();
-                sound.Play(BloomCue.Dock);
+                InventoryCell = position;
+                InventoryRotation = rotation;
             }
+            InventoryOnGrid = true;
+            return true;
+        }
+
+        internal void FocusInventoryCell(Vector2Int cell)
+        {
+            if (State != Phase.Inventory) return;
+            InventoryCell = new Vector2Int(Mathf.Clamp(cell.x, 0, Gear.BackpackWidth - 1),
+                Mathf.Clamp(cell.y, 0, Gear.BackpackHeight - 1));
+            InventoryOnGrid = true;
+        }
+
+        internal void RotateInventoryPlacement()
+        {
+            if (State == Phase.Inventory && HeldInventoryItem.HasValue)
+                InventoryRotation = (InventoryRotation + 1) % 4;
+        }
+
+        internal bool DropInventoryAt(Vector2Int cell)
+        {
+            if (State != Phase.Inventory || HeldInventoryItem is not BloomItem item ||
+                !Gear.Place(item, cell, InventoryRotation)) return false;
+            FocusInventoryCell(cell);
+            CancelPacking();
+            ApplyRunBonuses();
+            sound.Play(BloomCue.Dock);
+            return true;
+        }
+
+        internal bool StashHeldItem()
+        {
+            if (State != Phase.Inventory || HeldInventoryItem is not BloomItem item) return false;
+            Gear.Stash(item);
+            CancelPacking();
+            InventoryOnGrid = false;
+            ApplyRunBonuses();
+            sound.Play(BloomCue.Dock);
+            return true;
+        }
+
+        internal void CancelPacking()
+        {
+            HeldInventoryItem = null;
+            InventoryRotation = 0;
+        }
+
+        private void ReadInventoryInput()
+        {
+            if (Player.InventoryPressed)
+            {
+                CloseInventory();
+                return;
+            }
+            if (Player.PausePressed || Player.BackPressed)
+            {
+                if (HeldInventoryItem.HasValue) CancelPacking();
+                else CloseInventory();
+                return;
+            }
+
+            if (Player.InventorySectionPressed) InventoryOnGrid = !InventoryOnGrid;
+            if (Player.InventoryRotatePressed) RotateInventoryPlacement();
+            var move = new Vector2Int(Player.MenuDirection, Player.InventoryVertical);
+            if (move != Vector2Int.zero)
+            {
+                if (InventoryOnGrid) FocusInventoryCell(InventoryCell + move);
+                else InspectInventory((InventorySelection + (move.y != 0 ? move.y : move.x) + InventoryItemCount) % InventoryItemCount);
+            }
+            if (Player.ConfirmPressed) ActivateInventoryItem();
         }
 
         internal void ToggleSound()

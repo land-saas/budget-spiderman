@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Bloom
@@ -11,6 +12,7 @@ namespace Bloom
         [SerializeField] private DashMovement dash = new();
         [SerializeField] private CombatTuning combat = new();
         [SerializeField] private FuelTuning fuel = new();
+        [SerializeField] private BackpackTuning backpack = new();
 
         private static BloomGameplaySettings defaults;
 
@@ -19,6 +21,7 @@ namespace Bloom
         internal DashMovement Dash => dash ??= new DashMovement();
         internal CombatTuning Combat => combat ??= new CombatTuning();
         internal FuelTuning Fuel => fuel ??= new FuelTuning();
+        internal BackpackTuning Backpack => backpack ??= new BackpackTuning();
 
         internal static BloomGameplaySettings Resolve(BloomGameplaySettings supplied)
         {
@@ -172,6 +175,103 @@ namespace Bloom
             internal float LightRecovery => Bounded(lightRecovery, .08f, 3f);
             internal float HeavyRecovery => Bounded(heavyRecovery, .08f, 3f);
             internal float MeleeArcCosine => Mathf.Cos(Bounded(meleeHalfArcDegrees, 10f, 125f) * Mathf.Deg2Rad);
+        }
+
+        [Serializable]
+        internal sealed class BackpackTuning
+        {
+            private static readonly ModuleTuning DefaultReel = new(.13f, .07f,
+                new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(0, 1), new Vector2Int(1, 1));
+            private static readonly ModuleTuning DefaultCoil = new(.17f, .08f,
+                new Vector2Int(0, 0), new Vector2Int(0, 1), new Vector2Int(1, 1));
+            private static readonly ModuleTuning DefaultCapacitor = new(.18f, .09f,
+                new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(2, 0));
+
+            [Header("Grid")]
+            [SerializeField, Range(2, 8)] private int startingColumns = 3;
+            [SerializeField, Range(3, 8)] private int maximumColumns = 5;
+            [SerializeField, Range(2, 6)] private int rows = 3;
+
+            [Header("Modules")]
+            [SerializeField] private ModuleTuning reel = DefaultReel.Copy();
+            [SerializeField] private ModuleTuning coil = DefaultCoil.Copy();
+            [SerializeField] private ModuleTuning capacitor = DefaultCapacitor.Copy();
+
+            internal int StartingColumns => Mathf.Clamp(startingColumns > 0 ? startingColumns : 3, 2, 8);
+            internal int MaximumColumns => Mathf.Clamp(maximumColumns > 0 ? maximumColumns : 5,
+                Mathf.Max(3, StartingColumns), 8);
+            internal int Rows => Mathf.Clamp(rows > 0 ? rows : 3, 2, 6);
+
+            internal (Vector2Int[] Cells, float RankBonus, float LinkBonus) Module(BloomItem item)
+            {
+                (ModuleTuning source, ModuleTuning fallback) = item switch
+                {
+                    BloomItem.Reel => (reel, DefaultReel),
+                    BloomItem.Coil => (coil, DefaultCoil),
+                    BloomItem.Capacitor => (capacitor, DefaultCapacitor),
+                    _ => ((ModuleTuning)null, (ModuleTuning)null)
+                };
+                if (fallback == null) return (Array.Empty<Vector2Int>(), 0f, 0f);
+                if (source == null) return (fallback.Cells, fallback.RankBonus, fallback.LinkBonus);
+                return (NormalizeFootprint(source.Cells) ?? fallback.Cells,
+                    Bonus(source.RankBonus, fallback.RankBonus), Bonus(source.LinkBonus, fallback.LinkBonus));
+            }
+
+            private Vector2Int[] NormalizeFootprint(Vector2Int[] cells)
+            {
+                int width = MaximumColumns;
+                int height = Rows;
+                if (cells == null || cells.Length == 0 || cells.Length > width * height) return null;
+
+                Vector2Int min = cells[0];
+                Vector2Int max = cells[0];
+                foreach (Vector2Int cell in cells)
+                {
+                    min = Vector2Int.Min(min, cell);
+                    max = Vector2Int.Max(max, cell);
+                }
+                long occupiedWidth = (long)max.x - min.x + 1;
+                long occupiedHeight = (long)max.y - min.y + 1;
+                bool fits = occupiedWidth <= width && occupiedHeight <= height;
+                bool rotatedFits = occupiedHeight <= width && occupiedWidth <= height;
+                if (!fits && !rotatedFits) return null;
+
+                var unique = new HashSet<Vector2Int>();
+                var normalized = new List<Vector2Int>(cells.Length);
+                foreach (Vector2Int cell in cells)
+                {
+                    Vector2Int offset = cell - min;
+                    if (unique.Add(offset)) normalized.Add(offset);
+                }
+                return normalized.ToArray();
+            }
+
+            private static float Bonus(float value, float fallback) =>
+                float.IsNaN(value) || float.IsInfinity(value) ? fallback : Mathf.Clamp(value, 0f, .5f);
+
+            [Serializable]
+            private sealed class ModuleTuning
+            {
+                [SerializeField, Tooltip("Occupied cells. X goes right and Y goes down. Offsets are shifted to the top-left.")]
+                private Vector2Int[] cells;
+                [SerializeField, Range(0f, .5f), Tooltip("Effect per rank as a fraction. Capacitor reduces dash cooldown.")]
+                private float rankBonus;
+                [SerializeField, Range(0f, .5f), Tooltip("One extra effect when an edge touches another packed module.")]
+                private float linkBonus;
+
+                internal Vector2Int[] Cells => cells;
+                internal float RankBonus => rankBonus;
+                internal float LinkBonus => linkBonus;
+
+                internal ModuleTuning(float rankBonus, float linkBonus, params Vector2Int[] cells)
+                {
+                    this.cells = cells;
+                    this.rankBonus = rankBonus;
+                    this.linkBonus = linkBonus;
+                }
+
+                internal ModuleTuning Copy() => new ModuleTuning(rankBonus, linkBonus, (Vector2Int[])cells.Clone());
+            }
         }
 
         [Serializable]

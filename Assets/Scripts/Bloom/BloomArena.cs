@@ -393,6 +393,7 @@ namespace Bloom
 
         private void BuildGrips()
         {
+            if (IsStreetMap) return;
             Transform grips = paint.Group(layout, "Grapple points");
             foreach (Vector2 anchor in Anchors)
                 paint.Placeholder(grips, "Grip", BloomVisualKind.Grip, anchor, Vector2.one * .48f, 18);

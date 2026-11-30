@@ -76,6 +76,7 @@ namespace Bloom
         private readonly List<Enemy> enemies = new List<Enemy>(24);
         private readonly List<Bolt> bolts = new List<Bolt>(56);
         private readonly List<Spark> sparks = new List<Spark>(160);
+        private readonly List<ExperiencePop> experiencePops = new List<ExperiencePop>(16);
         private readonly BloomArena arena;
         private readonly BloomPlayer player;
         private readonly CombatArt art;
@@ -109,6 +110,7 @@ namespace Bloom
         public int Threat { get; private set; }
         public int Experience { get; private set; }
         public int ExperienceToNext => 3 + (Level - 1) * 2;
+        internal IReadOnlyList<ExperiencePop> ExperiencePops => experiencePops;
         public int Fuel { get; private set; }
         public bool StopCleared => stop == BloomStopKind.Warden ? BossDefeated : Fuel >= FuelRequired;
         public bool BossIncoming => stop == BloomStopKind.Warden && boss == null && !BossDefeated;
@@ -194,6 +196,7 @@ namespace Bloom
             enemies.Clear();
             bolts.Clear();
             sparks.Clear();
+            experiencePops.Clear();
             time = 0f;
             spawnTime = kind == BloomStopKind.Town ? Tuning.TownOpeningDelay : kind == BloomStopKind.Relay ? 1.0f : .82f;
             meleeCooldown = meleeBuffer = meleeTime = 0f;
@@ -258,6 +261,7 @@ namespace Bloom
                     UpdateBolts(dt);
             }
             UpdateSparks(dt);
+            UpdateExperiencePops(dt);
         }
 
         public void Render() => art.Draw(enemies, bolts, sparks, time, arena,
@@ -888,15 +892,21 @@ namespace Bloom
             Cue?.Invoke(BloomCue.Kill);
             Burst(enemy.Position, enemy.IsBoss ? 9 : 4, enemy.IsBoss ? .50f : .26f);
             enemies.RemoveAt(index);
+            int amount = enemy.IsBoss ? 8 : enemy.IsElite ? 3 : enemy.IsRiser ? 1 : 2;
+            if (experiencePops.Count == 16) experiencePops.RemoveAt(0);
+            experiencePops.Add(new ExperiencePop { Position = enemy.Position, Amount = amount, Life = 1f });
+            AwardExperience(amount);
             if (enemy.IsBoss)
             {
                 boss = null;
                 BossDefeated = true;
                 ClearHazards();
-                return;
             }
+        }
 
-            Experience += enemy.IsElite ? 3 : (enemy.IsRiser ? 1 : 2);
+        private void AwardExperience(int amount)
+        {
+            Experience += amount;
             while (Experience >= ExperienceToNext)
             {
                 Experience -= ExperienceToNext;
@@ -906,6 +916,24 @@ namespace Bloom
                 player.Restore(1);
                 Cue?.Invoke(BloomCue.Level);
                 spawnTime = Mathf.Min(spawnTime, 1.2f);
+            }
+        }
+
+        internal struct ExperiencePop
+        {
+            internal Vector2 Position;
+            internal int Amount;
+            internal float Life;
+        }
+
+        private void UpdateExperiencePops(float dt)
+        {
+            for (int i = experiencePops.Count - 1; i >= 0; i--)
+            {
+                ExperiencePop pop = experiencePops[i];
+                pop.Life -= dt / .85f;
+                if (pop.Life <= 0f) experiencePops.RemoveAt(i);
+                else experiencePops[i] = pop;
             }
         }
 
