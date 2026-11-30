@@ -161,8 +161,10 @@ namespace Bloom
             [FormerlySerializedAs("suitHealth"), SerializeField, HideInInspector]
             private int legacySuitHealth;
 
+            [Header("Swing Momentum")]
+            [FormerlySerializedAs("swingMeleeSpeed"), SerializeField, Range(.5f, 20f)] private float swingTravelSpeed = 3.5f;
+
             [Header("Melee")]
-            [SerializeField, Range(.5f, 20f)] private float swingMeleeSpeed = 3.5f;
             [SerializeField, Range(.2f, 8f)] private float lightReach = 2.65f;
             [SerializeField, Range(.2f, 8f)] private float heavyReach = 2.25f;
             [SerializeField, Range(1, 30)] private int lightDamage = 2;
@@ -185,7 +187,7 @@ namespace Bloom
             internal int StandardRecovery => Mathf.Clamp(standardRecovery, 0, MaxConfigurableHealth);
             internal int RepairHealing => Mathf.Clamp(repairHealing, 1, MaxConfigurableHealth);
             internal float HitProtectionTime => Bounded(hitProtectionTime, .1f, 4f);
-            internal float SwingMeleeSpeed => Bounded(swingMeleeSpeed, .5f, 20f);
+            internal float SwingTravelSpeed => Bounded(swingTravelSpeed, .5f, 20f);
             internal float LightReach => Bounded(lightReach, .2f, 8f);
             internal float HeavyReach => Bounded(heavyReach, .2f, 8f);
             internal int LightDamage => Mathf.Clamp(lightDamage, 1, 30);

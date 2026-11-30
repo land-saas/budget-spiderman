@@ -352,7 +352,7 @@ namespace Bloom
             BloomItem.AreaMap => "Shows the whole stop",
             BloomItem.Pouch => "Attach to a backpack edge",
             BloomItem.Shotgun => "Short-range spread shot",
-            BloomItem.Hammer => "Manual and swing melee",
+            BloomItem.Hammer => "Aimed melee",
             _ => string.Empty
         };
 

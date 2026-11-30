@@ -37,7 +37,7 @@ namespace Bloom
         private float swingOrbitDirection = 1f;
         private float streetAirCarry;
         private bool grappleRecharged, ropeHeld, ignoreRope, interactQueued, hookHit;
-        private bool meleeQueued, meleeHeld, shotgunQueued, gamepadShotgunHeld;
+        private bool meleeQueued, shotgunQueued, gamepadShotgunHeld;
         private bool mouseInitialized, gamepadAvailable, isStreetMap, reversingSwing;
         private GamepadLayout padLayout;
         private int menuStickDirection, menuDpadDirection, inventoryStickDirection, inventoryDpadDirection;
@@ -60,7 +60,7 @@ namespace Bloom
         internal float DashRecoverySeconds => Mathf.Max(settings.Dash.Duration, settings.Dash.Cooldown * dashRecoveryMultiplier);
         internal float DashLaunchSpeed => settings.Dash.LaunchSpeed;
         internal float CurrentGrappleRange => Grapple.Reach;
-        internal bool SwingingForMelee { get; private set; }
+        internal bool SwingMomentumActive { get; private set; }
         internal bool CarryingSwingMomentum => !Attached && swingMomentum > 0f;
         internal float SwingCharge => Mathf.Clamp01(SwingReleaseVelocity.magnitude / SwingSpeedLimit);
         internal Vector2 SwingReleaseVelocity
@@ -94,7 +94,7 @@ namespace Bloom
         internal int MenuDirection { get; private set; }
         private BloomGameplaySettings.GrappleTuning Grapple => isStreetMap ? settings.Street.Grapple : settings.Side.Grapple;
         private float SwingSpeedLimit => Mathf.Min(MaxSpeed, Grapple.SpeedLimit * ropePower);
-        private float SwingMeleeSpeed => settings.Combat.SwingMeleeSpeed;
+        private float SwingTravelSpeed => settings.Combat.SwingTravelSpeed;
         private bool RecoveringFromHit => hurtTime > 0f && hurtTime > settings.Combat.HitProtectionTime - .22f;
         private Vector2 SwingSteering => isStreetMap ? streetMove : Vector2.right * move;
 
@@ -125,7 +125,7 @@ namespace Bloom
             Aim = Vector2.right;
             Health = Mathf.Clamp(carriedHealth, 0, MaxHealth);
             CurrentAnchor = null;
-            grappleRecharged = SwingingForMelee = DashStriking = Grounded = false;
+            grappleRecharged = SwingMomentumActive = DashStriking = Grounded = false;
             facing = 1f;
             StrikeId = 0;
             dashCooldown = dashTime = dashProtection = hurtTime = ropeAge = 0f;
@@ -147,7 +147,7 @@ namespace Bloom
         {
             ClearInput();
             CurrentAnchor = null;
-            SwingingForMelee = DashStriking = false;
+            SwingMomentumActive = DashStriking = false;
             StreetAirborne = false;
             streetAirCarry = swingMomentum = 0f;
             model.gameObject.SetActive(false);
@@ -176,7 +176,7 @@ namespace Bloom
             stickAim = streetMove = Vector2.zero;
             ropeHeld = interactQueued = PausePressed = ConfirmPressed = BackPressed = LoadoutPressed = false;
             MapPressed = InventoryPressed = InventoryRotatePressed = InventorySectionPressed = false;
-            meleeQueued = meleeHeld = shotgunQueued = false;
+            meleeQueued = shotgunQueued = false;
             MenuDirection = InventoryVertical = 0;
         }
 
@@ -189,7 +189,7 @@ namespace Bloom
 
         internal bool ConsumeMelee()
         {
-            bool attack = meleeQueued || meleeHeld;
+            bool attack = meleeQueued;
             meleeQueued = false;
             return attack;
         }
@@ -213,7 +213,6 @@ namespace Bloom
             bool keyboardDash = Input.GetKeyDown(KeyCode.Space);
             bool keyboardInteract = Input.GetKeyDown(KeyCode.E);
             bool attackPressed = Input.GetKeyDown(KeyCode.F) || Input.GetMouseButtonDown(1);
-            bool attackHeld = Input.GetKey(KeyCode.F) || Input.GetMouseButton(1);
             bool keyboardShotgun = Input.GetKeyDown(KeyCode.Q);
             bool keyboardPause = Input.GetKeyDown(KeyCode.Escape);
             bool keyboardConfirm = keyboardDash || Input.GetKeyDown(KeyCode.Return) ||
@@ -234,7 +233,7 @@ namespace Bloom
             float padStickX = 0f, padStickY = 0f, padDpadX = 0f, inventoryStickY = 0f, inventoryDpadY = 0f;
             Vector2 rightStick = Vector2.zero;
             bool padRope = false, padDash = false, padInteract = false;
-            bool padPause = false, padBack = false, padLoadout = false, padMelee = false, padMap = false, padInventory = false;
+            bool padPause = false, padBack = false, padLoadout = false, padMap = false, padInventory = false;
             bool padShotgun = false;
             if (gamepadAvailable)
             {
@@ -268,7 +267,6 @@ namespace Bloom
                 padPause = Input.GetKeyDown(start);
                 padBack = Input.GetKeyDown(east);
                 padLoadout = Input.GetKeyDown(north);
-                padMelee = Input.GetKey(north);
                 padMap = Input.GetKeyDown(macDriver ? KeyCode.JoystickButton13 : KeyCode.JoystickButton4);
                 padInventory = Input.GetKeyDown(playStation ? KeyCode.JoystickButton11 : macDriver
                     ? KeyCode.JoystickButton12 : KeyCode.JoystickButton9);
@@ -280,7 +278,11 @@ namespace Bloom
                 };
             }
 
-            shotgunQueued |= keyboardShotgun || padShotgun && !gamepadShotgunHeld;
+            if (!inventoryOpen)
+            {
+                meleeQueued |= attackPressed || padLoadout;
+                shotgunQueued |= keyboardShotgun || padShotgun && !gamepadShotgunHeld;
+            }
             gamepadShotgunHeld = padShotgun;
 
             float padMove = RemapStick(padStickX, .18f);
@@ -297,10 +299,10 @@ namespace Bloom
 
             if (keyboardMoving || keyboardDash || keyboardInteract || keyboardPause || keyboardConfirm || keyboardLoadout || keyboardMap ||
                 keyboardInventory || keyboardRotate || keyboardShotgun || inventoryUp || inventoryDown ||
-                mousePressed || mouseMoved || attackPressed || attackHeld)
+                mousePressed || mouseMoved || attackPressed)
                 ControllerActive = false;
             else if (padStreetMove.sqrMagnitude > .08f * .08f || rightStick != Vector2.zero || padRope || padDash || padInteract ||
-                padPause || padBack || padLoadout || padMelee || padMap || padInventory || padShotgun ||
+                padPause || padBack || padLoadout || padMap || padInventory || padShotgun ||
                 padMenuDirection != 0 || InventoryVertical != 0)
                 ControllerActive = true;
 
@@ -316,8 +318,6 @@ namespace Bloom
             if (keyboardDash || padDash)
                 dashBuffer = InputWindow;
             interactQueued |= keyboardInteract || padInteract;
-            meleeQueued |= attackPressed || padLoadout;
-            meleeHeld = attackHeld || padMelee;
             PausePressed = keyboardPause || padPause;
             ConfirmPressed = keyboardConfirm || padDash;
             BackPressed = keyboardPause || padBack;
@@ -441,7 +441,7 @@ namespace Bloom
                 Velocity = new Vector2(Mathf.Sign(horizontal) * Mathf.Max(6.5f, Mathf.Abs(Velocity.x) * .52f), 6f);
             }
             dashTime = swingMomentum = dashMomentum = 0f;
-            SwingingForMelee = DashStriking = false;
+            SwingMomentumActive = DashStriking = false;
             Grounded = isStreetMap && !StreetAirborne;
             return true;
         }
@@ -519,10 +519,10 @@ namespace Bloom
                 CancelRopeShot();
 
             bool canStrike = isStreetMap || !Grounded;
-            SwingingForMelee = canStrike && dashTime <= 0f && (Attached || swingMomentum > 0f) &&
+            SwingMomentumActive = canStrike && dashTime <= 0f && (Attached || swingMomentum > 0f) &&
                 HasSwingTravel(dt);
             float dashSpeed = DashStriking ? 8.25f : 10.25f;
-            DashStriking = canStrike && (dashTime > 0f || !SwingingForMelee && dashMomentum > 0f &&
+            DashStriking = canStrike && (dashTime > 0f || !SwingMomentumActive && dashMomentum > 0f &&
                 Velocity.sqrMagnitude >= dashSpeed * dashSpeed);
             dashBuffer = Mathf.Max(0f, dashBuffer - dt);
             ropeBuffer = Mathf.Max(0f, ropeBuffer - dt);
@@ -563,7 +563,7 @@ namespace Bloom
 
         private bool HasSwingTravel(float dt)
         {
-            float required = SwingMeleeSpeed * dt;
+            float required = SwingTravelSpeed * dt;
             Vector2 travel = Position - PreviousPosition;
             if (!Attached)
                 return travel.sqrMagnitude >= required * required;
@@ -739,7 +739,7 @@ namespace Bloom
             dashMomentum = .40f;
             dashBuffer = 0f;
             grappleRecharged = false;
-            SwingingForMelee = false;
+            SwingMomentumActive = false;
             DashStriking = true;
             StrikeId++;
             Dodged?.Invoke(Position);
@@ -885,9 +885,9 @@ namespace Bloom
                 // The winch changes the rope length, but does not add an outward launch.
                 Velocity = SwingReleaseVelocity;
                 float speed = Velocity.magnitude;
-                if (speed >= SwingMeleeSpeed && (isStreetMap || !Grounded || Velocity.y > 0f))
+                if (speed >= SwingTravelSpeed && (isStreetMap || !Grounded || Velocity.y > 0f))
                 {
-                    float earned = Mathf.InverseLerp(SwingMeleeSpeed, SwingSpeedLimit, speed);
+                    float earned = Mathf.InverseLerp(SwingTravelSpeed, SwingSpeedLimit, speed);
                     swingMomentum = Mathf.Lerp(.40f, Grapple.MaximumCarryTime, earned);
                 }
             }
@@ -1008,7 +1008,7 @@ namespace Bloom
             float inward = Vector2.Dot(Velocity, normal);
             if (inward > 0f) Velocity -= normal * inward;
             dashTime = dashMomentum = 0f;
-            if (Velocity.sqrMagnitude < SwingMeleeSpeed * SwingMeleeSpeed || Vector2.Dot(Velocity, travel) <= 0f)
+            if (Velocity.sqrMagnitude < SwingTravelSpeed * SwingTravelSpeed || Vector2.Dot(Velocity, travel) <= 0f)
                 swingMomentum = 0f;
             return true;
         }
@@ -1118,7 +1118,7 @@ namespace Bloom
             model.position = center;
             float liftScale = StreetAirborne ? 1.13f : 1f;
             capsule.transform.localScale = new Vector3(capsuleScale.x * liftScale, capsuleScale.y * liftScale, capsuleScale.z);
-            Color stateColor = SwingingForMelee || DashStriking ? theme.Reward : theme.GetColor(BloomVisualKind.Player);
+            Color stateColor = SwingMomentumActive || DashStriking ? theme.Reward : theme.GetColor(BloomVisualKind.Player);
             capsule.color = Color.Lerp(stateColor, theme.Text, HurtFlash * .64f);
 
             bool showRope = Attached || RopeInFlight;

@@ -67,7 +67,7 @@ MonoBehaviour:
     standardRecovery: 20
     repairHealing: 40
     hitProtectionTime: 1
-    swingMeleeSpeed: 3.5
+    swingTravelSpeed: 3.5
     lightReach: 2.65
     heavyReach: 2.25
     lightDamage: 2

@@ -46,8 +46,6 @@ namespace Bloom
             public float RouteTime;
             public int LastDashStrike = -1;
             public int LastCloseRangeHitStep = -1;
-            public bool InSwingContact;
-            public float NextSwingMelee;
             public float Flash;
             public float Phase;
             public int AttackCount;
@@ -124,12 +122,10 @@ namespace Bloom
         public bool BossIncoming => stop == BloomStopKind.Warden && boss == null && !BossDefeated;
         public bool BossActive => boss != null;
         public bool BossDefeated { get; private set; }
-        public bool PlayerSwingHit { get; private set; }
         public bool FuelCollected { get; private set; }
         public bool LeveledUp { get; private set; }
         public bool PlayerSwung { get; private set; }
         public bool PlayerMeleeHit { get; private set; }
-        public bool PlayerAutomaticMeleeHit { get; private set; }
         public bool MeleeReady => meleeCooldown <= 0f;
         public bool MeleeActive => meleeTime > 0f;
         public float MeleeReach => heavyMelee ? Tuning.HeavyReach : Tuning.LightReach;
@@ -242,12 +238,10 @@ namespace Bloom
 
         private void ClearFrameEvents()
         {
-            PlayerSwingHit = false;
             FuelCollected = false;
             LeveledUp = false;
             PlayerSwung = false;
             PlayerMeleeHit = false;
-            PlayerAutomaticMeleeHit = false;
         }
 
         public void Step(float dt, Rect cameraBounds, int shotgunRank = 0, bool hammerEquipped = true)
@@ -273,7 +267,7 @@ namespace Bloom
                     reachedTownArea = Mathf.Max(reachedTownArea, arena.AreaAt(player.Position.x));
                 Threat = RisingThreat();
                 UpdateSpawning(dt);
-                UpdateEnemies(dt, hammerEquipped);
+                UpdateEnemies(dt);
                 if (!BossDefeated && player.Health > 0)
                     UpdateBolts(dt);
             }
@@ -545,7 +539,7 @@ namespace Bloom
             };
         }
 
-        private void UpdateEnemies(float dt, bool hammerEquipped)
+        private void UpdateEnemies(float dt)
         {
             int playerArea = DividerAreaAt(player.Position.x);
             for (int i = enemies.Count - 1; i >= 0 && !BossDefeated && player.Health > 0; i--)
@@ -582,9 +576,6 @@ namespace Bloom
                 Vector2 closest = ClosestPoint(player.PreviousPosition - previousEnemy, player.Position - enemy.Position, Vector2.zero);
                 float separation = closest.sqrMagnitude;
                 float strikeRadius = touchRadius + .22f;
-                float releaseRadius = strikeRadius + .15f;
-                if (!player.SwingingForMelee || (player.Position - enemy.Position).sqrMagnitude > releaseRadius * releaseRadius)
-                    enemy.InSwingContact = false;
                 if (separation >= strikeRadius * strikeRadius || !arena.ClearPath(player.Position, enemy.Position))
                     continue;
 
@@ -593,13 +584,8 @@ namespace Bloom
                     enemy.LastDashStrike = player.StrikeId;
                     enemy.ContactDelay = Mathf.Max(enemy.ContactDelay, .3f);
                     if (enemy.LastCloseRangeHitStep != simulationStep)
-                    {
-                        PlayerSwingHit = true;
                         DamageEnemy(i, 3 + Mathf.Min(Level / 4, 2));
-                    }
                 }
-                else if (hammerEquipped && player.SwingingForMelee && TrySwingMelee(i, enemy))
-                    continue;
                 else if (separation < touchRadius * touchRadius && enemy.ContactDelay <= 0f)
                 {
                     enemy.ContactDelay = .75f;
@@ -618,31 +604,6 @@ namespace Bloom
                 enemy.Waypoint = arena.Street.NextWaypoint(enemy.Position, player.Position, enemy.Radius);
             }
             return (enemy.Waypoint - player.Position).sqrMagnitude < 1.25f ? null : enemy.Waypoint;
-        }
-
-        private bool TrySwingMelee(int index, Enemy enemy)
-        {
-            if (enemy.InSwingContact)
-                return false;
-
-            enemy.InSwingContact = true;
-            if (time < enemy.NextSwingMelee)
-                return false;
-
-            float recovery = MeleeRecovery();
-            enemy.NextSwingMelee = time + recovery;
-            enemy.ContactDelay = Mathf.Max(enemy.ContactDelay, .3f);
-            if (enemy.LastCloseRangeHitStep == simulationStep)
-                return true;
-
-            // Passing several targets in one step is a single visible strike.
-            if (!PlayerMeleeHit)
-                StartMelee(player.Position - player.PreviousPosition, heavyMelee ? 1.1f : 1.25f);
-            meleeCooldown = Mathf.Max(meleeCooldown, recovery);
-            PlayerSwingHit = true;
-            PlayerAutomaticMeleeHit = true;
-            HitMelee(index, MeleeDamage);
-            return true;
         }
 
         private Vector2? NextGate(int enemyArea, int playerArea)
@@ -844,7 +805,12 @@ namespace Bloom
         private void StrikeMelee()
         {
             const float closeGrace = .29f;
-            StartMelee(player.Aim, MeleeReach);
+            meleeBuffer = 0f;
+            meleeTime = MeleeFlashDuration;
+            meleeVisualReach = MeleeReach;
+            meleeDirection = player.Aim;
+            PlayerSwung = true;
+            Cue?.Invoke(BloomCue.Melee);
             meleeCooldown = MeleeRecovery();
             int damage = MeleeDamage;
             float arcCosine = Tuning.MeleeArcCosine;
@@ -873,18 +839,6 @@ namespace Bloom
             float baseDelay = heavyMelee ? Tuning.HeavyRecovery : Tuning.LightRecovery;
             float fastest = Mathf.Min(baseDelay, heavyMelee ? .44f : .29f);
             return Mathf.Max(fastest, baseDelay - (Level - 1) * .011f) / weaponBoost;
-        }
-
-        private void StartMelee(Vector2 direction, float visualReach)
-        {
-            meleeBuffer = 0f;
-            meleeTime = MeleeFlashDuration;
-            meleeVisualReach = visualReach;
-            meleeDirection = direction.sqrMagnitude > .00001f ? direction.normalized : Vector2.right;
-            bool alreadySwung = PlayerSwung;
-            PlayerSwung = true;
-            if (!alreadySwung)
-                Cue?.Invoke(BloomCue.Melee);
         }
 
         private void TryHitWithHook()

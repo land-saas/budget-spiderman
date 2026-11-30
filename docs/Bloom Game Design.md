@@ -38,17 +38,18 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Dash toward aim | Space | A |
 | Fire the grappling hook and build momentum after latching | Hold left mouse button | Hold RT or RB |
 | Release the rope and carry tangential speed | Release grapple | Release grapple |
-| Swing the main-hand Hammer | F or right mouse button | Y |
-| Fire the equipped Shotgun | Q | LT |
+| Strike with the equipped Hammer during play | Tap F or right mouse button | Tap Y |
+| Fire the equipped Shotgun during play | Tap Q | Tap LT |
 | Open a case, take revealed gear, or board | E | X |
 | Inventory | I | Right stick click |
 | Lift or place a part in inventory | Space or mouse | A |
-| Rotate a held part | R or right mouse button | Y |
+| Rotate a held part in inventory | R or right mouse button | Y |
 | Switch between backpack and stash | Tab | X |
 | Area map after unlock | M | LB |
 | Pause or back out | Esc | Start or B, depending on screen |
+| Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
-Swinging into an enemy can trigger the equipped Hammer automatically. Aimed Hammer attacks and dash hits give the player other close-range options. Packing the Shotgun uses both hands and puts the Hammer away. The Shotgun gets its own fire input and recovery timer. Stash it to bring the Hammer back. The hook can hit the first enemy along its flight path and still attach afterward. Houses block ranged attacks.
+The Hammer needs a fresh press for each strike, including during a swing or after releasing the rope. The Shotgun also needs a fresh press for each shot and has its own recovery timer. Packing the Shotgun uses both hands by default. Stash it to bring the Hammer back. The player can still aim a dash to hit on contact or fire the hook to hit the first enemy along its flight path. A hook can still attach after hitting an enemy. Houses block ranged attacks.
 
 ## Balance baseline
 
@@ -113,6 +114,7 @@ Use this table at each balance pass. Keep the acceptance checks visible, then re
 | Milestone | State | Acceptance checks |
 | --- | --- | --- |
 | Core run | Implemented | Start in Crosswind, kill enemies, collect their drops, verify the transport stays locked at nine, then extract at ten and retry from a loss. |
+| Weapon inputs | Implemented | Check a grounded Hammer strike and a mid-swing strike. Hold each attack input through recovery and confirm a single attack before a fresh press. Check that Y rotates in inventory and dash and hook contact still deal damage. |
 | Gear and progression | Implemented | Earn and rotate a bag patch, pack all four gear types across test layouts, verify rank and links, verify the Shotgun takes both hands, stash it to restore Hammer attacks, and verify that healing clamps at 100 HP. |
 | Readability and feel pass | Next | Check the first minute with a new player. Record where they miss the rope latch, fuel prompt, case interaction, stash, or extraction. Test mouse and controller separately. |
 | Balance pass | Planned | Test different seeds and loadouts. Record time to ten fuel, kills, drops collected, repairs spent, and cause of death. Change one tuning group per pass and play the same seeds again. |

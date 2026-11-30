@@ -11,24 +11,24 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Walk and steer in Crosswind | WASD or arrows | Left stick |
 | Dash toward aim | Space | A |
 | Aim | Mouse | Right stick |
-| Manual melee strike (press or hold) | F or right click | Y |
-| Fire a packed shotgun in the aim direction | Q | LT |
+| Strike with the equipped Hammer during play | Tap F or right click | Tap Y |
+| Fire the equipped Shotgun during play | Tap Q | Tap LT |
 | Fire the rope in the aimed direction and hold through the swing | Hold left mouse button | Hold RT or RB |
 | Open a case, then take its contents | E | X |
 | Board inside the extraction ring | E | X |
 | Pause | Esc | Start |
 | Open or close inventory | I | Right stick click |
 | Move a held module or bag patch | WASD, arrows, or mouse | Left stick or D-pad |
-| Rotate a held module or bag patch | R or right click | Y |
+| Rotate a held module or bag patch in inventory | R or right click | Y |
 | Switch backpack and stash focus | Tab | X |
 | Open or close the area map after unlocking it | M | LB |
-| Change melee style after unlocking the heavy strike | Tab | Y |
+| Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
 Aim and press grapple to fire the hook in that direction. In Crosswind, the hook catches wherever it reaches a house edge. It deals 1 damage to the first enemy it hits and can still latch on the same throw. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
 
 Crosswind keeps its streets and landmarks between runs. Building frontages, equipment cases, and enemy fuel drops vary with the seed. The **Minimap** adds a small HUD map. The **Area Map** opens a larger view of Crosswind with discovered drops and cases. Find both tools in equipment cases to unlock them for future runs.
 
-Every run starts with a hammer in the main hand. Swing through enemies to strike automatically, including just after letting go of the rope, or aim and strike manually at close range. A dash can also hit on contact. Enemy kills award XP immediately and show it as yellow dots.
+Every run starts with a Hammer in the main hand. Aim a strike at close range while running, swinging, or after releasing the rope. Each Hammer strike and Shotgun shot takes a fresh press. An aimed dash can hit on contact. Enemy kills award XP immediately and show it as yellow dots.
 
 Each enemy kill has a **5%** chance to drop **one fuel**. Move through the gold marker to collect it. Collect **10 fuel**, reach the Depot, and press **E** or **X** inside the extraction ring to win. Enemies enter from off-screen and keep coming until you board.
 

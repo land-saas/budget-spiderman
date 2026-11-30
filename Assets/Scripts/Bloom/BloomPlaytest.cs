@@ -349,7 +349,7 @@ namespace Bloom
                             caughtAt = i;
                         }
                         if (player.CurrentAnchor != pivot) break;
-                        if (i - caughtAt < 32 || !player.SwingingForMelee ||
+                        if (i - caughtAt < 32 || !player.SwingMomentumActive ||
                             Vector2.Distance(trace[i - 24], player.Position) < 1.45f ||
                             !arena.Street.Walkable(player.Position, .44f)) continue;
                         hook = candidate;
@@ -395,26 +395,48 @@ namespace Bloom
 
             game.StartRun(seed);
             bool attackedOnEmptySwing = false;
-            for (int i = 0; i <= contactTick - 24; i++)
+            for (int i = 0; i <= contactTick; i++)
             {
                 StepStreet(steer, hook, rope: true);
                 attackedOnEmptySwing |= combat.PlayerSwung;
             }
             Check(!attackedOnEmptySwing, "An empty street swing does not attack");
+            bool movingOnRope = player.Attached && player.SwingMomentumActive;
+            combat.AddTestRiser(player.Position);
+            int enemyHealth = combat.TestEnemyHealth(0);
+            StepStreet(steer, hook, rope: true);
+            Check(movingOnRope && player.Health < player.MaxHealth && !combat.PlayerSwung &&
+                !combat.PlayerMeleeHit && !combat.MeleeActive &&
+                combat.Kills == 0 && combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == enemyHealth,
+                "Swinging into an enemy without an attack press leaves its health unchanged");
+
+            game.StartRun(seed);
+            for (int i = 0; i <= contactTick - 24; i++) StepStreet(steer, hook, rope: true);
             combat.AddTestRiser(target);
+            bool pressedHammer = false;
             for (int i = contactTick - 23; i <= contactTick + 8; i++)
             {
-                StepStreet(steer, hook, rope: true);
-                if (combat.PlayerAutomaticMeleeHit) break;
+                Vector2 enemyPosition = combat.NearestEnemyPosition ?? target;
+                pressedHammer = player.Attached && Vector2.Distance(player.Position, enemyPosition) < combat.MeleeReach - .20f &&
+                    arena.ClearPath(player.Position, enemyPosition);
+                StepStreet(steer, pressedHammer ? enemyPosition : hook, rope: true, melee: pressedHammer);
+                if (pressedHammer) break;
             }
-            Check(player.Attached && combat.PlayerAutomaticMeleeHit && combat.MeleeActive && combat.Kills == 1,
-                "A roof-edge swing kills an enemy automatically with no manual attack input");
+            Check(pressedHammer && player.Attached && combat.PlayerMeleeHit && combat.MeleeActive && combat.Kills == 1,
+                "Pressing attack while attached strikes an aimed enemy with the hammer");
             game.UpdateCamera(0f);
             bool hammerShown = Array.Exists(game.GetComponentsInChildren<SpriteRenderer>(), renderer =>
                 renderer.enabled && renderer.transform.parent?.name == "Hammer swing" &&
                 renderer.sprite == BloomItemArt.SpriteFor(BloomItem.Hammer, game.Theme));
-            Check(hammerShown, "Automatic swing melee shows the equipped hammer sprite");
+            Check(hammerShown, "The manual aerial strike shows the equipped hammer sprite");
             yield return Capture("Bloom-street-swing.png");
+            bool repeatedAttack = false;
+            for (int i = 0; i < 84; i++)
+            {
+                StepStreet(steer, hook, rope: true);
+                repeatedAttack |= combat.PlayerSwung;
+            }
+            Check(combat.MeleeReady && !repeatedAttack, "One attack press does not repeat after the hammer recovers");
 
             game.StartRun(seed);
             for (int i = 0; i <= contactTick; i++) StepStreet(steer, hook, rope: true);
@@ -422,7 +444,7 @@ namespace Bloom
             Check(player.CurrentAnchor == pivot && RopeHookPresented(pivot),
                 "An attached town grapple keeps its visible hook at the facade endpoint");
             StepStreet(steer, hook);
-            Check(!player.Attached && player.SwingingForMelee && Vector2.Dot(velocity, player.Velocity) > velocity.sqrMagnitude * .7f,
+            Check(!player.Attached && player.SwingMomentumActive && Vector2.Dot(velocity, player.Velocity) > velocity.sqrMagnitude * .7f,
                 "Releasing a town grapple carries swing momentum down the street");
             Check(RopeHookPresented(null), "Releasing a town grapple hides the hook and rope");
             game.Pause();
