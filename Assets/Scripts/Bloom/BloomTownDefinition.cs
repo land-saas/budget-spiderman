@@ -68,10 +68,12 @@ namespace Bloom
         public float[] AreaEdges = DefaultAreaEdges();
         public Vector2[] Landmarks = DefaultLandmarks();
 
-        [Header("Buildings and hooks")]
+        [Header("Buildings and grapple guides")]
         public Building[] Buildings = DefaultBuildings();
         public bool GenerateFrontages = true;
+        [Tooltip("Show suggested aim points on houses. House edges remain attachable either way.")]
         public bool GenerateAnchors = true;
+        [Tooltip("Extra point anchors used when generated guides are off.")]
         public Vector2[] CustomAnchors = Array.Empty<Vector2>();
 
         [Header("Scavenging")]

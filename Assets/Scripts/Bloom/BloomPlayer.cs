@@ -16,6 +16,7 @@ namespace Bloom
         private const float DividerRadius = Radius + .0375f;
         private const float DividerSkin = .002f;
         private const float DividerRebound = .32f;
+        private const float MinimumAnchorDistanceSquared = .08f * .08f;
 
         private readonly Transform model;
         private readonly BloomShape capsule;
@@ -565,7 +566,19 @@ namespace Bloom
                 return;
             }
 
-            bool blocked = !CanExtendRope(arena, from, from + shotDirection * advance, reachSquared);
+            Vector2? closest = null;
+            bool reachesFacade = false;
+            if (arena.Street != null && arena.Street.TryFindHouseEdge(from, from + shotDirection * advance,
+                out float fraction, StreetAirborne ? (Position, MinimumAnchorDistanceSquared) : null))
+            {
+                reachesFacade = true;
+                advance *= fraction;
+                Vector2 facade = from + shotDirection * advance;
+                if (CanLatchToFacade(arena.Street, from, facade, reachSquared))
+                    closest = facade;
+            }
+
+            bool blocked = !closest.HasValue && !CanExtendRope(arena, from, from + shotDirection * advance, reachSquared);
             float clearDistance = advance;
             if (blocked)
             {
@@ -582,14 +595,13 @@ namespace Bloom
                 }
             }
 
-            Vector2? closest = null;
-            float firstHit = clearDistance + .0001f;
+            float firstHit = closest.HasValue ? advance : clearDistance + .0001f;
             float radiusSquared = Grapple.LatchRadius * Grapple.LatchRadius;
-            foreach (Vector2 candidate in arena.Anchors)
+            foreach (Vector2 candidate in arena.Street?.PointAnchors ?? arena.Anchors)
             {
                 Vector2 fromPlayer = candidate - Position;
                 Vector2 fromOrigin = candidate - shotOrigin;
-                if (fromPlayer.sqrMagnitude > reachSquared || fromPlayer.sqrMagnitude < .08f * .08f ||
+                if (fromPlayer.sqrMagnitude > reachSquared || fromPlayer.sqrMagnitude < MinimumAnchorDistanceSquared ||
                     fromOrigin.sqrMagnitude > reachSquared || Vector2.Dot(fromOrigin, shotDirection) <= 0f)
                     continue;
 
@@ -625,8 +637,21 @@ namespace Bloom
 
             shotDistance += clearDistance;
             RopeTipPosition = shotOrigin + shotDirection * shotDistance;
-            if (blocked || shotDistance >= range - .0001f)
+            if (blocked || reachesFacade || shotDistance >= range - .0001f)
                 CancelRopeShot();
+        }
+
+        private bool CanLatchToFacade(BloomStreetLayout street, Vector2 from, Vector2 facade, float reachSquared)
+        {
+            float distanceSquared = (facade - Position).sqrMagnitude;
+            if (distanceSquared < MinimumAnchorDistanceSquared || distanceSquared > reachSquared ||
+                !street.ClearPath(from, facade, ignoreRoofs: true) ||
+                !street.ClearPath(Position, facade, ignoreRoofs: true))
+                return false;
+
+            // The exact endpoint touches solid roof. Check for occlusion just before that endpoint.
+            Vector2 approach = Vector2.MoveTowards(facade, Position, .002f);
+            return StreetAirborne || street.ClearPath(Position, approach);
         }
 
         private bool CanExtendRope(BloomArena arena, Vector2 from, Vector2 tip, float reachSquared) =>

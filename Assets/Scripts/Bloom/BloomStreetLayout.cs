@@ -45,6 +45,7 @@ namespace Bloom
         public Vector2[] Lake { get; }
         public Vector2[] Hillside { get; }
         public Vector2[] Anchors { get; }
+        public Vector2[] PointAnchors { get; }
         public Vector2[] CacheSites { get; }
         public Vector2[] SupplySites { get; }
         public Vector2[] Landmarks { get; }
@@ -116,7 +117,9 @@ namespace Bloom
 
             Buildings = buildings.ToArray();
             obstacles = occupied.ToArray();
-            Anchors = !hasDefinition || definition.GenerateAnchors ? MakeAnchors() : CopyPoints(definition.CustomAnchors);
+            bool generateMarkers = !hasDefinition || definition.GenerateAnchors;
+            PointAnchors = generateMarkers ? Array.Empty<Vector2>() : CopyPoints(definition.CustomAnchors);
+            Anchors = generateMarkers ? MakeAnchors() : PointAnchors;
         }
 
         private static float Dimension(float value, float fallback)
@@ -225,6 +228,46 @@ namespace Bloom
 
         public bool ClearPath(Vector2 start, Vector2 end, bool ignoreRoofs = false)
             => SegmentClear(start, end, 0f, ignoreRoofs);
+
+        public bool TryFindHouseEdge(Vector2 start, Vector2 end, out float fraction,
+            (Vector2 Center, float RadiusSquared)? ignoreWithin = null)
+        {
+            Vector2 motion = end - start;
+            Vector2 min = Vector2.Min(start, end);
+            Vector2 max = Vector2.Max(start, end);
+            fraction = 1f;
+            bool found = false;
+            for (int index = WaterFootprintCount; index < obstacles.Length; index++)
+            {
+                Footprint roof = obstacles[index];
+                if (max.x < roof.Bounds.xMin || min.x > roof.Bounds.xMax ||
+                    max.y < roof.Bounds.yMin || min.y > roof.Bounds.yMax)
+                    continue;
+
+                Vector2[] outline = roof.Outline;
+                for (int i = 0; i < outline.Length; i++)
+                {
+                    Vector2 first = outline[i];
+                    Vector2 edge = outline[(i + 1) % outline.Length] - first;
+                    float crossing = Cross(motion, edge);
+                    if (Mathf.Abs(crossing) <= .0000001f) continue;
+
+                    // A hook can approach either side of an edge when fired above a roof.
+                    Vector2 offset = first - start;
+                    float alongShot = Cross(offset, edge) / crossing;
+                    float alongEdge = Cross(offset, motion) / crossing;
+                    if (alongShot < 0f || alongShot > fraction || alongEdge < -.00001f || alongEdge > 1.00001f)
+                        continue;
+                    if (ignoreWithin is { } exclusion &&
+                        (start + motion * alongShot - exclusion.Center).sqrMagnitude < exclusion.RadiusSquared)
+                        continue;
+
+                    fraction = alongShot;
+                    found = true;
+                }
+            }
+            return found;
+        }
 
         public Vector2 Move(Vector2 from, Vector2 motion, float radius, bool ignoreRoofs = false)
         {

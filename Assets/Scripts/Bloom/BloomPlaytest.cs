@@ -99,7 +99,7 @@ namespace Bloom
                 "The same seed recreates caches, roof hooks and transport position");
             Check(arena.Anchors.Length > 0 && arena.Anchors.Length == arena.Street.Buildings.Length &&
                 arena.Street.Walkable(arena.Spawn, BloomPlayer.Radius),
-                "The opening town has a walkable spawn and one grapple hook per house");
+                "The opening town has a walkable spawn and one grapple guide per house");
 
             for (int i = 0; i < 480 && combat.Fuel == 0; i++)
                 Navigate(arena.CacheSites[0], travel: false);
@@ -360,6 +360,7 @@ namespace Bloom
             var arena = game.Arena;
             var combat = game.Combat;
             Vector2 hook = Vector2.zero;
+            Vector2 pivot = Vector2.zero;
             Vector2 steer = Vector2.zero;
             Vector2 target = Vector2.zero;
             int contactTick = -1;
@@ -380,12 +381,18 @@ namespace Bloom
                         player.SetTestStreetInput(direction, candidate, true);
                         player.Step(Tick, arena);
                         trace[i] = player.Position;
-                        if (player.CurrentAnchor != candidate)
+                        if (!player.Attached)
                         {
                             if (caughtAt >= 0 || !player.RopeInFlight) break;
                             continue;
                         }
-                        if (caughtAt < 0) caughtAt = i;
+                        if (caughtAt < 0)
+                        {
+                            if (!AnchorMatches(candidate)) break;
+                            pivot = player.CurrentAnchor.Value;
+                            caughtAt = i;
+                        }
+                        if (player.CurrentAnchor != pivot) break;
                         if (i - caughtAt < 32 || !player.SwingingForMelee ||
                             Vector2.Distance(trace[i - 24], player.Position) < 1.45f ||
                             !arena.Street.Walkable(player.Position, .44f)) continue;
@@ -451,7 +458,7 @@ namespace Bloom
             game.StartRun(seed);
             for (int i = 0; i <= contactTick; i++) StepStreet(steer, hook, rope: true);
             Vector2 velocity = player.Velocity;
-            Check(player.CurrentAnchor == hook && RopeHookPresented(hook),
+            Check(player.CurrentAnchor == pivot && RopeHookPresented(pivot),
                 "An attached town grapple keeps its visible hook at the facade endpoint");
             StepStreet(steer, hook);
             Check(!player.Attached && player.SwingingForMelee && Vector2.Dot(velocity, player.Velocity) > velocity.sqrMagnitude * .7f,
@@ -492,12 +499,13 @@ namespace Bloom
                         player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
                         player.SetTestStreetInput(Vector2.zero, anchor, false);
                         if (CatchRope(anchor, RoofTangent(start, anchor, direction)) == 0) continue;
+                        Vector2 pivot = player.CurrentAnchor.Value;
                         int entry = -1;
                         Vector2 entered = default;
                         for (int i = 0; i < 210; i++)
                         {
-                            FlyAroundRoof(anchor, direction);
-                            if (player.CurrentAnchor != anchor || !player.StreetAirborne) break;
+                            FlyAroundRoof(pivot, direction);
+                            if (player.CurrentAnchor != pivot || !player.StreetAirborne) break;
                             if (entry < 0 && !street.Walkable(player.Position, 0f))
                             {
                                 entry = i;
@@ -528,7 +536,8 @@ namespace Bloom
                 Check(false, "The same rooftop approach repeats its aimed catch");
                 yield break;
             }
-            for (int i = 0; i <= roofTick; i++) FlyAroundRoof(hook, turn);
+            Vector2 replayPivot = player.CurrentAnchor.Value;
+            for (int i = 0; i <= roofTick; i++) FlyAroundRoof(replayPivot, turn);
             yield return Capture("Bloom-rooftop-flight.png");
             player.SetTestStreetInput(Vector2.zero, hook, false);
             player.Step(Tick, arena);
@@ -563,36 +572,56 @@ namespace Bloom
             game.StartRun(seed);
             var arena = game.Arena;
             var player = game.Player;
+            var street = arena.Street;
             int reachable = 0;
-            bool longerRopeUsed = false;
-            float[] ranges = { 12.5f, 7.5f, 4.2f, 2f, 1.1f };
-            foreach (Vector2 hook in arena.Anchors)
+            bool distinctOnRotatedFace = false;
+            foreach (BloomStreetBuilding building in street.Buildings)
             {
                 bool grabbed = false;
-                foreach (float distance in ranges)
+                Vector2[] outline = building.Outline;
+                for (int i = 0; i < outline.Length; i++)
                 {
-                    for (int ray = 0; ray < 24; ray++)
+                    Vector2 edge = outline[(i + 1) % outline.Length] - outline[i];
+                    Vector2 normal = new Vector2(-edge.y, edge.x).normalized;
+                    int hits = 0;
+                    foreach (float t in new[] { .24f, .76f })
                     {
-                        float angle = ray * Mathf.PI / 12f;
-                        var radial = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-                        Vector2 start = hook + radial * distance;
-                        if (!arena.Street.Walkable(start, BloomPlayer.Radius) || !arena.ClearPath(start, hook)) continue;
+                        Vector2 target = outline[i] + edge * t;
+                        Vector2 start = target + normal * .9f;
+                        if (!street.Walkable(start, BloomPlayer.Radius) ||
+                            !street.ClearPath(start, target + normal * .015f)) continue;
                         player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
-                        player.SetTestStreetInput(Vector2.zero, hook, false);
-                        Vector2 aim = hook + new Vector2(-radial.y, radial.x) * .30f;
-                        if (CatchRope(hook, Vector2.zero, aim: aim) <= 1) continue;
+                        Vector2 aim = target - normal * .25f;
+                        TickGrapple(Vector2.zero, aim, false);
+                        if (CatchRope(target, Vector2.zero, aim: aim) <= 1 ||
+                            Vector2.Distance(target, player.CurrentAnchor.Value) > .015f) continue;
+                        Vector2 pivot = player.CurrentAnchor.Value;
+                        for (int tick = 0; tick < 8; tick++) TickGrapple(Vector2.zero, aim, true);
+                        if (player.CurrentAnchor != pivot || !RopeHookPresented(pivot)) continue;
                         grabbed = true;
-                        reachable++;
-                        longerRopeUsed |= distance > BloomPlayer.GrappleRange;
-                        break;
+                        hits++;
                     }
+                    distinctOnRotatedFace |= hits == 2 && Mathf.Abs(normal.x * normal.y) > .05f;
                     if (grabbed) break;
                 }
+                if (grabbed) reachable++;
             }
 
-            Check(reachable == arena.Anchors.Length && reachable > 0,
-                "An aimed throw can catch every house hook from open ground with a slightly offset ray");
-            Check(longerRopeUsed, "The town rope reaches hooks beyond the side-view range");
+            Check(reachable == street.Buildings.Length && reachable > 0,
+                $"Every house has an edge that catches a hook exactly where it lands ({reachable}/{street.Buildings.Length})");
+            Check(distinctOnRotatedFace, "Two throws at different points along one angled facade hold two distinct pivots");
+
+            Vector2[] firstRoof = street.Buildings[0].Outline;
+            Vector2 nearFace = Vector2.Lerp(firstRoof[0], firstRoof[1], .5f);
+            Vector2 farFace = Vector2.Lerp(firstRoof[2], firstRoof[3], .5f);
+            Vector2 across = (farFace - nearFace).normalized;
+            Vector2 nearStart = nearFace - across * .025f;
+            Vector2 farEnd = farFace + across * .30f;
+            Check(street.TryFindHouseEdge(nearStart, farEnd, out float near) &&
+                street.TryFindHouseEdge(nearStart, farEnd, out float far, (nearStart, .08f * .08f)) &&
+                Vector2.Distance(Vector2.Lerp(nearStart, farEnd, near), nearFace) < .015f &&
+                Vector2.Distance(Vector2.Lerp(nearStart, farEnd, far), farFace) < .015f,
+                "An airborne throw can pass an edge too close to hold and catch the far face");
         }
 
         private IEnumerator CheckFreelyAimedRope(int seed)
@@ -660,9 +689,12 @@ namespace Bloom
             {
                 player.EnterStop(behindRoof, player.MaxHealth, arena.Floor, streetMap: true);
                 TickGrapple(Vector2.zero, screened, false);
-                var blocked = MeasureMiss(behindRoof, screened);
-                Check(blocked.Flew && blocked.Cleared && blocked.Travel < Vector2.Distance(behindRoof, screened) - .45f,
-                    "A ground-level throw stops at a solid roof before the screened hook");
+                bool foundFace = arena.Street.TryFindHouseEdge(behindRoof, screened, out float contact);
+                Vector2 firstFace = Vector2.Lerp(behindRoof, screened, contact);
+                bool caughtFirst = foundFace && CatchRope(firstFace, Vector2.zero, aim: screened) > 1;
+                Check(caughtFirst && Vector2.Distance(player.CurrentAnchor.Value, firstFace) < .015f &&
+                    Vector2.Distance(screened, firstFace) > .45f,
+                    "A throw through a house catches its near edge ahead of the screened target");
                 TickGrapple(Vector2.zero, screened, false);
             }
         }
@@ -882,11 +914,14 @@ namespace Bloom
             for (int tick = 1; tick <= 60; tick++)
             {
                 TickGrapple(movement, aim ?? anchor, true, advanceRun);
-                if (player.Attached) return player.CurrentAnchor == anchor ? tick : 0;
+                if (player.Attached) return AnchorMatches(anchor) ? tick : 0;
                 if (!player.RopeInFlight) break;
             }
             return 0;
         }
+
+        private bool AnchorMatches(Vector2 expected) => game.Player.CurrentAnchor is Vector2 anchor &&
+            (game.Arena.IsStreetMap ? Vector2.Distance(anchor, expected) < .65f : anchor == expected);
 
         private void TickGrapple(Vector2 movement, Vector2 aim, bool held, bool advanceRun = false)
         {
@@ -924,22 +959,23 @@ namespace Bloom
             player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
             player.SetTestStreetInput(Vector2.zero, hook, false);
             bool caughtForTurn = CatchRope(hook, Vector2.right) > 0;
-            Vector2 lastRadial = (player.Position - hook).normalized;
+            Vector2 pivot = player.CurrentAnchor ?? hook;
+            Vector2 lastRadial = (player.Position - pivot).normalized;
             float turn = 0f;
             float furthestTurn = 0f;
             for (int i = 0; i < 128; i++)
             {
                 player.SetTestStreetInput(Vector2.right, hook, true);
                 player.Step(Tick, arena);
-                if (player.CurrentAnchor != hook) break;
-                Vector2 radial = (player.Position - hook).normalized;
+                if (player.CurrentAnchor != pivot) break;
+                Vector2 radial = (player.Position - pivot).normalized;
                 turn += Mathf.Atan2(lastRadial.x * radial.y - lastRadial.y * radial.x, Vector2.Dot(lastRadial, radial));
                 furthestTurn = Mathf.Max(furthestTurn, Mathf.Abs(turn));
                 lastRadial = radial;
             }
 
             Vector2 expected = player.SwingReleaseVelocity;
-            bool continuedOrbit = caughtForTurn && player.CurrentAnchor == hook && Mathf.Abs(turn) > Mathf.PI * .5f
+            bool continuedOrbit = caughtForTurn && player.CurrentAnchor == pivot && Mathf.Abs(turn) > Mathf.PI * .5f
                 && Mathf.Abs(turn) >= furthestTurn - .08f && expected.magnitude > 9f;
             player.SetTestStreetInput(Vector2.right, hook, false);
             player.Step(Tick, arena);
@@ -957,17 +993,18 @@ namespace Bloom
             player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
             player.SetTestStreetInput(Vector2.zero, hook, false);
             bool enteredHold = CatchRope(hook, Vector2.zero) > 0;
+            Vector2 pivot = player.CurrentAnchor ?? hook;
             for (int i = 0; i < holdTicks; i++)
             {
                 player.SetTestStreetInput(Vector2.zero, hook, true);
                 player.Step(Tick, arena);
             }
 
-            bool caught = enteredHold && player.CurrentAnchor == hook;
+            bool caught = enteredHold && player.CurrentAnchor == pivot;
             float charge = player.SwingCharge;
             Vector2 expected = player.SwingReleaseVelocity;
             float heldSpeed = player.Velocity.magnitude;
-            Vector2 radial = (player.Position - hook).normalized;
+            Vector2 radial = (player.Position - pivot).normalized;
             Vector2 launch = player.Position;
             player.SetTestStreetInput(Vector2.zero, hook, false);
             player.Step(Tick, arena);

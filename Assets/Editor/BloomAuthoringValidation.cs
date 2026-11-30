@@ -68,16 +68,13 @@ internal static class BloomAuthoringValidation
         if (layout.Roads.Length == 0) issues.Add("Add a road with at least two points.");
         if (layout.CacheSites.Length < settings.Fuel.TownQuota)
             issues.Add($"Add enough fuel locations to meet the quota of {settings.Fuel.TownQuota}.");
-        if (town.GenerateAnchors && layout.Anchors.Length != layout.Buildings.Length)
-            issues.Add("Some building footprints do not have a grapple hook.");
-
         CheckPoint(layout.Spawn, "Player spawn");
         CheckPoint(layout.Exit, "Transport exit");
         for (int i = 0; i < layout.CacheSites.Length; i++) CheckPoint(layout.CacheSites[i], $"Fuel location {i + 1}");
         for (int i = 0; i < layout.SupplySites.Length; i++) CheckPoint(layout.SupplySites[i], $"Equipment location {i + 1}");
-        for (int i = 0; i < layout.Anchors.Length; i++)
-            if (!CanReachHook(layout, layout.Anchors[i], settings.Street.Grapple.Reach))
-                issues.Add($"Grapple hook {i + 1} at {layout.Anchors[i]} has no clear sampled approach.");
+        for (int i = 0; i < layout.PointAnchors.Length; i++)
+            if (!CanReachHook(layout, layout.PointAnchors[i], settings.Street.Grapple.Reach))
+                issues.Add($"Custom anchor {i + 1} at {layout.PointAnchors[i]} has no clear sampled approach.");
         return issues;
 
         void CheckPoint(Vector2 point, string label)

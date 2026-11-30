@@ -19,7 +19,7 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Pause | Esc | Start |
 | Change melee style after unlocking the heavy strike | Tab | Y |
 
-Aim and press grapple to fire the hook in that direction. The flying hook deals 1 damage to the first enemy it hits and can still catch an anchor on the same throw. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
+Aim and press grapple to fire the hook in that direction. In Crosswind, the hook catches wherever it reaches a house edge. It deals 1 damage to the first enemy it hits and can still latch on the same throw. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
 
 Crosswind keeps its streets and landmarks between runs. Building frontages, fuel caches, and equipment vary with the seed. You can swing over houses and spot fuel beyond them. Pause to see the fuel you’ve discovered.
 
@@ -37,7 +37,7 @@ Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity 
 - **Bloom → Edit Gameplay Settings** opens the balance asset. Expand a section to edit walking, grappling, dash, enemy pacing and health, melee, or fuel and siphoning. The opening town and the later side-view stops have separate movement settings.
 - **Bloom → Edit Theme** opens the visual asset. Pick the solid camera color and interface colors. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
 
-Crosswind generates one grapple hook per house by default. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake hook positions for manual editing. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
+Crosswind displays one suggested aim point per house by default. The full outline of every house, including hand-placed houses, is grappleable. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake guide dots as extra point anchors. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
 
 To iterate on a repeatable layout, select the **Bloom** object in the scene and enable **Start At Town In Editor**. Use the same run seed in the town editor. Later maps still generate procedurally. Run **Bloom → Validate Town Layout** after moving boundaries, pickups, or hooks.
 

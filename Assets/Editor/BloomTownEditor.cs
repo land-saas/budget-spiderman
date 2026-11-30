@@ -134,7 +134,7 @@ internal sealed class BloomTownEditor : EditorWindow
         if (!string.IsNullOrEmpty(previewError))
             EditorGUILayout.HelpBox(previewError, MessageType.Warning);
         else if (preview != null)
-            EditorGUILayout.LabelField($"{preview.Buildings.Length} roofs · {preview.Anchors.Length} hooks", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField($"{preview.Buildings.Length} grappleable roofs · {preview.Anchors.Length} markers", EditorStyles.miniLabel);
 
         generationOpen = EditorGUILayout.Foldout(generationOpen, "Map bounds and generation", true);
         if (!generationOpen)
@@ -143,7 +143,7 @@ internal sealed class BloomTownEditor : EditorWindow
         DrawProperty(data, nameof(BloomTownDefinition.Height));
         DrawProperty(data, nameof(BloomTownDefinition.GenerateFrontages));
         DrawProperty(data, nameof(BloomTownDefinition.JitterLoot));
-        DrawProperty(data, nameof(BloomTownDefinition.GenerateAnchors));
+        EditorGUILayout.PropertyField(data.FindProperty(nameof(BloomTownDefinition.GenerateAnchors)), new GUIContent("Generate grapple guides"));
         EditorGUILayout.PropertyField(data.FindProperty(nameof(BloomTownDefinition.AreaEdges)), true);
         using (new EditorGUILayout.HorizontalScope())
         using (new EditorGUI.DisabledScope(preview == null))
@@ -163,7 +163,7 @@ internal sealed class BloomTownEditor : EditorWindow
                 data.Update();
             }
         }
-        EditorGUILayout.HelpBox("Baking copies the preview into editable entries. Roofs and hooks can be baked separately. Undo restores the previous entries and generation setting.", MessageType.None);
+        EditorGUILayout.HelpBox("Bake houses to edit their footprints. Bake hooks to turn guide dots into extra point anchors. All house edges catch the hook.", MessageType.None);
     }
 
     private void DrawSelection(SerializedObject data)
@@ -197,7 +197,7 @@ internal sealed class BloomTownEditor : EditorWindow
     private void DrawEntries(SerializedProperty items)
     {
         if (group == Group.Hooks && town.GenerateAnchors)
-            EditorGUILayout.HelpBox("Generated hooks are shown in the Scene view. Bake Preview Hooks to edit their positions, or add custom hooks here.", MessageType.Info);
+            EditorGUILayout.HelpBox("Guide dots show where to aim. Bake Preview Hooks to make editable point anchors.", MessageType.Info);
         if (group == Group.Buildings && town.GenerateFrontages)
             EditorGUILayout.HelpBox("Edit authored roofs here. Bake Preview Roofs to turn generated roofs into editable entries.", MessageType.Info);
 
