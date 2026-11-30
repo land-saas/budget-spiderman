@@ -12,6 +12,8 @@ namespace Bloom
         private const float RevealRange = 10.5f;
         private const float UseRange = 2.15f;
         private const int SlotCount = 2;
+        private const int ModuleCount = (int)BloomItem.Capacitor - (int)BloomItem.Reel + 1;
+        internal const int RepairCapacity = 3;
         private const string NavigationKey = "Bloom.NavigationTools";
 
         [Flags]
@@ -22,10 +24,9 @@ namespace Bloom
         private readonly BloomPlayer player;
         private readonly Func<bool> isPlaytest;
         private readonly BloomItem?[] installed = new BloomItem?[SlotCount];
-        private readonly int[] ranks = new int[SlotCount];
+        private readonly int[] ownedRanks = new int[ModuleCount];
         private Pickup[] supplies = Array.Empty<Pickup>();
         private Transform field;
-        private int nextReplacement;
         private Pickup nearby;
         private Maps? storedMaps;
         private Maps testMaps, deferredMaps;
@@ -50,9 +51,11 @@ namespace Bloom
         internal bool HasMiniMap => (UnlockedMaps & Maps.MiniMap) != 0;
         internal bool HasAreaMap => (UnlockedMaps & Maps.AreaMap) != 0;
         internal int EquipmentCount => (installed[0].HasValue ? 1 : 0) + (installed[1].HasValue ? 1 : 0);
-        internal float SwingBonus => Rank(BloomItem.Reel) * .13f;
-        internal float FireMultiplier => 1f + Rank(BloomItem.Coil) * .17f;
-        internal float DashMultiplier => 1f - Rank(BloomItem.Capacitor) * .18f;
+        internal int RepairKits { get; private set; }
+        internal bool CanUseRepair => RepairKits > 0 && player.Health > 0 && player.Health < player.MaxHealth;
+        internal float SwingBonus => EquippedRank(BloomItem.Reel) * .13f;
+        internal float FireMultiplier => 1f + EquippedRank(BloomItem.Coil) * .17f;
+        internal float DashMultiplier => 1f - EquippedRank(BloomItem.Capacitor) * .18f;
         private bool IsPlaytest => isPlaytest?.Invoke() == true;
         private Maps UnlockedMaps => IsPlaytest ? testMaps : PersistentMaps;
         private Maps PersistentMaps => storedMaps ??= (Maps)PlayerPrefs.GetInt(NavigationKey, 0);
@@ -68,8 +71,8 @@ namespace Bloom
         internal void ResetRun()
         {
             Array.Clear(installed, 0, SlotCount);
-            Array.Clear(ranks, 0, SlotCount);
-            nextReplacement = 0;
+            Array.Clear(ownedRanks, 0, ModuleCount);
+            RepairKits = 0;
             deferredMaps = Maps.None;
         }
 
@@ -119,22 +122,49 @@ namespace Bloom
                 BloomItem item = nearby.Item;
                 if (MapFor(item) != Maps.None)
                     return (CanUse(item) ? "UNLOCK " : "UNLOCKED  •  ") + Name(item).ToUpperInvariant();
+                if (item == BloomItem.Repair)
+                    return CanUse(item) ? $"TAKE REPAIR KIT  •  {RepairKits}/{RepairCapacity}" : "REPAIR KIT  •  BAG FULL";
+                string name = Name(item).ToUpperInvariant();
                 if (!CanUse(item))
-                    return item == BloomItem.Repair ? "REPAIR  •  SUIT FULL" : Name(item).ToUpperInvariant() + "  •  MAX RANK";
-                if (item == BloomItem.Repair) return "REPAIR +2";
-                int rank = Rank(item);
-                if (rank > 0) return Name(item).ToUpperInvariant() + "  II";
-                int slot = InstallSlot();
-                return installed[slot] is BloomItem replaced
-                    ? "SWAP " + Name(replaced).ToUpperInvariant() + " FOR " + Name(item).ToUpperInvariant()
-                    : "EQUIP " + Name(item).ToUpperInvariant() + "   •   " + Effect(item);
+                    return name + "  •  MAX RANK";
+                if (OwnedRank(item) > 0) return "UPGRADE " + name + "  II";
+                string action = EquipmentCount < SlotCount ? "EQUIP " : "CARRY ";
+                return action + name + "   •   " + Description(item).ToUpperInvariant();
             }
         }
 
         internal bool NearbyCanInteract => nearby != null && (!nearby.Opened || CanUse(nearby.Item));
 
         internal BloomItem? At(int slot) => installed[slot];
-        internal int RankAt(int slot) => ranks[slot];
+        internal int RankAt(int slot) => installed[slot] is BloomItem item ? OwnedRank(item) : 0;
+
+        internal int OwnedRank(BloomItem item)
+        {
+            int index = ModuleIndex(item);
+            return index >= 0 && index < ModuleCount ? ownedRanks[index] : 0;
+        }
+
+        internal bool IsEquipped(BloomItem item) => Array.IndexOf(installed, (BloomItem?)item) >= 0;
+
+        internal bool ToggleEquipped(BloomItem item)
+        {
+            if (OwnedRank(item) == 0) return false;
+            int slot = Array.IndexOf(installed, (BloomItem?)item);
+            if (slot >= 0)
+            {
+                installed[slot] = null;
+                return true;
+            }
+            return TryEquip(item);
+        }
+
+        internal bool UseRepair()
+        {
+            if (!CanUseRepair) return false;
+            player.Restore(2);
+            RepairKits--;
+            return true;
+        }
 
         internal Vector2? PositionAt(int index, bool discoveredOnly)
         {
@@ -178,19 +208,12 @@ namespace Bloom
             if (map != Maps.None)
                 UnlockMap(map);
             else if (item == BloomItem.Repair)
-                player.Restore(2);
+                RepairKits++;
             else
             {
-                int slot = Array.IndexOf(installed, (BloomItem?)item);
-                if (slot >= 0)
-                    ranks[slot]++;
-                else
-                {
-                    slot = InstallSlot();
-                    installed[slot] = item;
-                    ranks[slot] = 1;
-                    nextReplacement = (slot + 1) % SlotCount;
-                }
+                int index = ModuleIndex(item);
+                ownedRanks[index]++;
+                if (ownedRanks[index] == 1) TryEquip(item);
             }
             nearby.Used = true;
             UsedCount++;
@@ -233,28 +256,31 @@ namespace Bloom
             BloomItem.Capacitor => "Capacitor",
             BloomItem.MiniMap => "Minimap",
             BloomItem.AreaMap => "Area Map",
-            _ => "Repair"
+            _ => "Repair Kit"
         };
 
-        private static string Effect(BloomItem kind) => kind switch
+        internal static string Description(BloomItem kind) => kind switch
         {
-            BloomItem.Reel => "SWING POWER",
-            BloomItem.Coil => "ATTACK SPEED",
-            _ => "DASH RECHARGE"
+            BloomItem.Reel => "Swing power",
+            BloomItem.Coil => "Attack speed",
+            BloomItem.Capacitor => "Faster dash recharge",
+            BloomItem.Repair => "Restores 2 suit health",
+            BloomItem.MiniMap => "Shows nearby discoveries",
+            BloomItem.AreaMap => "Shows the whole stop",
+            _ => string.Empty
         };
 
-        private int Rank(BloomItem item)
-        {
-            int slot = Array.IndexOf(installed, (BloomItem?)item);
-            return slot >= 0 ? ranks[slot] : 0;
-        }
+        private static int ModuleIndex(BloomItem item) => (int)item - (int)BloomItem.Reel;
+
+        private int EquippedRank(BloomItem item) => IsEquipped(item) ? OwnedRank(item) : 0;
 
         private bool CanUse(BloomItem item) => item switch
         {
-            BloomItem.Repair => player.Health > 0 && player.Health < player.MaxHealth,
+            BloomItem.Repair => RepairKits < RepairCapacity,
             BloomItem.MiniMap => !HasMiniMap,
             BloomItem.AreaMap => !HasAreaMap,
-            _ => Rank(item) < 2
+            BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor => OwnedRank(item) < 2,
+            _ => false
         };
 
         private static Maps MapFor(BloomItem item) => item switch
@@ -264,10 +290,12 @@ namespace Bloom
             _ => Maps.None
         };
 
-        private int InstallSlot()
+        private bool TryEquip(BloomItem item)
         {
-            int empty = Array.IndexOf(installed, null);
-            return empty < 0 ? nextReplacement : empty;
+            int slot = Array.IndexOf(installed, null);
+            if (slot < 0) return false;
+            installed[slot] = item;
+            return true;
         }
 
         private Pickup BuildCase(Transform root, Vector2 position, BloomItem kind)

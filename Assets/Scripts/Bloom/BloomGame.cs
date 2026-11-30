@@ -5,13 +5,17 @@ namespace Bloom
     [DisallowMultipleComponent]
     public sealed class BloomGame : MonoBehaviour
     {
-        internal enum Phase { Title, Route, Playing, Paused, Departing, Lost, Won, Map }
+        internal enum Phase { Title, Route, Playing, Paused, Departing, Lost, Won, Map, Inventory }
 
         private const float Tick = 1f / 120f;
         private const float TakeoffDuration = 2.1f;
         private const float TransferDuration = 1.05f;
         internal const float ExitRange = 3.25f;
         private const float BoardBuffer = .24f;
+        private static readonly BloomItem[] InventoryItems =
+        {
+            BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor, BloomItem.Repair, BloomItem.MiniMap, BloomItem.AreaMap
+        };
 
         [Header("Project Assets")]
         [SerializeField, Tooltip("Edit the theme asset to change colors and visual prefabs.")]
@@ -42,6 +46,7 @@ namespace Bloom
         private float announcementTime;
         private BloomCue announcement;
         private Phase mapReturnState;
+        private Phase inventoryReturnState;
         private bool muted;
         private float swingBoost;
         private float weaponBoost;
@@ -58,6 +63,9 @@ namespace Bloom
         internal Phase State { get; private set; }
         internal int LegIndex { get; private set; }
         internal int RouteSelection { get; private set; }
+        internal int InventorySelection { get; private set; }
+        internal static int InventoryItemCount => InventoryItems.Length;
+        internal static BloomItem InventoryItemAt(int index) => InventoryItems[index];
         internal BloomStopKind Stop { get; private set; }
         internal float Elapsed { get; private set; }
         internal bool Muted => muted;
@@ -127,6 +135,11 @@ namespace Bloom
             Player.ReadInput(view);
             if (State == Phase.Playing)
             {
+                if (Player.InventoryPressed || ui.MousePressOnInventory())
+                {
+                    OpenInventory();
+                    return;
+                }
                 if (Gear.HasAreaMap && (Player.MapPressed || ui.MousePressOnMap()))
                 {
                     OpenMap();
@@ -161,13 +174,26 @@ namespace Bloom
             }
             else if (State == Phase.Paused)
             {
-                if (Player.MapPressed && Gear.HasAreaMap) OpenMap();
+                if (Player.InventoryPressed) OpenInventory();
+                else if (Player.MapPressed && Gear.HasAreaMap) OpenMap();
                 else if (Player.ConfirmPressed || Player.PausePressed) Resume();
                 else if (Player.BackPressed) ShowTitle();
             }
             else if (State == Phase.Map)
             {
                 if (Player.MapPressed || Player.PausePressed || Player.BackPressed) CloseMap();
+            }
+            else if (State == Phase.Inventory)
+            {
+                if (Player.InventoryPressed || Player.PausePressed || Player.BackPressed)
+                    CloseInventory();
+                else
+                {
+                    if (Player.MenuDirection != 0)
+                        InspectInventory((InventorySelection + Player.MenuDirection + InventoryItemCount) % InventoryItemCount);
+                    if (Player.ConfirmPressed)
+                        ActivateInventoryItem();
+                }
             }
             else if (Player.ConfirmPressed)
                 StartRun();
@@ -201,6 +227,7 @@ namespace Bloom
             swingBoost = 0f;
             weaponBoost = 1f;
             Gear.ResetRun();
+            InventorySelection = 0;
             ApplyRunBonuses();
             LegIndex = 0;
             ShowRoute();
@@ -275,7 +302,7 @@ namespace Bloom
 
         internal void OpenMap()
         {
-            if (!Gear.HasAreaMap || (State != Phase.Playing && State != Phase.Paused)) return;
+            if (!Gear.HasAreaMap || State is not (Phase.Playing or Phase.Paused or Phase.Inventory)) return;
             mapReturnState = State;
             Pause();
             State = Phase.Map;
@@ -284,8 +311,46 @@ namespace Bloom
         internal void CloseMap()
         {
             if (State != Phase.Map) return;
-            State = Phase.Paused;
-            if (mapReturnState == Phase.Playing) Resume();
+            Player.ClearInput();
+            State = mapReturnState;
+        }
+
+        internal void OpenInventory()
+        {
+            if (State is not (Phase.Playing or Phase.Paused)) return;
+            inventoryReturnState = State;
+            Pause();
+            State = Phase.Inventory;
+        }
+
+        internal void CloseInventory()
+        {
+            if (State != Phase.Inventory) return;
+            Player.ClearInput();
+            State = inventoryReturnState;
+        }
+
+        internal void InspectInventory(int index)
+        {
+            if (State == Phase.Inventory && index >= 0 && index < InventoryItemCount)
+                InventorySelection = index;
+        }
+
+        internal void ActivateInventoryItem()
+        {
+            if (State != Phase.Inventory) return;
+            BloomItem item = InventoryItemAt(InventorySelection);
+            if (item == BloomItem.AreaMap)
+                OpenMap();
+            else if (item == BloomItem.Repair)
+            {
+                if (Gear.UseRepair()) sound.Play(BloomCue.Fuel);
+            }
+            else if (Gear.ToggleEquipped(item))
+            {
+                ApplyRunBonuses();
+                sound.Play(BloomCue.Dock);
+            }
         }
 
         internal void ToggleSound()

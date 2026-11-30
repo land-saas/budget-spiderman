@@ -13,10 +13,11 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Manual melee strike (press or hold) | F or right click | Y |
 | Fire the rope in the aimed direction and hold through the swing | Hold left mouse button | Hold RT or RB |
 | Start siphoning a marked fuel reserve | E | X |
-| Open a case, then equip or use its contents | E | X |
+| Open a case, then take its contents | E | X |
 | Board inside the extraction ring | E | X |
 | Choose a route stop | A / D or arrows, then Space | Left stick, then A |
 | Pause | Esc | Start |
+| Open or close inventory | I | Right stick click |
 | Open or close the area map after unlocking it | M | LB |
 | Change melee style after unlocking the heavy strike | Tab | Y |
 
@@ -28,7 +29,9 @@ Swing through enemies to strike automatically, including just after letting go o
 
 Pass through solid gold fuel markers to collect them. In town, a gold ring marks a reserve. Land nearby and press **E** or **X** to start siphoning, then stay within reach until it fills. Gather four fuel to unlock the transport. Enemies enter from off-screen and keep coming until you board, so weigh another equipment case against leaving with what you have.
 
-Press **E** beside a closed case to reveal its item, then press **E** again to use it. Cases contain a Repair kit, Reel for more swing power, Coil for faster attacks, or Capacitor for a shorter dash cooldown. You can install two parts, and a matching part improves it to rank II. Equipment, health, and stop rewards carry forward. A completed trip unlocks the heavy strike.
+Press **E** beside a closed case to reveal its item, then press **E** again to take it. Reel boosts swing power, Coil speeds up attacks, and Capacitor shortens the dash cooldown. The first two modules equip automatically. Spare modules stay in your bag, and a matching part upgrades it to rank II. Carry up to three repair kits and use one from inventory to restore two suit health.
+
+Open **Inventory** from the HUD or pause menu, or press **I**. Select a card with the mouse, **A/D**, arrow keys, or the controller stick or D-pad. Use the shown action or press **Space / A**. Unequip a module to make room, or open the unlocked Area Map from its card. Items and repairs carry between stops and reset on a new trip. Map unlocks carry between trips. A completed trip unlocks the heavy strike.
 
 ## Edit the Unity project
 
@@ -47,5 +50,7 @@ Author visual prefabs around their origin, with a roughly one-unit footprint in 
 Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**.
 
 Regular Risers and Skimmers use Bloom’s overhead zombie sprites. To try optional local art, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). Use a local theme copy with the Riser and Skimmer prefab fields cleared to preview the imported sprites. The importer saves the art in Git-ignored folders.
+
+Choose **Bloom → Import Local UI Buttons…** and select `Freebuttons.zip` to use ToffeeCraft’s retro button skin. The importer saves the sheet in a Git-ignored folder, and the repository ships with Bloom’s built-in button style. [ToffeeCraft UI pack and license](https://toffeecraft.itch.io/ui)
 
 The UI uses Andrew Gleeson’s unmodified MGS1 Codec and MGS1 HUD fonts under CC BY-SA 4.0. [Font pack](https://gleeson.itch.io/mgs1-fonts) · [License](https://creativecommons.org/licenses/by-sa/4.0/) · [Included credits](Assets/StreamingAssets/Bloom%20Font%20Credits.txt)

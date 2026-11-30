@@ -10,6 +10,7 @@ namespace Bloom
         private Color Guide => game.Theme.Guide;
         private Color Alarm => game.Theme.Warning;
         private readonly BloomGame game;
+        private readonly BloomButtonArt buttonArt = new();
         private readonly Texture2D disc;
         private readonly Texture2D ring;
         private readonly Font fallbackFont;
@@ -58,6 +59,9 @@ namespace Bloom
                 case BloomGame.Phase.Map:
                     AreaMap();
                     break;
+                case BloomGame.Phase.Inventory:
+                    Inventory();
+                    break;
                 case BloomGame.Phase.Lost:
                     Overlay("Signal lost", "New run", game.StartRun);
                     break;
@@ -78,6 +82,10 @@ namespace Bloom
             game.Gear.HasAreaMap && PointerPress(out Vector2 pointer, out Vector2 view) &&
             MapButtonBounds(view.x, view.y).Contains(pointer);
 
+        internal bool MousePressOnInventory() =>
+            PointerPress(out Vector2 pointer, out Vector2 view) &&
+            InventoryButtonBounds(view.x, view.y).Contains(pointer);
+
         private static bool PointerPress(out Vector2 pointer, out Vector2 view)
         {
             pointer = view = Vector2.zero;
@@ -93,7 +101,9 @@ namespace Bloom
         private static float InterfaceScale() => Mathf.Min(Screen.width / 1280f, Screen.height / 780f);
         private static Rect PauseBounds(float screenWidth) => new Rect(screenWidth - 82f, 26f, 42f, 42f);
         private static Rect MapButtonBounds(float screenWidth, float screenHeight) =>
-            new Rect(screenWidth - 155f, screenHeight - 48f, 111f, 29f);
+            new Rect(screenWidth - 326f, screenHeight - 48f, 111f, 29f);
+        private static Rect InventoryButtonBounds(float screenWidth, float screenHeight) =>
+            new Rect(screenWidth - 205f, screenHeight - 48f, 161f, 29f);
 
         private void Title()
         {
@@ -302,7 +312,8 @@ namespace Bloom
             if (game.Gear.HasMiniMap)
                 MiniMap();
             if (game.Gear.HasAreaMap)
-                AreaMapButton();
+                HudTab(MapButtonBounds(width, height), player.ControllerActive ? "LB" : "M", "MAP");
+            HudTab(InventoryButtonBounds(width, height), player.ControllerActive ? "R3" : "I", "INVENTORY");
 
             if (game.State != BloomGame.Phase.Playing) return;
             if (game.NearExit && combat.StopCleared)
@@ -360,18 +371,180 @@ namespace Bloom
             DrawSideMap(new Rect(x, y, mapWidth, mapHeight), false);
         }
 
-        private void AreaMapButton()
+        private void HudTab(Rect button, string key, string label)
         {
-            Rect button = MapButtonBounds(width, height);
             bool hover = button.Contains(Event.current.mousePosition);
-            var color = hover ? game.Theme.Text : game.Theme.Accent;
-            Color background = game.Theme.Background;
-            background.a = .88f;
-            Texture(Texture2D.whiteTexture, button, background);
-            Rule(button.x, button.yMax - 1, button.width, 1, hover ? color : Guide);
-            string key = game.Player.ControllerActive ? "LB" : "M";
-            Text(key + "   MAP", button.x, button.y, button.width, button.height, 13,
+            var color = ButtonSurface(button, game.Theme.Accent, false, hover);
+            Text(key + "   " + label, button.x + 6, button.y, button.width - 12, button.height, 13,
                 color, FontStyle.Bold, TextAnchor.MiddleCenter);
+        }
+
+        private void Inventory()
+        {
+            Texture(Texture2D.whiteTexture, new Rect(0, 0, width, height), game.Theme.Overlay);
+            float panelWidth = Mathf.Min(1000f, width - 110f);
+            var panel = new Rect((width - panelWidth) * .5f, (height - 476f) * .5f, panelWidth, 476f);
+            Texture(Texture2D.whiteTexture, panel, game.Theme.Background);
+            Rule(panel.x, panel.y, panel.width, 1, Guide);
+            Rule(panel.x, panel.y, 44, 3, game.Theme.Accent);
+
+            float x = panel.x + 24;
+            float y = panel.y + 16;
+            float contentWidth = panel.width - 48;
+            bool controller = game.Player.ControllerActive;
+            Text("Inventory", x, y, 390, 49, 38, game.Theme.Text, FontStyle.Bold);
+            if (Action("Close", controller ? "R3 / B" : "I / Esc", x + contentWidth - 206, y + 3, 206, false))
+            {
+                game.CloseInventory();
+                return;
+            }
+            Rule(x, y + 62, contentWidth, 1, Guide);
+
+            Text("Equipped", x, y + 79, 160, 24, 15, Dim, FontStyle.Bold);
+            float slotWidth = (contentWidth - 11) * .5f;
+            for (int slot = 0; slot < game.Gear.Slots; slot++)
+                InventorySlot(new Rect(x + slot * (slotWidth + 11), y + 108, slotWidth, 46), slot);
+
+            const float gap = 9f;
+            int itemCount = BloomGame.InventoryItemCount;
+            float cardWidth = (contentWidth - (itemCount - 1) * gap) / itemCount;
+            for (int i = 0; i < itemCount; i++)
+            {
+                var card = new Rect(x + i * (cardWidth + gap), y + 180, cardWidth, 112);
+                InventoryCard(card, BloomGame.InventoryItemAt(i), i);
+            }
+
+            BloomItem selected = BloomGame.InventoryItemAt(game.InventorySelection);
+            var accent = game.Gear.ColorFor(selected);
+            float detailY = y + 309;
+            Rule(x, detailY, contentWidth, 1, Guide);
+            const float actionWidth = 256f;
+            float detailWidth = contentWidth - actionWidth - 20;
+            Text(BloomGear.Name(selected), x, detailY + 13, detailWidth, 25, 22, accent, FontStyle.Bold);
+            Text(BloomGear.Description(selected), x, detailY + 43, detailWidth, 29, 17, Dim);
+
+            string activation = InventoryAction(selected);
+            float actionX = x + contentWidth - actionWidth;
+            if (activation != null)
+            {
+                if (Action(activation, controller ? "A" : "Space", actionX, detailY + 23, actionWidth, true))
+                    game.ActivateInventoryItem();
+            }
+            else
+            {
+                string reason = selected switch
+                {
+                    BloomItem.Repair when game.Gear.RepairKits > 0 => "Suit full",
+                    _ when IsModule(selected) && game.Gear.OwnedRank(selected) > 0 => "Unequip a module first",
+                    _ => null
+                };
+                if (reason != null)
+                    Text(reason, actionX, detailY + 23, actionWidth, 42, 16, Dim,
+                        FontStyle.Bold, TextAnchor.MiddleRight);
+            }
+
+            Rule(x, y + 403, contentWidth, 1, Guide);
+            Text(controller ? "Stick / D-pad to select" : "A / D or arrows to select",
+                x, y + 416, contentWidth, 24, 14, Dim);
+        }
+
+        private void InventorySlot(Rect slot, int index)
+        {
+            BloomItem? item = game.Gear.At(index);
+            string name = item is BloomItem equipped
+                ? $"{BloomGear.Name(equipped)}  {RankLabel(game.Gear.RankAt(index))}" : "Empty";
+            var color = item is BloomItem kind ? game.Gear.ColorFor(kind) : Dim;
+            ButtonSurface(slot, color, false, false);
+            Circle(slot.x + 20, slot.center.y, 10, item.HasValue ? color : Guide, !item.HasValue);
+            Text(name, slot.x + 36, slot.y, slot.width - 48, slot.height, 17, color, FontStyle.Bold);
+        }
+
+        private void InventoryCard(Rect card, BloomItem item, int index)
+        {
+            var gear = game.Gear;
+            int rank = IsModule(item) ? gear.OwnedRank(item) : 0;
+            bool available = item switch
+            {
+                BloomItem.Repair => gear.RepairKits > 0,
+                BloomItem.MiniMap => gear.HasMiniMap,
+                BloomItem.AreaMap => gear.HasAreaMap,
+                _ => rank > 0
+            };
+            string status = item switch
+            {
+                BloomItem.Repair => $"{gear.RepairKits} / {BloomGear.RepairCapacity}",
+                BloomItem.MiniMap or BloomItem.AreaMap => available ? "Unlocked" : "Locked",
+                _ when available => gear.IsEquipped(item) ? RankLabel(rank) + "  •  Equipped" : RankLabel(rank),
+                _ => "Missing"
+            };
+            var accent = gear.ColorFor(item);
+            bool selected = index == game.InventorySelection;
+            bool hover = card.Contains(Event.current.mousePosition);
+            ButtonSurface(card, accent, selected, hover);
+            InventoryGlyph(item, new Vector2(card.center.x, card.y + 31), available || selected ? accent : Dim);
+            Text(BloomGear.Name(item), card.x + 7, card.y + 57, card.width - 14, 26, 17,
+                available || selected || hover ? game.Theme.Text : Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
+            Text(status, card.x + 7, card.y + 84, card.width - 14, 20, 12,
+                available ? accent : Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
+            if (GUI.Button(card, GUIContent.none, invisibleButton))
+                game.InspectInventory(index);
+        }
+
+        private string InventoryAction(BloomItem item)
+        {
+            if (item == BloomItem.Repair)
+                return game.Gear.CanUseRepair ? "Use repair" : null;
+            if (item == BloomItem.AreaMap)
+                return game.Gear.HasAreaMap ? "Open map" : null;
+            if (!IsModule(item) || game.Gear.OwnedRank(item) <= 0)
+                return null;
+            if (game.Gear.IsEquipped(item))
+                return "Unequip";
+            return game.Gear.EquipmentCount < game.Gear.Slots ? "Equip" : null;
+        }
+
+        private static bool IsModule(BloomItem item) =>
+            item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor;
+
+        private static string RankLabel(int rank) => rank > 1 ? "Rank II" : "Rank I";
+
+        private void InventoryGlyph(BloomItem item, Vector2 center, Color color)
+        {
+            float x = center.x;
+            float y = center.y;
+            switch (item)
+            {
+                case BloomItem.Reel:
+                    Circle(x, y, 28, color, true);
+                    Circle(x, y, 7, color);
+                    break;
+                case BloomItem.Coil:
+                    Stroke(new Vector2(x - 12, y + 8), new Vector2(x - 2, y - 9), 3, color);
+                    Stroke(new Vector2(x - 2, y - 9), new Vector2(x + 2, y + 9), 3, color);
+                    Stroke(new Vector2(x + 2, y + 9), new Vector2(x + 12, y - 8), 3, color);
+                    break;
+                case BloomItem.Capacitor:
+                    Rule(x - 3, y - 13, 6, 3, color);
+                    Rule(x - 9, y - 9, 18, 21, color);
+                    Rule(x - 5, y - 6, 10, 7, game.Theme.Background);
+                    break;
+                case BloomItem.Repair:
+                    Rule(x - 3, y - 13, 6, 26, color);
+                    Rule(x - 13, y - 3, 26, 6, color);
+                    break;
+                case BloomItem.MiniMap:
+                    Circle(x, y, 28, color, true);
+                    Rule(x - 9, y - 1, 18, 2, color);
+                    Rule(x - 1, y - 9, 2, 18, color);
+                    break;
+                case BloomItem.AreaMap:
+                    Rule(x - 13, y - 10, 26, 2, color);
+                    Rule(x - 13, y + 8, 26, 2, color);
+                    Rule(x - 13, y - 10, 2, 20, color);
+                    Rule(x + 11, y - 10, 2, 20, color);
+                    Stroke(new Vector2(x - 7, y + 5), new Vector2(x + 7, y - 5), 2, color);
+                    break;
+            }
         }
 
         private void AreaMap()
@@ -541,8 +714,11 @@ namespace Bloom
                 game.ShowTitle();
             if (game.State == BloomGame.Phase.Paused)
             {
-                if (game.Gear.HasAreaMap && Action("Area map", game.Player.ControllerActive ? "LB" : "M",
-                    x, buttons + 98, 354, false))
+                bool controller = game.Player.ControllerActive;
+                if (Action("Inventory", controller ? "R3" : "I", x, buttons + 98, 354, false))
+                    game.OpenInventory();
+                if (game.Gear.HasAreaMap && Action("Area map", controller ? "LB" : "M",
+                    x, buttons + 147, 354, false))
                     game.OpenMap();
                 Sound(width - 204, 33);
             }
@@ -559,25 +735,32 @@ namespace Bloom
             var bounds = new Rect(x, y, w, 42);
             bool hover = bounds.Contains(Event.current.mousePosition);
             Color color = hover ? game.Theme.Text : primary ? game.Theme.Accent : Dim;
+            if (!buttonArt.Draw(bounds, primary, hover))
+                ButtonSurface(bounds, game.Theme.Accent, primary, hover);
             if (primary)
             {
-                Color fill = game.Theme.Accent;
-                fill.a = hover ? .17f : .08f;
-                Texture(Texture2D.whiteTexture, bounds, fill);
-                Rule(x, y, 2f, bounds.height, color);
+                Stroke(new Vector2(x + 15, y + 14), new Vector2(x + 22, y + 21), 2, color);
+                Stroke(new Vector2(x + 22, y + 21), new Vector2(x + 15, y + 28), 2, color);
             }
-            Circle(x + 18, y + 20, primary ? 36f : 13f, color, !primary || !hover);
-            if (primary)
-            {
-                Color arrowColor = hover ? game.Theme.Background : color;
-                Text(">", x + 1, y + 2, 34, 34, 31, arrowColor, FontStyle.Bold, TextAnchor.MiddleCenter);
-            }
+            float inset = primary ? 35f : 13f;
             float bindingWidth = string.IsNullOrEmpty(binding) ? 0f : Mathf.Min(105f, w * .36f);
-            Text(label, x + 44, y + 1, w - 52 - bindingWidth, 35, primary ? 23 : 16, color, FontStyle.Bold);
+            Text(label, x + inset, y + 2, w - inset - 12 - bindingWidth, 38,
+                primary ? 23 : 16, color, FontStyle.Bold);
             if (bindingWidth > 0f)
-                Text(binding, x + w - bindingWidth - 8, y + 3, bindingWidth, 33, 15, color, FontStyle.Normal, TextAnchor.MiddleRight);
-            Rule(x + 44, y + 39, w - 44, 1, hover ? color : Guide);
+                Text(binding, x + w - bindingWidth - 10, y + 4, bindingWidth, 34, 15, color, FontStyle.Normal, TextAnchor.MiddleRight);
             return GUI.Button(bounds, GUIContent.none, invisibleButton);
+        }
+
+        private Color ButtonSurface(Rect bounds, Color accent, bool emphasized, bool hover)
+        {
+            Color color = hover ? game.Theme.Text : emphasized ? accent : Dim;
+            var fill = Color.Lerp(game.Theme.Background, accent, emphasized ? .15f : hover ? .12f : .045f);
+            fill.a = .94f;
+            Texture(Texture2D.whiteTexture, bounds, fill);
+            Rule(bounds.xMin, bounds.yMax - 1, bounds.width, 1, emphasized || hover ? color : Guide);
+            if (emphasized || hover)
+                Rule(bounds.xMin, bounds.yMin, 2, bounds.height, color);
+            return color;
         }
 
         private void Hint(string binding, string label, float x, float y, float columnWidth)

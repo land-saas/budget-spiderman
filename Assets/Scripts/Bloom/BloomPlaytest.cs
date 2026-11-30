@@ -278,42 +278,12 @@ namespace Bloom
             Check(game.Gear.EquipmentCount == 1 && game.Gear.UsedCount == 1 &&
                 (game.Gear.SwingBonus > 0 || game.Gear.FireMultiplier > 1 || game.Gear.DashMultiplier < 1),
                 "A second interaction equips the item and applies its effect");
-            int originalLootSeed = game.Route.SeedAt(0, 0);
-            game.Gear.BeginStop(originalLootSeed);
-            OpenAndUse(loot);
-            Check(game.Gear.EquipmentCount == 1 && game.Gear.RankAt(0) == 2,
-                "A duplicate part upgrades the installed item instead of occupying a second slot");
-            game.Gear.BeginStop(originalLootSeed);
-            OpenAndUse(loot);
-            Check(game.Gear.RankAt(0) == 2 && game.Gear.UsedCount == 0,
-                "A rank II part leaves further duplicates available and keeps its capped rank");
-
-            BloomItem? originalItem = game.Gear.At(0);
-            for (int i = 1; i <= 25 && (game.Gear.EquipmentCount < 2 || game.Gear.At(0) == originalItem); i++)
-            {
-                game.Gear.BeginStop(originalLootSeed + i);
-                var item = game.Gear.ItemAt(0);
-                if (item != originalItem && item != game.Gear.At(1))
-                    OpenAndUse(loot);
-            }
-            Check(game.Gear.EquipmentCount == 2 && game.Gear.At(0) != originalItem,
-                "A third distinct part replaces the oldest equipped item");
-
-            int repair = -1;
-            for (int i = 0; i < game.Gear.Count; i++)
-                if (game.Gear.ItemAt(i) == BloomItem.Repair) repair = i;
-            if (repair >= 0)
-            {
-                var position = arena.SupplySites[repair];
-                player.EnterStop(position, 2, arena.Floor, streetMap: true);
-                OpenAndUse(position);
-            }
-            Check(repair >= 0 && player.Health == 4, "A repair case restores two suit points");
             player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
             Step(0, arena.Exit, interact: true);
             Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
+            yield return CheckInventory(loot, course.SeedAt(0, 0));
 
-            game.StartRun(swingSeed);
+            int previousTripSeed = course.Seed;
             for (int i = 0; i < 7 && game.State == BloomGame.Phase.Playing; i++)
             {
                 player.Hurt(1, player.Position + Vector2.right);
@@ -324,7 +294,11 @@ namespace Bloom
             game.StartRun();
             Check(game.State == BloomGame.Phase.Playing && game.Stop == BloomStopKind.Town
                 && player.Health == player.MaxHealth && combat.Kills == 0 && game.Gear.EquipmentCount == 0
-                && game.Gear.OpenedCount == 0 && course.Seed != swingSeed, "Retry resets the run and generates a fresh route");
+                && game.Gear.OpenedCount == 0 && course.Seed != previousTripSeed,
+                "Retry resets the run and generates a fresh route");
+            Check(game.Gear.RepairKits == 0 && game.Gear.OwnedRank(BloomItem.Reel) == 0 &&
+                game.Gear.OwnedRank(BloomItem.Coil) == 0 && game.Gear.OwnedRank(BloomItem.Capacitor) == 0,
+                "Retry clears stored and equipped parts and repair kits");
 
             var completedBranches = new System.Collections.Generic.HashSet<BloomStopKind>();
             for (int seed = 28417; seed < 28437 && completedBranches.Count < 4; seed++)
@@ -1086,6 +1060,117 @@ namespace Bloom
                 "Finishing a siphon grants exactly one fuel, even with repeated interact input");
         }
 
+        private IEnumerator CheckInventory(Vector2 loot, int lootSeed)
+        {
+            var arena = game.Arena;
+            var gear = game.Gear;
+            var player = game.Player;
+            var parts = new[] { BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor };
+            BloomItem firstPart = gear.ItemAt(0);
+
+            player.EnterStop(loot, player.MaxHealth, arena.Floor, streetMap: true);
+            gear.BeginStop(lootSeed);
+            OpenAndUse(loot);
+            Check(gear.EquipmentCount == 1 && gear.OwnedRank(firstPart) == 2 && gear.RankAt(0) == 2,
+                "A duplicate part upgrades the equipped item without using a second slot");
+            gear.BeginStop(lootSeed);
+            OpenAndUse(loot);
+            Check(gear.OwnedRank(firstPart) == 2 && gear.UsedCount == 0,
+                "A rank II part leaves further duplicates in their cases");
+
+            BloomItem? secondPart = null;
+            int storedSeed = 0;
+            for (int i = 1; i <= 25 && storedSeed == 0; i++)
+            {
+                gear.BeginStop(lootSeed + i);
+                BloomItem item = gear.ItemAt(0);
+                if (gear.OwnedRank(item) > 0) continue;
+                OpenAndUse(loot);
+                if (gear.OwnedRank(item) == 0) continue;
+                if (secondPart.HasValue) storedSeed = lootSeed + i;
+                else secondPart = item;
+            }
+            int storedIndex = Array.FindIndex(parts, item => gear.OwnedRank(item) > 0 && !gear.IsEquipped(item));
+            Check(storedSeed != 0 && storedIndex >= 0 && gear.EquipmentCount == 2 && gear.At(0) == firstPart &&
+                gear.At(1) == secondPart, "A third distinct part goes into storage and preserves both equipped parts");
+            if (storedIndex < 0) yield break;
+
+            BloomItem storedPart = parts[storedIndex];
+            gear.BeginStop(storedSeed);
+            OpenAndUse(loot);
+            Check(gear.OwnedRank(storedPart) == 2 && !gear.IsEquipped(storedPart),
+                "A duplicate also upgrades a part while it is stored");
+
+            for (int i = 1; i <= 4; i++)
+            {
+                gear.BeginStop(lootSeed);
+                int repair = FindGearCase(BloomItem.Repair);
+                if (repair < 0) break;
+                Vector2 position = arena.SupplySites[repair];
+                player.EnterStop(position, player.MaxHealth, arena.Floor, streetMap: true);
+                OpenAndUse(position);
+                if (i == 1)
+                    Check(gear.RepairKits == 1 && player.Health == player.MaxHealth && !gear.CanUseRepair,
+                        "A repair case adds a kit even when the suit is full");
+            }
+            Check(gear.RepairKits == 3 && gear.UsedCount == 0,
+                "The inventory holds three repair kits and leaves further kits in their cases");
+
+            game.OpenInventory();
+            Check(game.State == BloomGame.Phase.Inventory, "The inventory opens during a run");
+            if (game.State != BloomGame.Phase.Inventory) yield break;
+            float elapsed = game.Elapsed;
+            Vector2 inventoryPosition = player.Position;
+            for (int i = 0; i < 30; i++) game.StepRun(Tick);
+            Check(game.Elapsed == elapsed && player.Position == inventoryPosition,
+                "The inventory pauses the run and player movement");
+
+            game.InspectInventory(storedIndex);
+            game.ActivateInventoryItem();
+            Check(game.InventorySelection == storedIndex && gear.EquipmentCount == 2 && !gear.IsEquipped(storedPart),
+                "Activating a stored part leaves both slots intact when they are full");
+
+            var equippedBonuses = (gear.SwingBonus, gear.FireMultiplier, gear.DashMultiplier);
+            game.InspectInventory(Array.IndexOf(parts, firstPart));
+            game.ActivateInventoryItem();
+            Check(!gear.IsEquipped(firstPart) && gear.OwnedRank(firstPart) == 2 && gear.EquipmentCount == 1 &&
+                (gear.SwingBonus, gear.FireMultiplier, gear.DashMultiplier) != equippedBonuses,
+                "Unequipping preserves the owned rank and removes the equipped bonus");
+
+            var remainingBonuses = (gear.SwingBonus, gear.FireMultiplier, gear.DashMultiplier);
+            game.InspectInventory(storedIndex);
+            game.ActivateInventoryItem();
+            int equippedSlot = gear.At(0) == storedPart ? 0 : 1;
+            Check(gear.IsEquipped(storedPart) && gear.RankAt(equippedSlot) == 2 && gear.EquipmentCount == 2 &&
+                (gear.SwingBonus, gear.FireMultiplier, gear.DashMultiplier) != remainingBonuses,
+                "The stored part and its rank apply when an equipment slot is free");
+
+            game.InspectInventory(3);
+            game.ActivateInventoryItem();
+            Check(gear.RepairKits == 3 && player.Health == player.MaxHealth,
+                "Activating a repair kit at full health keeps it in the inventory");
+            game.CloseInventory();
+            StepStreet(Vector2.zero, inventoryPosition);
+            Check(game.State == BloomGame.Phase.Playing && game.Elapsed > elapsed,
+                "Closing the inventory resumes the run");
+
+            player.EnterStop(inventoryPosition, player.MaxHealth - 2, arena.Floor, streetMap: true);
+            game.OpenInventory();
+            game.InspectInventory(3);
+            Check(gear.CanUseRepair, "A damaged suit can use a stored repair kit");
+            game.ActivateInventoryItem();
+            Check(gear.RepairKits == 2 && player.Health == player.MaxHealth,
+                "Using a repair kit from inventory heals two suit points and consumes one kit");
+            yield return Capture("Bloom-inventory.png");
+            game.CloseInventory();
+
+            AdvancePastTown();
+            Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
+                gear.OwnedRank(firstPart) == 2 && !gear.IsEquipped(firstPart) &&
+                gear.OwnedRank(storedPart) == 2 && gear.IsEquipped(storedPart) && gear.RepairKits == 2,
+                "Stored parts, equipped parts and repair kits carry into the next stop");
+        }
+
         private IEnumerator CheckMapTools(int seed)
         {
             game.StartRun(seed);
@@ -1157,11 +1242,7 @@ namespace Bloom
                 game.Resume();
             }
 
-            game.Combat.CollectFuel(game.Combat.FuelRequired);
-            player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
-            StepStreet(Vector2.zero, arena.Exit, interact: true);
-            for (int i = 0; i < 320 && game.State == BloomGame.Phase.Departing; i++) game.StepDeparture(Tick);
-            game.ChooseStop(0);
+            AdvancePastTown();
             Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
                 gear.HasMiniMap && gear.HasAreaMap, "Both map tools carry into the next stop");
 
@@ -1171,6 +1252,15 @@ namespace Bloom
             game.OpenMap();
             Check(game.State == BloomGame.Phase.Map, "A new trip can open the area map without finding it again");
             game.CloseMap();
+
+            game.OpenInventory();
+            game.InspectInventory(5);
+            game.ActivateInventoryItem();
+            Check(game.State == BloomGame.Phase.Map, "The unlocked area map can open from its inventory card");
+            game.CloseMap();
+            Check(game.State == BloomGame.Phase.Inventory && game.InventorySelection == 5,
+                "Closing the area map returns to the selected inventory card");
+            game.CloseInventory();
         }
 
         private int FindGearCase(BloomItem item)
@@ -1178,6 +1268,16 @@ namespace Bloom
             for (int i = 0; i < game.Gear.Count; i++)
                 if (game.Gear.ItemAt(i) == item) return i;
             return -1;
+        }
+
+        private void AdvancePastTown()
+        {
+            var arena = game.Arena;
+            game.Combat.CollectFuel(game.Combat.FuelRequired);
+            game.Player.EnterStop(arena.Exit, game.Player.Health, arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, arena.Exit, interact: true);
+            for (int i = 0; i < 320 && game.State == BloomGame.Phase.Departing; i++) game.StepDeparture(Tick);
+            game.ChooseStop(0);
         }
 
         private IEnumerator SimulateCampaign(int seed, int branch, bool record)

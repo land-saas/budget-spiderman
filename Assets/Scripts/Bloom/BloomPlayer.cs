@@ -83,6 +83,7 @@ namespace Bloom
         internal bool BackPressed { get; private set; }
         internal bool LoadoutPressed { get; private set; }
         internal bool MapPressed { get; private set; }
+        internal bool InventoryPressed { get; private set; }
         internal int MenuDirection { get; private set; }
         private BloomGameplaySettings.GrappleTuning Grapple => isStreetMap ? settings.Street.Grapple : settings.Side.Grapple;
         private float SwingSpeedLimit => Mathf.Min(MaxSpeed, Grapple.SpeedLimit * ropePower);
@@ -167,7 +168,7 @@ namespace Bloom
             HookTravel = null;
             stickAim = streetMove = Vector2.zero;
             ropeHeld = interactQueued = PausePressed = ConfirmPressed = BackPressed = LoadoutPressed = false;
-            MapPressed = false;
+            MapPressed = InventoryPressed = false;
             meleeQueued = meleeHeld = false;
             MenuDirection = 0;
         }
@@ -204,6 +205,7 @@ namespace Bloom
                 Input.GetKeyDown(KeyCode.KeypadEnter);
             bool keyboardLoadout = Input.GetKeyDown(KeyCode.Tab);
             bool keyboardMap = Input.GetKeyDown(KeyCode.M);
+            bool keyboardInventory = Input.GetKeyDown(KeyCode.I);
             bool mouseHeld = Input.GetMouseButton(0);
             bool mousePressed = Input.GetMouseButtonDown(0);
             Vector2 mouseScreen = Input.mousePosition;
@@ -214,7 +216,7 @@ namespace Bloom
             float padStickX = 0f, padStickY = 0f, padDpadX = 0f;
             Vector2 rightStick = Vector2.zero;
             bool padRope = false, padDash = false, padInteract = false;
-            bool padPause = false, padBack = false, padLoadout = false, padMelee = false, padMap = false;
+            bool padPause = false, padBack = false, padLoadout = false, padMelee = false, padMap = false, padInventory = false;
             if (gamepadAvailable)
             {
                 bool playStation = padLayout == GamepadLayout.PlayStation;
@@ -241,6 +243,8 @@ namespace Bloom
                 padLoadout = Input.GetKeyDown(north);
                 padMelee = Input.GetKey(north);
                 padMap = Input.GetKeyDown(macDriver ? KeyCode.JoystickButton13 : KeyCode.JoystickButton4);
+                padInventory = Input.GetKeyDown(playStation ? KeyCode.JoystickButton11 : macDriver
+                    ? KeyCode.JoystickButton12 : KeyCode.JoystickButton9);
             }
 
             float padMove = RemapStick(padStickX, .18f);
@@ -252,10 +256,10 @@ namespace Bloom
             MenuDirection = menuLeft || menuRight ? (menuRight ? 1 : 0) - (menuLeft ? 1 : 0) : padMenuDirection;
 
             if (keyboardMoving || keyboardDash || keyboardInteract || keyboardPause || keyboardConfirm || keyboardLoadout || keyboardMap ||
-                mousePressed || mouseMoved || attackPressed || attackHeld)
+                keyboardInventory || mousePressed || mouseMoved || attackPressed || attackHeld)
                 ControllerActive = false;
             else if (padStreetMove.sqrMagnitude > .08f * .08f || rightStick != Vector2.zero || padRope || padDash || padInteract ||
-                padPause || padBack || padLoadout || padMelee || padMap || padMenuDirection != 0)
+                padPause || padBack || padLoadout || padMelee || padMap || padInventory || padMenuDirection != 0)
                 ControllerActive = true;
 
             float horizontal = (right ? 1f : 0f) - (left ? 1f : 0f);
@@ -277,6 +281,7 @@ namespace Bloom
             BackPressed = keyboardPause || padBack;
             LoadoutPressed = keyboardLoadout || padLoadout;
             MapPressed = keyboardMap || padMap;
+            InventoryPressed = keyboardInventory || padInventory;
         }
 
         internal void SetTestInput(float move, Vector2 worldAim, bool ropeHeld, bool dashPressed = false,
