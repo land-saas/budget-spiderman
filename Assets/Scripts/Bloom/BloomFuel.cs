@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -5,34 +6,27 @@ namespace Bloom
 {
     internal sealed class BloomFuel
     {
+        private const float PickupDelay = .23f;
         private readonly BloomPaint paint;
         private readonly BloomArena arena;
         private readonly BloomPlayer player;
         private readonly BloomCombat combat;
         private readonly BloomGameplaySettings settings;
-        private Cache[] caches = System.Array.Empty<Cache>();
+        private readonly List<Drop> drops = new List<Drop>();
+        private System.Random random;
         private Transform field;
-        private Cache nearbyReserve;
-        private Cache activeReserve;
-        private float siphonElapsed;
+        private float elapsed;
 
-        private sealed class Cache
+        private sealed class Drop
         {
             internal Vector2 Position;
             internal BloomShape Visual;
-            internal BloomShape Outline;
-            internal bool Reserve;
+            internal float ReadyAt;
             internal bool Discovered;
-            internal bool Collected;
         }
 
-        internal int Count => caches.Length;
+        internal int Count => drops.Count;
         internal int CollectedCount { get; private set; }
-        internal int Remaining => Count - CollectedCount;
-        internal bool NearbyReserve => nearbyReserve != null;
-        internal bool Siphoning => activeReserve != null;
-        internal float SiphonProgress => Siphoning ? Mathf.Clamp01(siphonElapsed / SiphonDuration) : 0f;
-        internal float SiphonDuration => settings.Fuel.SiphonDuration;
         internal float PickupRadius => settings.Fuel.PickupRadius;
 
         internal BloomFuel(BloomPaint paint, BloomArena arena, BloomPlayer player, BloomCombat combat,
@@ -43,9 +37,10 @@ namespace Bloom
             this.player = player;
             this.combat = combat;
             this.settings = BloomGameplaySettings.Resolve(settings);
+            combat.EnemyDefeated += DropFromEnemy;
         }
 
-        internal void Reset()
+        internal void Reset(int seed)
         {
             if (field != null)
             {
@@ -53,167 +48,93 @@ namespace Bloom
                 Object.Destroy(field.gameObject);
             }
 
-            field = paint.Group(paint.Root, "Fuel caches");
+            field = paint.Group(paint.Root, "Fuel drops");
+            drops.Clear();
+            random = new System.Random(seed ^ 0x5B576BE5);
             CollectedCount = 0;
-            nearbyReserve = null;
-            CancelSiphon();
-            caches = new Cache[arena.CacheSites.Length];
-            for (int i = 0; i < caches.Length; i++)
-            {
-                var position = arena.CacheSites[i];
-                bool reserve = arena.IsStreetMap && i >= settings.Fuel.LooseTownCaches;
-                var visual = paint.Placeholder(field, reserve ? "Reserve fuel" : "Loose fuel",
-                    BloomVisualKind.Fuel, position, Vector2.one * (reserve ? .50f : .67f), 25);
-                visual.enabled = false;
-                BloomShape outline = null;
-                if (reserve)
-                {
-                    outline = paint.Ring(field, "Reserve outline", position, Vector2.one,
-                        paint.Theme.GetColor(BloomVisualKind.Fuel), 24);
-                    outline.enabled = false;
-                }
-                caches[i] = new Cache { Position = position, Visual = visual, Outline = outline, Reserve = reserve };
-            }
-
-            DiscoverNearby();
+            elapsed = 0f;
         }
 
         internal Vector2? PositionAt(int index, bool discoveredOnly)
         {
-            Cache cache = caches[index];
-            return cache.Collected || (discoveredOnly && !cache.Discovered) ? null : cache.Position;
+            Drop drop = drops[index];
+            return discoveredOnly && !drop.Discovered ? null : drop.Position;
         }
-
-        internal bool IsReserve(int index) => caches[index].Reserve;
 
         internal void Step(float dt)
         {
-            nearbyReserve = null;
-            if (combat.StopCleared || player.Health <= 0)
-            {
-                CancelSiphon();
-                return;
-            }
+            if (combat.StopCleared || player.Health <= 0 || drops.Count == 0) return;
 
-            DiscoverNearby();
-            float reserveReach = settings.Fuel.ReserveReach;
+            elapsed += dt;
             float pickup = PickupRadius;
-            float nearest = reserveReach * reserveReach;
-            foreach (var cache in caches)
+            for (int i = drops.Count - 1; i >= 0; i--)
             {
-                if (cache.Collected || !cache.Discovered) continue;
-                if (cache.Reserve)
-                {
-                    float distance = (player.Position - cache.Position).sqrMagnitude;
-                    if (distance < nearest && WithinReach(cache))
-                    {
-                        nearest = distance;
-                        nearbyReserve = cache;
-                    }
+                Drop drop = drops[i];
+                Discover(drop);
+
+                if (elapsed < drop.ReadyAt) continue;
+                Vector2 closest = ClosestOnFlight(drop.Position, player.PreviousPosition, player.Position);
+                if ((closest - drop.Position).sqrMagnitude > pickup * pickup || !arena.ClearPath(closest, drop.Position))
                     continue;
-                }
 
-                Vector2 closest = ClosestOnFlight(cache.Position, player.PreviousPosition, player.Position);
-                if ((closest - cache.Position).sqrMagnitude > pickup * pickup
-                    || !arena.ClearPath(closest, cache.Position))
-                    continue;
-                Collect(cache);
-                if (combat.StopCleared)
-                {
-                    nearbyReserve = null;
-                    CancelSiphon();
-                    return;
-                }
+                RemoveDrop(i);
+                CollectedCount++;
+                combat.CollectFuel(1);
+                if (!combat.StopCleared) continue;
+
+                for (int remaining = drops.Count - 1; remaining >= 0; remaining--)
+                    RemoveDrop(remaining);
+                break;
             }
-
-            if (activeReserve == null)
-                return;
-            if (!WithinReach(activeReserve))
-            {
-                CancelSiphon();
-                return;
-            }
-            siphonElapsed += dt;
-            if (siphonElapsed < SiphonDuration)
-                return;
-
-            Cache completed = activeReserve;
-            CancelSiphon();
-            Collect(completed);
-            if (nearbyReserve == completed || combat.StopCleared)
-                nearbyReserve = null;
-        }
-
-        internal bool TryStartSiphon()
-        {
-            if (combat.StopCleared || player.Health <= 0)
-                return false;
-            if (activeReserve != null)
-                return true;
-            if (nearbyReserve == null || !WithinReach(nearbyReserve))
-                return false;
-
-            activeReserve = nearbyReserve;
-            siphonElapsed = 0f;
-            return true;
-        }
-
-        internal void CancelSiphon()
-        {
-            activeReserve = null;
-            siphonElapsed = 0f;
-        }
-
-        private bool WithinReach(Cache reserve)
-        {
-            float reach = settings.Fuel.ReserveReach;
-            return !player.StreetAirborne && !reserve.Collected
-                && (player.Position - reserve.Position).sqrMagnitude <= reach * reach
-                && arena.ClearPath(player.Position, reserve.Position);
-        }
-
-        private void Collect(Cache cache)
-        {
-            cache.Collected = true;
-            CollectedCount++;
-            combat.CollectFuel(1);
         }
 
         internal void Present()
         {
-            foreach (var cache in caches)
-            {
-                bool visible = cache.Discovered && !cache.Collected && !combat.StopCleared;
-                cache.Visual.enabled = visible;
-                if (cache.Outline == null)
-                    continue;
-
-                cache.Outline.enabled = visible;
-                if (!visible)
-                    continue;
-
-                bool active = cache == activeReserve;
-                Color color = paint.Theme.GetColor(BloomVisualKind.Fuel);
-                color.a *= active ? 1f : .65f;
-                float diameter = 1f + (active ? SiphonProgress * .36f : 0f);
-                cache.Outline.color = color;
-                cache.Outline.transform.localScale = new Vector3(diameter, diameter, 1f);
-            }
+            foreach (Drop drop in drops)
+                drop.Visual.enabled = drop.Discovered && !combat.StopCleared;
         }
 
-        private void DiscoverNearby()
+        private void DropFromEnemy(Vector2 position)
         {
-            bool surveying = arena.IsStreetMap && player.StreetAirborne;
-            float radius = surveying ? settings.Fuel.AerialRevealRadius : settings.Fuel.GroundRevealRadius;
-            foreach (var cache in caches)
-            {
-                if (cache.Discovered || (cache.Position - player.Position).sqrMagnitude > radius * radius)
-                    continue;
-                bool clear = surveying
-                    ? arena.Street.ClearPath(player.Position, cache.Position, ignoreRoofs: true)
-                    : arena.ClearPath(player.Position, cache.Position);
-                if (clear) cache.Discovered = true;
-            }
+            if (field == null || !arena.IsStreetMap || combat.StopCleared || player.Health <= 0 ||
+                random.NextDouble() >= settings.Fuel.EnemyFuelDropChance)
+                return;
+
+            position = PlaceOnStreet(position);
+            BloomShape visual = paint.Placeholder(field, "Dropped fuel", BloomVisualKind.Fuel,
+                position, Vector2.one * .67f, 25);
+            visual.enabled = false;
+            drops.Add(new Drop { Position = position, Visual = visual, ReadyAt = elapsed + PickupDelay });
+        }
+
+        private Vector2 PlaceOnStreet(Vector2 position)
+        {
+            var street = arena.Street;
+            float radius = BloomPlayer.Radius;
+            Vector2 landing = street.RoofExit(position, radius);
+            if (street.Walkable(landing, radius)) return landing;
+
+            landing = street.RoofExit(player.Position, radius);
+            return street.Walkable(landing, radius) ? landing : arena.Spawn;
+        }
+
+        private void Discover(Drop drop)
+        {
+            if (drop.Discovered) return;
+
+            bool airborne = player.StreetAirborne;
+            float radius = airborne ? settings.Fuel.AerialRevealRadius : settings.Fuel.GroundRevealRadius;
+            if ((drop.Position - player.Position).sqrMagnitude > radius * radius) return;
+
+            drop.Discovered = arena.Street.ClearPath(player.Position, drop.Position, ignoreRoofs: airborne);
+        }
+
+        private void RemoveDrop(int index)
+        {
+            BloomShape visual = drops[index].Visual;
+            visual.enabled = false;
+            Object.Destroy(visual.transform.gameObject);
+            drops.RemoveAt(index);
         }
 
         private static Vector2 ClosestOnFlight(Vector2 point, Vector2 from, Vector2 to)

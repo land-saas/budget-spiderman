@@ -5,11 +5,10 @@ namespace Bloom
     [DisallowMultipleComponent]
     public sealed class BloomGame : MonoBehaviour
     {
-        internal enum Phase { Title, Route, Playing, Paused, Departing, Lost, Won, Map, Inventory }
+        internal enum Phase { Title, Playing, Paused, Departing, Lost, Won, Map, Inventory }
 
         private const float Tick = 1f / 120f;
         private const float TakeoffDuration = 2.1f;
-        private const float TransferDuration = 1.05f;
         internal const float ExitRange = 3.25f;
         private const float BoardBuffer = .24f;
         internal const int InventoryModuleCount = 4;
@@ -30,7 +29,7 @@ namespace Bloom
         [Header("Editor Playtest")]
         [SerializeField, Tooltip("Enter Crosswind immediately when pressing Play in the Unity Editor.")]
         private bool startAtTownInEditor;
-        [SerializeField, Tooltip("The trip seed used by Start At Town In Editor and the town layout preview.")]
+        [SerializeField, Tooltip("The run seed used by Start At Town In Editor and the town layout preview.")]
         private int editorRunSeed = 28417;
 
         private bool ownsTheme;
@@ -50,9 +49,6 @@ namespace Bloom
         private Phase mapReturnState;
         private Phase inventoryReturnState;
         private bool muted;
-        private float swingBoost;
-        private float weaponBoost;
-        private int visitedAreas;
         private readonly System.Random seeds = new System.Random();
 
         internal BloomTheme Theme { get; private set; }
@@ -61,10 +57,8 @@ namespace Bloom
         internal BloomCombat Combat { get; private set; }
         internal BloomFuel Fuel { get; private set; }
         internal BloomGear Gear { get; private set; }
-        internal BloomRoute Route { get; } = new BloomRoute();
+        internal int RunSeed { get; private set; }
         internal Phase State { get; private set; }
-        internal int LegIndex { get; private set; }
-        internal int RouteSelection { get; private set; }
         internal int InventorySelection { get; private set; }
         internal bool InventoryOnGrid { get; private set; }
         internal Vector2Int InventoryCell { get; private set; }
@@ -101,8 +95,6 @@ namespace Bloom
         internal BloomCue Announcement => announcement;
         internal float AnnouncementOpacity => Mathf.Clamp01(announcementTime * 2.5f);
         internal bool DriveTest { get; set; }
-        internal int FuelRequiredFor(BloomStopKind kind) => gameplaySettings != null
-            ? gameplaySettings.Fuel.Quota(kind) : BloomRoute.FuelFor(kind);
 
         private void Awake()
         {
@@ -187,13 +179,6 @@ namespace Bloom
             }
             else if (State == Phase.Departing)
                 StepDeparture(Time.unscaledDeltaTime);
-            else if (State == Phase.Route)
-            {
-                if (Player.MenuDirection != 0)
-                    RouteSelection = Mathf.Clamp(RouteSelection + Player.MenuDirection, 0, Route.Options(LegIndex) - 1);
-                if (Player.ConfirmPressed)
-                    ChooseStop(RouteSelection);
-            }
             else if (State == Phase.Paused)
             {
                 if (Player.InventoryPressed) OpenInventory();
@@ -225,33 +210,28 @@ namespace Bloom
 
         internal void StartRun(int seed)
         {
-            PrepareTrip(seed);
-            ChooseStop(0);
+            ResetRun(seed);
+            EnterStop(BloomStopKind.Town, BloomRoute.CrosswindSeed(seed));
         }
 
-        private void PrepareTrip(int seed)
+        private void ResetRun(int seed)
         {
-            Route.Generate(seed);
+            RunSeed = seed;
             Player.Reset(Arena.Spawn, Arena.Floor, Arena.IsStreetMap);
             Combat.Reset(seed);
             Elapsed = 0f;
             UnlockedThisRun = false;
-            swingBoost = 0f;
-            weaponBoost = 1f;
             Gear.ResetRun();
             InventorySelection = 0;
             InventoryCell = Vector2Int.zero;
             CancelPacking();
-            ApplyRunBonuses();
-            LegIndex = 0;
-            ShowRoute();
         }
 
 #if UNITY_EDITOR || BLOOM_PLAYTEST
         internal void StartSideTest(int seed, BloomStopKind kind = BloomStopKind.Relay)
         {
-            PrepareTrip(seed);
-            EnterStop(kind, Route.SeedAt(0, 0));
+            ResetRun(seed);
+            EnterStop(kind, BloomRoute.CrosswindSeed(seed));
         }
 #endif
 
@@ -262,22 +242,6 @@ namespace Bloom
             paint.Root.gameObject.SetActive(false);
         }
 
-        private void ShowRoute()
-        {
-            RouteSelection = 0;
-            Player.ClearInput();
-            State = Phase.Route;
-            paint.Root.gameObject.SetActive(false);
-        }
-
-        internal void ChooseStop(int choice)
-        {
-            if (State != Phase.Route || choice < 0 || choice >= Route.Options(LegIndex)) return;
-            int seed = Route.SeedAt(LegIndex, choice);
-            Route.Record(LegIndex, choice);
-            EnterStop(Route.StopAt(LegIndex, choice), seed);
-        }
-
         private void EnterStop(BloomStopKind stop, int seed)
         {
             Stop = stop;
@@ -285,9 +249,8 @@ namespace Bloom
             Arena.Generate(seed, Stop);
             Player.EnterStop(Arena.Spawn, Player.Health, Arena.Floor, Arena.IsStreetMap);
             view.orthographicSize = Arena.IsStreetMap ? 11.1f : 8.7f;
-            visitedAreas = 1 << Arena.AreaAt(Player.Position.x);
-            Combat.BeginStop(seed, LegIndex, Stop);
-            Fuel.Reset();
+            Combat.BeginStop(seed, 0, Stop);
+            Fuel.Reset(seed);
             Gear.BeginStop(seed);
             ApplyRunBonuses();
             Combat.Render();
@@ -531,7 +494,6 @@ namespace Bloom
             Elapsed += dt;
             announcementTime = Mathf.Max(0, announcementTime - dt);
             Player.Step(dt, Arena);
-            visitedAreas |= 1 << Arena.AreaAt(Player.Position.x);
             if (DriveTest) PositionCamera(dt);
             Vector2 center = view.transform.position;
             var halfView = new Vector2(view.orthographicSize * view.aspect, view.orthographicSize);
@@ -546,7 +508,6 @@ namespace Bloom
             boardInput = Player.ConsumeInteract() ? BoardBuffer : Mathf.Max(0, boardInput - dt);
             if (Player.Health <= 0)
             {
-                Fuel.CancelSiphon();
                 Player.ClearInput();
                 State = Phase.Lost;
             }
@@ -559,11 +520,6 @@ namespace Bloom
             }
             else if (boardInput > 0)
             {
-                if (Fuel.TryStartSiphon())
-                {
-                    boardInput = 0f;
-                    return;
-                }
                 bool hadAreaMap = Gear.HasAreaMap;
                 var action = Gear.TryUse();
                 if (action != BloomCaseAction.None)
@@ -585,18 +541,9 @@ namespace Bloom
         internal void StepDeparture(float dt)
         {
             if (State != Phase.Departing) return;
-            bool final = LegIndex == BloomRoute.FinalLeg;
-            float duration = final ? TakeoffDuration : TransferDuration;
-            takeoff = Mathf.Min(duration, takeoff + dt);
-            Arena.SetExitState(true, takeoff / duration);
-            if (takeoff < duration) return;
-            if (!final)
-            {
-                ApplyStopReward();
-                LegIndex++;
-                ShowRoute();
-                return;
-            }
+            takeoff = Mathf.Min(TakeoffDuration, takeoff + dt);
+            Arena.SetExitState(true, takeoff / TakeoffDuration);
+            if (takeoff < TakeoffDuration) return;
 
             State = Phase.Won;
             if (!HeavyUnlocked)
@@ -615,37 +562,15 @@ namespace Bloom
         {
             int seed;
             do seed = seeds.Next(10000, 100000);
-            while (seed == Route.Seed);
+            while (seed == RunSeed);
             return seed;
-        }
-
-        internal bool VisitedArea(int area) => (visitedAreas & (1 << area)) != 0;
-
-        private void ApplyStopReward()
-        {
-            switch (Stop)
-            {
-                case BloomStopKind.Relay:
-                case BloomStopKind.Town:
-                    Player.Restore(Player.StandardRecovery);
-                    break;
-                case BloomStopKind.Spillway:
-                    swingBoost = .15f;
-                    break;
-                case BloomStopKind.Switchyard:
-                    weaponBoost = 1.15f;
-                    break;
-                case BloomStopKind.Reservoir:
-                    Player.Restore(Player.RepairHealing);
-                    break;
-            }
         }
 
         private void ApplyRunBonuses()
         {
-            Player.SetRopePower(1f + swingBoost + Gear.SwingBonus + (Combat.Level - 1) * .055f);
+            Player.SetRopePower(1f + Gear.SwingBonus + (Combat.Level - 1) * .055f);
             Player.SetDashRecoveryMultiplier(Gear.DashMultiplier);
-            Combat.SetWeaponBoost(weaponBoost * Gear.MeleeRateMultiplier);
+            Combat.SetWeaponBoost(Gear.MeleeRateMultiplier);
         }
 
         private void OnCue(BloomCue cue)

@@ -226,23 +226,6 @@ MonoBehaviour:
   GenerateFrontages: 1
   GenerateAnchors: 1
   CustomAnchors: []
-  FuelSites:
-  - Position: {x: -4.22, y: 35.2}
-    Jitter: 0.28
-  - Position: {x: 4.06, y: 30.65}
-    Jitter: 0.83
-  - Position: {x: 17.35, y: 27.1}
-    Jitter: 0.83
-  - Position: {x: 32.2, y: 36.63}
-    Jitter: 0.83
-  - Position: {x: -23.38, y: 49.3}
-    Jitter: 0.83
-  - Position: {x: 8.6, y: 55.55}
-    Jitter: 0.83
-  - Position: {x: 21.95, y: 48.34}
-    Jitter: 0.83
-  - Position: {x: 33.28, y: 14.96}
-    Jitter: 0.83
   SupplySites:
   - Position: {x: -8.85, y: 32.55}
     Jitter: 0.24
@@ -256,4 +239,8 @@ MonoBehaviour:
     Jitter: 0.72
   - Position: {x: -6.1, y: 35.45}
     Jitter: 0.18
+  - Position: {x: -21, y: 44.05}
+    Jitter: 0.22
+  - Position: {x: 32.5, y: 36.5}
+    Jitter: 0.22
   JitterLoot: 1

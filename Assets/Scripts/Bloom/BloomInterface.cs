@@ -56,9 +56,6 @@ namespace Bloom
                 case BloomGame.Phase.Title:
                     Title();
                     break;
-                case BloomGame.Phase.Route:
-                    Road();
-                    break;
                 case BloomGame.Phase.Playing:
                     Hud();
                     break;
@@ -75,7 +72,7 @@ namespace Bloom
                     Overlay("Signal lost", "New run", game.StartRun);
                     break;
                 case BloomGame.Phase.Departing:
-                    Status(game.LegIndex == BloomRoute.FinalLeg ? "EXTRACTING" : "ON THE ROAD", game.Theme.Accent);
+                    Status("EXTRACTING", game.Theme.Accent);
                     break;
                 case BloomGame.Phase.Won:
                     Overlay("Extracted", "New run", game.StartRun);
@@ -122,9 +119,9 @@ namespace Bloom
             Rule(x, y + 3, menuWidth, 1, Guide);
             Rule(x, y + 2, 44, 3, game.Theme.Accent);
             Text("BLOOM", x, y + 30, menuWidth, 114, 104, game.Theme.Text, FontStyle.Bold);
-            Text("Scavenge Crosswind. Then take the road.", x, y + 148, menuWidth, 33, 22, Dim);
+            Text("Hunt for fuel. Escape Crosswind.", x, y + 148, menuWidth, 33, 22, Dim);
             string start = game.Player.ControllerActive ? "A" : "Space";
-            if (Action("Start trip", start, x, y + 206, 352, true))
+            if (Action("Start run", start, x, y + 206, 352, true))
                 game.StartRun();
 
             if (game.HeavyUnlocked
@@ -140,91 +137,6 @@ namespace Bloom
             Hint(controller ? "HOLD RT" : "HOLD LMB", "Grapple", x + 151, foot + 21, 160);
             Hint(controller ? "A" : "SPACE", "Dash", x + 319, foot + 21, 100);
             Hint(controller ? "Y" : "F / RMB", "Melee", x + 424, foot + 21, 136);
-        }
-
-        private void Road()
-        {
-            var route = game.Route;
-            float x = width * .5f - 407f;
-            float y = height * .48f;
-            bool final = game.LegIndex == BloomRoute.FinalLeg;
-            Text(final ? "Final stop" : "Choose a stop", x, y - 265, 815, 62, 50,
-                game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleCenter);
-            Text("LEG " + (game.LegIndex + 1) + "/" + BloomRoute.LegCount, x, y - 193, 815, 26, 15,
-                Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
-            if (game.LegIndex > 0)
-            {
-                SuitHealth(42, 31, 164);
-                InstalledGear(42, 73);
-            }
-
-            var origin = new Vector2(x, y);
-            for (int leg = 0; leg < BloomRoute.LegCount; leg++)
-            {
-                for (int option = 0; option < route.Options(leg); option++)
-                {
-                    Vector2 node = RoadNode(x, y, leg, option);
-                    bool chosen = route.ChosenAt(leg) == option;
-                    if (leg == 0)
-                        Stroke(origin, node, chosen ? 3f : 1.5f, chosen ? game.Theme.Accent : Guide);
-                    else
-                    {
-                        for (int fork = 0; fork < route.Options(leg - 1); fork++)
-                        {
-                            bool previous = route.ChosenAt(leg - 1) == fork;
-                            bool travelled = previous && chosen;
-                            var color = travelled ? game.Theme.Accent : previous && leg == game.LegIndex ? Dim : Guide;
-                            Stroke(RoadNode(x, y, leg - 1, fork), node, travelled ? 3f : 1.3f, color);
-                        }
-                    }
-                }
-            }
-            Circle(origin.x, origin.y, 26, game.Theme.Accent);
-            Text("START", x - 60, y + 30, 120, 24, 13, Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
-
-            for (int leg = 0; leg < BloomRoute.LegCount; leg++)
-            {
-                for (int option = 0; option < route.Options(leg); option++)
-                {
-                    var point = RoadNode(x, y, leg, option);
-                    BloomStopKind kind = route.StopAt(leg, option);
-                    bool available = leg == game.LegIndex;
-                    bool selected = available && option == game.RouteSelection;
-                    bool chosen = route.ChosenAt(leg) == option;
-                    bool upper = option == 0 && route.Options(leg) > 1;
-                    var hit = new Rect(point.x - 83, point.y - (upper ? 92 : 29), 166, 123);
-                    bool hover = available && hit.Contains(Event.current.mousePosition);
-                    Color color = chosen || selected || hover ? game.Theme.Accent : available ? game.Theme.Text : Dim;
-                    Circle(point.x, point.y, 55, game.Theme.Background);
-                    Circle(point.x, point.y, selected || hover ? 49 : 36, color, true);
-                    Circle(point.x, point.y, chosen ? 14 : 7, color);
-                    if (selected || hover) Circle(point.x, point.y, 59, color, true);
-                    float labelY = point.y + (upper ? -64 : 34);
-                    Text(BloomRoute.Name(kind), point.x - 83, labelY, 166, 24, available ? 19 : 16, color,
-                        FontStyle.Bold, TextAnchor.MiddleCenter);
-                    if (available)
-                    {
-                        int fuel = game.FuelRequiredFor(kind);
-                        string detail = fuel > 0 ? fuel + " fuel  •  " +
-                            BloomRoute.Reward(kind, game.Player.StandardRecovery, game.Player.RepairHealing) : "Defeat the Warden";
-                        float detailY = labelY + (upper ? -23 : 24);
-                        Text(detail, point.x - 110, detailY, 220, 20, 14, Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
-                        if (GUI.Button(hit, GUIContent.none, invisibleButton))
-                            game.ChooseStop(option);
-                    }
-                }
-            }
-
-            float actions = width * .5f - 184f;
-            if (Action(final ? "Enter final stop" : "Travel", "Space / A", actions, y + 176, 368, true))
-                game.ChooseStop(game.RouteSelection);
-            if (!final)
-                Text("A / D or stick to choose", actions, y + 228, 368, 22, 14, Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
-        }
-
-        private static Vector2 RoadNode(float x, float y, int leg, int option)
-        {
-            return new Vector2(x + 241f * (leg + 1), y + (leg != 1 ? 0f : option == 0 ? -70f : 70f));
         }
 
         private static void Stroke(Vector2 from, Vector2 to, float stroke, Color color)
@@ -278,26 +190,18 @@ namespace Bloom
                 game.Pause();
 
             float right = width - 340f;
-            bool final = game.LegIndex == BloomRoute.FinalLeg;
-            string goal = combat.StopCleared ? (final ? "Reach extraction" : "Board the transport")
-                : final ? "Defeat the Warden" : "Find fuel";
-            Text(goal, right, 30, 240, 28, 21, game.Theme.Text, FontStyle.Bold);
-            if (!final)
+            Text(combat.StopCleared ? "Board transport" : "Loot enemy fuel", right, 30, 184, 28, 20,
+                game.Theme.Text, FontStyle.Bold);
+            int pips = Mathf.Min(10, combat.FuelRequired);
+            float filled = pips * combat.Fuel / (float)Mathf.Max(1, combat.FuelRequired);
+            for (int i = 0; i < pips; i++)
             {
-                for (int i = 0; i < combat.FuelRequired; i++)
-                    Circle(right + 7 + i * 19, 72, 12, i < combat.Fuel ? game.Theme.Reward : Guide, i >= combat.Fuel);
-                Text(combat.Fuel + "/" + combat.FuelRequired, right + 22 + combat.FuelRequired * 19, 60, 68, 24, 16,
-                    game.Theme.Reward, FontStyle.Bold);
+                float x = right + 5f + i * 12f;
+                Circle(x, 71, 9f, Guide, true);
+                if (i < filled) Circle(x, 71, 9f * Mathf.Sqrt(Mathf.Clamp01(filled - i)), game.Theme.Reward);
             }
-
-            if (combat.BossActive && !combat.BossDefeated)
-            {
-                float bossX = width * .5f - 122f;
-                Text("WARDEN", bossX, 28, 244, 26, 16, Alarm, FontStyle.Bold, TextAnchor.MiddleCenter);
-                Rule(bossX, 63, 244, 2, Guide);
-                Rule(bossX, 63, 244 * combat.BossHealthFraction, 4, Alarm);
-                Circle(bossX, 64, 6, Alarm);
-            }
+            Text($"{combat.Fuel}/{combat.FuelRequired}", right + 125, 58, 61, 24, 17,
+                game.Theme.Reward, FontStyle.Bold, TextAnchor.MiddleRight);
 
             if (game.HasAnnouncement && game.State == BloomGame.Phase.Playing)
             {
@@ -314,7 +218,7 @@ namespace Bloom
                     color, FontStyle.Bold, TextAnchor.MiddleCenter);
             }
 
-            if (game.Gear.HasMiniMap)
+            if (street && game.Gear.HasMiniMap)
                 MiniMap();
             if (game.Gear.HasAreaMap)
                 HudTab(MapButtonBounds(width, height), player.ControllerActive ? "LB" : "M", "MAP");
@@ -324,25 +228,11 @@ namespace Bloom
             if (game.State != BloomGame.Phase.Playing) return;
             if (game.NearExit && combat.StopCleared)
                 Status(player.ControllerActive ? "X   BOARD" : "E   BOARD", game.Theme.Accent);
-            else if (game.Fuel.Siphoning)
-                Status("SIPHONING", game.Theme.Reward, game.Fuel.SiphonProgress);
-            else if (game.Fuel.NearbyReserve)
-                Status(player.ControllerActive ? "X   SIPHON FUEL" : "E   SIPHON FUEL", game.Theme.Reward);
             else if (game.Gear.NearbyAction is string action)
                 Status((game.Gear.NearbyCanInteract ? (player.ControllerActive ? "X   " : "E   ") : "") + action,
                     game.Theme.GetColor(BloomVisualKind.ClosedCase));
             else if (game.NearExit)
-                Status("TRANSPORT LOCKED", Dim);
-
-            if (!street && game.Elapsed < 19f)
-            {
-                string hint = player.Attached ? "Release to carry speed" : player.RopeInFlight ? "Rope in flight"
-                    : player.ControllerActive ? "Aim and fire   •   Hold RT / RB" : "Aim and fire   •   Hold left click";
-                Text(hint, left, height - 76, 345, 23, 16, game.Theme.Accent, FontStyle.Bold);
-                string attack = game.Gear.HasHammer ? "Swing through enemies to strike"
-                    : player.ControllerActive ? "Fire the shotgun with LT" : "Fire the shotgun with Q";
-                Text(final ? attack : attack + "     Gold circles  •  Fuel", left, height - 49, 430, 21, 14, Dim);
-            }
+                Status($"NEED {combat.FuelRequired - combat.Fuel} MORE FUEL", Dim);
         }
 
         private void DrawWeaponHud(float x, float y, bool controller)
@@ -395,26 +285,7 @@ namespace Bloom
             }
         }
 
-        private void MiniMap()
-        {
-            var arena = game.Arena;
-            if (arena.IsStreetMap)
-            {
-                DrawStreetMap(new Rect(width - 154, height - 148, 107, 91), false);
-                return;
-            }
-            float y = height - 74f;
-            const float mapWidth = 270f;
-            const float mapHeight = 35f;
-            float x = width * .5f - mapWidth * .5f;
-            string label = BloomRoute.Name(game.Stop).ToUpperInvariant();
-            if (arena.AreaCount > 1)
-                label += "   •   AREA " + (arena.AreaAt(game.Player.Position.x) + 1) + "/" + arena.AreaCount;
-            Text(label, x, y - 25, mapWidth, 20, 13, Dim,
-                FontStyle.Bold, TextAnchor.MiddleCenter);
-
-            DrawSideMap(new Rect(x, y, mapWidth, mapHeight), false);
-        }
+        private void MiniMap() => DrawStreetMap(new Rect(width - 154, height - 148, 107, 91), false);
 
         private void HudTab(Rect button, string key, string label)
         {
@@ -1006,24 +877,19 @@ namespace Bloom
             float y = (height - mapHeight - 130f) * .5f;
             var map = new Rect((width - mapWidth) * .5f, y + 58f, mapWidth, mapHeight);
 
-            Text(BloomRoute.Name(game.Stop), x, y, panelWidth, 48, 35, game.Theme.Text, FontStyle.Bold);
+            Text("Crosswind", x, y, panelWidth, 48, 35, game.Theme.Text, FontStyle.Bold);
             int area = arena.AreaAt(game.Player.Position.x);
             if (arena.AreaCount > 1)
                 Text(arena.AreaName(area), x + panelWidth - 220, y + 11, 220, 27, 16, Dim,
                     FontStyle.Bold, TextAnchor.MiddleRight);
             Rule(x, y + 48, panelWidth, 1, Guide);
-            if (arena.IsStreetMap)
-                DrawStreetMap(map, true);
-            else
-                DrawSideMap(map, true);
+            if (arena.IsStreetMap) DrawStreetMap(map, true);
 
             float legend = map.yMax + 34f;
             MapKey("You", x + 8, legend, game.Theme.Accent);
-            MapKey("Fuel", x + 73, legend, game.Theme.Reward);
-            MapKey("Case", x + 143, legend, game.Theme.GetColor(BloomVisualKind.ClosedCase), true);
-            MapKey("Transport", x + 222, legend, game.Combat.StopCleared ? game.Theme.Accent : game.Theme.Text, true);
-            if (game.Combat.BossPosition.HasValue)
-                MapKey("Warden", x + 348, legend, Alarm);
+            MapKey("Fuel drop", x + 73, legend, game.Theme.Reward);
+            MapKey("Case", x + 187, legend, game.Theme.GetColor(BloomVisualKind.ClosedCase), true);
+            MapKey("Transport", x + 266, legend, game.Combat.StopCleared ? game.Theme.Accent : game.Theme.Text, true);
 
             string close = game.Player.ControllerActive ? "LB / B" : "M / Esc";
             if (Action("Close", close, x + panelWidth - 192, map.yMax + 13, 192, false))
@@ -1045,51 +911,6 @@ namespace Bloom
             DrawMapMarkers(map, detailed);
         }
 
-        private void DrawSideMap(Rect map, bool detailed)
-        {
-            var arena = game.Arena;
-            int area = arena.AreaAt(game.Player.Position.x);
-            if (detailed)
-            {
-                Texture(Texture2D.whiteTexture, map, game.Theme.Background);
-                Rule(map.xMin, map.yMin, map.width, 1, Guide);
-                Rule(map.xMin, map.yMin, 1, map.height, Guide);
-                Rule(map.xMax - 1, map.yMin, 1, map.height, Guide);
-            }
-            for (int i = 0; i < arena.AreaCount; i++)
-            {
-                float left = i == 0 ? arena.Left : arena.AreaEdges[i - 1];
-                float right = i == arena.AreaEdges.Length ? arena.Right : arena.AreaEdges[i];
-                float from = MapPoint(new Vector2(left, 0), map).x;
-                float to = MapPoint(new Vector2(right, 0), map).x;
-                bool visited = game.VisitedArea(i);
-                Color border = i == area ? game.Theme.Accent : visited ? Dim : Guide;
-                if (detailed && visited)
-                {
-                    var fill = border;
-                    fill.a = i == area ? .1f : .055f;
-                    Texture(Texture2D.whiteTexture, new Rect(from, map.yMin, to - from, map.height), fill);
-                }
-                Rule(from + 2f, map.yMax, to - from - 4f, 1f, border);
-            }
-            foreach (var divider in arena.Dividers)
-            {
-                Vector2 topGap = MapPoint(new Vector2(divider.X, divider.GapHigh), map);
-                Vector2 bottomGap = MapPoint(new Vector2(divider.X, divider.GapLow), map);
-                Rule(topGap.x, map.yMin, 1, topGap.y - map.yMin, Guide);
-                Rule(bottomGap.x, bottomGap.y, 1, map.yMax - bottomGap.y, Guide);
-            }
-
-            if (detailed)
-                foreach (Vector2 anchor in arena.Anchors)
-                    if (game.VisitedArea(arena.AreaAt(anchor.x)))
-                    {
-                        Vector2 point = MapPoint(anchor, map);
-                        Circle(point.x, point.y, 4, Dim, true);
-                    }
-            DrawMapMarkers(map, detailed);
-        }
-
         private void DrawMapMarkers(Rect map, bool detailed)
         {
             var arena = game.Arena;
@@ -1100,7 +921,7 @@ namespace Bloom
                     if (game.Fuel.PositionAt(i, discoveredOnly: true) is Vector2 position)
                     {
                         Vector2 cell = MapPoint(position, map);
-                        Circle(cell.x, cell.y, detailed ? 9 : 5, game.Theme.Reward, game.Fuel.IsReserve(i));
+                        Circle(cell.x, cell.y, detailed ? 9 : 5, game.Theme.Reward);
                     }
             for (int i = 0; i < game.Gear.Count; i++)
                 if (game.Gear.PositionAt(i, discoveredOnly: true) is Vector2 position)
@@ -1108,11 +929,6 @@ namespace Bloom
                     Vector2 pod = MapPoint(position, map);
                     Circle(pod.x, pod.y, detailed ? 10 : 5, game.Gear.MarkerAt(i), true);
                 }
-            if (game.Combat.BossPosition is Vector2 boss)
-            {
-                Vector2 marker = MapPoint(boss, map);
-                Circle(marker.x, marker.y, detailed ? 11 : 7, Alarm);
-            }
             Vector2 player = MapPoint(game.Player.Position, map);
             if (detailed) Circle(player.x, player.y, 16, game.Theme.Background);
             Circle(player.x, player.y, detailed ? 11 : 7, game.Theme.Accent);
@@ -1125,13 +941,11 @@ namespace Bloom
                 map.yMax - map.height * Mathf.InverseLerp(arena.Floor, arena.Ceiling, world.y));
         }
 
-        private void Status(string value, Color color, float? progress = null)
+        private void Status(string value, Color color)
         {
             float x = width * .5f - 175;
             float y = height - 148;
-            Rule(x + 84, y + 28, 182, 1, progress.HasValue ? Guide : color);
-            if (progress.HasValue)
-                Rule(x + 84, y + 27, 182 * Mathf.Clamp01(progress.Value), 3, color);
+            Rule(x + 84, y + 28, 182, 1, color);
             Text(value, x, y, 350, 24, 15, color, FontStyle.Bold, TextAnchor.MiddleCenter);
         }
 
@@ -1147,7 +961,7 @@ namespace Bloom
             bool result = game.State != BloomGame.Phase.Paused;
             if (result)
             {
-                Text(Clock(game.Elapsed) + "    •    " + game.Combat.Kills + " kills    •    Seed " + game.Route.Seed,
+                Text(Clock(game.Elapsed) + "    •    " + game.Combat.Kills + " kills    •    Seed " + game.RunSeed,
                     x + 2, y + 106, 415, 24, 17, Dim);
                 if (game.UnlockedThisRun)
                     Text("Heavy strike unlocked", x + 2, y + 138, 360, 25, 16, game.Theme.Reward, FontStyle.Bold);

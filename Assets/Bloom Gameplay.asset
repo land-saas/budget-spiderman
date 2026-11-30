@@ -76,17 +76,11 @@ MonoBehaviour:
     heavyRecovery: 0.56
     meleeHalfArcDegrees: 75
   fuel:
-    townQuota: 4
-    relayQuota: 3
-    spillwayQuota: 4
-    switchyardQuota: 4
-    reservoirQuota: 5
+    extractionQuota: 10
+    enemyFuelDropChance: 0.05
     groundRevealRadius: 11.75
     aerialRevealRadius: 21
     pickupRadius: 1.65
-    reserveReach: 1.85
-    siphonDuration: 0.74
-    looseTownCaches: 2
   backpack:
     startingColumns: 3
     rows: 3

@@ -341,38 +341,23 @@ namespace Bloom
         [Serializable]
         internal sealed class FuelTuning
         {
-            [Header("Fuel needed to leave a stop")]
-            [SerializeField, Range(1, 8)] private int townQuota = 4;
-            [SerializeField, Range(1, 6)] private int relayQuota = 3;
-            [SerializeField, Range(1, 6)] private int spillwayQuota = 4;
-            [SerializeField, Range(1, 8)] private int switchyardQuota = 4;
-            [SerializeField, Range(1, 6)] private int reservoirQuota = 5;
+            [Header("Crosswind extraction")]
+            [SerializeField, Range(1, 30)] private int extractionQuota = 10;
+            [SerializeField, Range(.01f, 1f), Tooltip("Chance for each defeated enemy to drop one unit of fuel.")]
+            private float enemyFuelDropChance = .05f;
 
             [Header("Discovery and collection")]
             [SerializeField, Range(1f, 40f)] private float groundRevealRadius = 11.75f;
             [SerializeField, Range(1f, 50f)] private float aerialRevealRadius = 21f;
             [SerializeField, Range(.2f, 6f)] private float pickupRadius = 1.65f;
-            [SerializeField, Range(.2f, 6f)] private float reserveReach = 1.85f;
-            [SerializeField, Range(.05f, 6f)] private float siphonDuration = .74f;
-            [SerializeField, Range(0, 8)] private int looseTownCaches = 2;
 
-            internal int TownQuota => Mathf.Clamp(townQuota, 1, 8);
+            internal int TownQuota => Mathf.Clamp(extractionQuota, 1, 30);
+            internal float EnemyFuelDropChance => Bounded(enemyFuelDropChance, .01f, 1f);
             internal float GroundRevealRadius => Bounded(groundRevealRadius, 1f, 40f);
             internal float AerialRevealRadius => Bounded(aerialRevealRadius, GroundRevealRadius, 50f);
             internal float PickupRadius => Bounded(pickupRadius, .2f, 6f);
-            internal float ReserveReach => Bounded(reserveReach, .2f, 6f);
-            internal float SiphonDuration => Bounded(siphonDuration, .05f, 6f);
-            internal int LooseTownCaches => Mathf.Clamp(looseTownCaches, 0, 8);
 
-            internal int Quota(BloomStopKind kind) => kind switch
-            {
-                BloomStopKind.Town => TownQuota,
-                BloomStopKind.Relay => Mathf.Clamp(relayQuota, 1, 6),
-                BloomStopKind.Spillway => Mathf.Clamp(spillwayQuota, 1, 6),
-                BloomStopKind.Switchyard => Mathf.Clamp(switchyardQuota, 1, 8),
-                BloomStopKind.Reservoir => Mathf.Clamp(reservoirQuota, 1, 6),
-                _ => 0
-            };
+            internal int Quota(BloomStopKind kind) => kind == BloomStopKind.Warden ? 0 : TownQuota;
         }
     }
 }

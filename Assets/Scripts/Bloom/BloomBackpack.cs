@@ -48,6 +48,7 @@ namespace Bloom
         internal ulong ActiveCells { get; private set; }
         internal ulong PatchedCells { get; private set; }
         internal int Pouches { get; private set; }
+        internal int MaximumPouches => maximumPouches;
         internal int PouchReach { get; private set; }
         internal int ShotgunHands => settings.Backpack.ShotgunHands;
         internal int Count => packed.Count;

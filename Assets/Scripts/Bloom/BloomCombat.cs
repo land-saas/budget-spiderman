@@ -112,7 +112,7 @@ namespace Bloom
         private BloomStopKind stop;
         private StopRules rules;
 
-        public int FuelRequired => Mathf.Min(BloomRoute.FuelFor(stop, settings), arena.CacheSites.Length);
+        public int FuelRequired => BloomRoute.FuelFor(stop, settings);
         public int Kills { get; private set; }
         public int Level { get; private set; }
         public int Threat { get; private set; }
@@ -124,7 +124,6 @@ namespace Bloom
         public bool BossIncoming => stop == BloomStopKind.Warden && boss == null && !BossDefeated;
         public bool BossActive => boss != null;
         public bool BossDefeated { get; private set; }
-        public float BossHealthFraction => boss == null ? 0f : (float)boss.Health / boss.MaxHealth;
         public bool PlayerSwingHit { get; private set; }
         public bool FuelCollected { get; private set; }
         public bool LeveledUp { get; private set; }
@@ -167,6 +166,7 @@ namespace Bloom
 
         public Vector2? BossPosition => boss?.Position;
         public event Action<BloomCue> Cue;
+        internal event Action<Vector2> EnemyDefeated;
 
         public BloomCombat(BloomPaint paint, BloomArena arena, BloomPlayer player, BloomGameplaySettings settings = null)
         {
@@ -301,6 +301,8 @@ namespace Bloom
         }
 
         internal int TestEnemyHealth(int index) => enemies[index].Health;
+
+        internal void DefeatTestEnemy(int index) => DamageEnemy(index, enemies[index].Health, closeRange: false);
 #endif
 
         internal bool TryFireShotgun(int equippedRank)
@@ -983,6 +985,7 @@ namespace Bloom
             if (experiencePops.Count == 16) experiencePops.RemoveAt(0);
             experiencePops.Add(new ExperiencePop { Position = enemy.Position, Amount = amount, Life = 1f });
             AwardExperience(amount);
+            EnemyDefeated?.Invoke(enemy.Position);
             if (enemy.IsBoss)
             {
                 boss = null;

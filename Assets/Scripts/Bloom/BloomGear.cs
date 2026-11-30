@@ -109,23 +109,30 @@ namespace Bloom
             supplies = new Pickup[arena.SupplySites.Length];
             Maps mapsToPlace = (arena.IsStreetMap ? Maps.Both : deferredMaps) & ~UnlockedMaps;
             int mapsNeeded = mapsToPlace == Maps.Both ? 2 : mapsToPlace == Maps.None ? 0 : 1;
-            int shotgunIndex = arena.IsStreetMap && supplies.Length > BloomTownDefinition.ShotgunSupplyIndex
-                ? BloomTownDefinition.ShotgunSupplyIndex : -1;
-            int ordinaryCaseCount = supplies.Length - (shotgunIndex >= 0 ? 1 : 0);
+            int townSpecialCases = arena.IsStreetMap
+                ? Mathf.Clamp(supplies.Length - BloomTownDefinition.ShotgunSupplyIndex, 0, 3)
+                : 0;
+            int ordinaryCaseCount = supplies.Length - townSpecialCases;
             bool offerRoadShotgun = !arena.IsStreetMap && OwnedRank(BloomItem.Shotgun) < 2;
             bool offerPouch = backpack.CanCollectPouch;
             bool reserveTownPatch = arena.IsStreetMap && offerPouch && ordinaryCaseCount >= mapsNeeded + 3;
             int repairStart = reserveTownPatch ? 2 : 1;
             int repairIndex = ordinaryCaseCount > repairStart ? random.Next(repairStart, ordinaryCaseCount) : -1;
-            if (shotgunIndex >= 0 && repairIndex >= shotgunIndex) repairIndex++;
+            if (repairIndex >= BloomTownDefinition.ShotgunSupplyIndex) repairIndex += townSpecialCases;
             // A sparse authored town can defer tools. Use the later stop's repair slot only if needed.
             bool useRepairSlot = !arena.IsStreetMap && mapsNeeded > ordinaryCaseCount - 2;
             for (int i = 0; i < supplies.Length; i++)
             {
                 BloomItem kind = i == repairIndex ? BloomItem.Repair : (BloomItem)random.Next(1, 4);
-                if (i == shotgunIndex)
+                if (arena.IsStreetMap && (i == BloomTownDefinition.ShotgunSupplyIndex ||
+                    i == BloomTownDefinition.ShotgunUpgradeSupplyIndex))
                 {
                     kind = BloomItem.Shotgun;
+                }
+                else if (arena.IsStreetMap && i == BloomTownDefinition.PatchUpgradeSupplyIndex)
+                {
+                    if (backpack.MaximumPouches > 1 && backpack.CanCollectPouch)
+                        kind = BloomItem.Pouch;
                 }
                 else if (i > 0 && i != repairIndex && offerPouch && (reserveTownPatch || mapsToPlace == Maps.None))
                 {

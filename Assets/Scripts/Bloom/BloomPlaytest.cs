@@ -61,19 +61,18 @@ namespace Bloom
             var combat = game.Combat;
             const int swingSeed = 28417;
             game.StartRun(swingSeed);
-            var course = game.Route;
-            Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 0 && game.Stop == BloomStopKind.Town
+            Check(game.State == BloomGame.Phase.Playing && game.RunSeed == swingSeed && game.Stop == BloomStopKind.Town
                 && arena.IsStreetMap && arena.Street.MapTexture != null && arena.Street.MapTexture.filterMode == FilterMode.Point
                 && arena.Dividers.Length == 0,
-                "A new trip starts in the top-down pixel-art town");
-            Check(course.Options(1) == 2 && course.StopAt(1, 0) != course.StopAt(1, 1),
-                "The post-town route keeps two distinct choices");
+                "Start enters the top-down Crosswind map directly");
+            Check(arena.CacheSites.Length == 0 && game.Fuel.Count == 0 && combat.Fuel == 0 && combat.FuelRequired == 10,
+                "Crosswind starts with zero fuel and no authored caches, and requires ten drops");
             yield return Capture("Bloom-town-street.png");
             yield return Capture("Bloom-town.png", overview: true);
             CheckBasicPlayer();
             yield return Capture("Bloom-player.png", playerZoom: 2.3f);
 
-            combat.AddTestRiser(Vector2.Lerp(arena.Spawn, arena.CacheSites[0], .68f));
+            combat.AddTestRiser(Vector2.Lerp(arena.Spawn, arena.SupplySites[0], .68f));
             combat.Render();
             var riserBody = game.transform.Find("Bloom World/Enemies/Riser/Body");
             bool hasRiserArt = game.Theme.GetStyle(BloomVisualKind.Riser).Prefab != null;
@@ -87,26 +86,22 @@ namespace Bloom
             yield return Capture("Bloom-top-down-enemy.png", playerZoom: 5.4f);
 
             var firstHooks = (Vector2[])arena.Anchors.Clone();
-            var firstCaches = (Vector2[])arena.CacheSites.Clone();
+            var firstSupplies = (Vector2[])arena.SupplySites.Clone();
             var mainRoad = arena.Street.Roads[0].Points;
             Vector2 firstExit = arena.Exit;
             game.StartRun(swingSeed + 1);
             Check(game.Stop == BloomStopKind.Town && SameLayout(mainRoad, arena.Street.Roads[0].Points)
-                && !SameLayout(firstCaches, arena.CacheSites),
-                "A fresh seed changes loot while preserving the street layout");
+                && !SameLayout(firstSupplies, arena.SupplySites),
+                "A fresh seed changes case positions while preserving the street layout");
             yield return null;
             game.StartRun(swingSeed);
-            Check(SameLayout(firstCaches, arena.CacheSites) && SameLayout(firstHooks, arena.Anchors) && firstExit == arena.Exit,
-                "The same seed recreates caches, roof hooks and transport position");
+            Check(SameLayout(firstSupplies, arena.SupplySites) && SameLayout(firstHooks, arena.Anchors) && firstExit == arena.Exit,
+                "The same seed recreates case positions, roof hooks and transport position");
             Check(arena.Anchors.Length > 0 && arena.Anchors.Length == arena.Street.Buildings.Length &&
                 arena.Street.Walkable(arena.Spawn, BloomPlayer.Radius),
                 "The opening town has a walkable spawn and an editor guide for each house");
             Check(game.transform.Find("Bloom World/Town airspace/Grapple points") == null,
                 "Crosswind house edges have no visible grapple dots during play");
-
-            for (int i = 0; i < 480 && combat.Fuel == 0; i++)
-                Navigate(arena.CacheSites[0], travel: false);
-            Check(combat.Fuel > 0, "The opening fuel cache is reachable through the streets");
 
             game.StartRun(swingSeed);
             bool attackedWithoutInput = false;
@@ -123,7 +118,7 @@ namespace Bloom
             for (int i = 0; i < 500 && combat.Kills == 0 && game.State == BloomGame.Phase.Playing; i++)
             {
                 if (combat.NearestEnemyPosition is Vector2 target)
-                    Navigate(target, travel: false);
+                    NavigateTown(target);
                 if (combat.PlayerMeleeHit)
                     yield return Capture("Bloom-melee.png");
             }
@@ -135,7 +130,7 @@ namespace Bloom
             CheckHookDamage(swingSeed);
             CheckHiddenSpawns(swingSeed);
             CheckStreetMomentum(swingSeed);
-            yield return CheckFuelScavenging(swingSeed);
+            yield return CheckFuelDrops(swingSeed);
 
             bool navigable = true;
             foreach (BloomStopKind kind in Enum.GetValues(typeof(BloomStopKind)))
@@ -144,8 +139,8 @@ namespace Bloom
                 {
                     arena.Generate(seed, kind);
                     if (arena.IsStreetMap)
-                        navigable &= Array.TrueForAll(arena.CacheSites, point => arena.Street.Walkable(point, BloomPlayer.Radius))
-                            && Array.TrueForAll(arena.SupplySites, point => arena.Street.Walkable(point, BloomPlayer.Radius));
+                        navigable &= arena.CacheSites.Length == 0 &&
+                            Array.TrueForAll(arena.SupplySites, point => arena.Street.Walkable(point, BloomPlayer.Radius));
                     else
                         navigable &= IsConnected(arena) && CoversField(arena) && SitesInRooms(arena)
                             && Vector2.Distance(arena.Spawn, arena.Anchors[0]) < BloomPlayer.GrappleRange;
@@ -256,14 +251,7 @@ namespace Bloom
                 "Dashing through a generated opening reaches the next area at a later stop");
 
             game.StartRun(37185);
-            int visible = 0;
-            for (int i = 0; i < game.Fuel.Count; i++)
-                if (game.Fuel.PositionAt(i, true).HasValue) visible++;
-            Check(visible > 0 && visible < game.Fuel.Count, "A stop reveals nearby fuel and leaves distant caches to discover");
-            var firstCache = arena.CacheSites[0];
-            player.EnterStop(firstCache, hitPoints, arena.Floor, streetMap: true);
-            for (int i = 0; i < 15; i++) Step(0, firstCache);
-            Check(combat.Fuel == 1 && game.Fuel.CollectedCount == 1, "Flying through a cache collects its fuel only once");
+            Check(game.Fuel.Count == 0 && combat.Fuel == 0, "A different seed also starts with no fuel on the ground");
             var loot = arena.SupplySites[0];
             player.EnterStop(loot, hitPoints, arena.Floor, streetMap: true);
             for (int i = 0; i < 52; i++) Step(0, loot);
@@ -286,9 +274,9 @@ namespace Bloom
             player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
             Step(0, arena.Exit, interact: true);
             Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
-            yield return CheckInventory(loot, course.SeedAt(0, 0));
+            yield return CheckInventory(loot, BloomRoute.CrosswindSeed(game.RunSeed));
 
-            int previousTripSeed = course.Seed;
+            int previousTripSeed = game.RunSeed;
             for (int i = 0; i < 7 && game.State == BloomGame.Phase.Playing; i++)
             {
                 player.Hurt(20, player.Position + Vector2.right);
@@ -300,8 +288,8 @@ namespace Bloom
             Check(game.State == BloomGame.Phase.Playing && game.Stop == BloomStopKind.Town
                 && player.Health == 100 && player.Health == player.MaxHealth && player.HealthFraction == 1f &&
                 combat.Kills == 0 && game.Gear.EquipmentCount == 0
-                && game.Gear.OpenedCount == 0 && course.Seed != previousTripSeed,
-                "Retry resets the run and generates a fresh route");
+                && game.Gear.OpenedCount == 0 && game.RunSeed != previousTripSeed && game.Fuel.Count == 0,
+                "Retry returns to Crosswind with a fresh seed and clears fuel, enemies and equipment");
             Check(game.Gear.BackpackWidth == 3 && game.Gear.BackpackHeight == 3 && game.Gear.BackpackCellCount == 9 &&
                 game.Gear.PatchedBackpackCells == 0 && game.Gear.Pouches == 0 && game.Gear.RepairKits == 0 &&
                 game.Gear.OwnedRank(BloomItem.Reel) == 0 &&
@@ -310,16 +298,6 @@ namespace Bloom
 
             yield return CheckShotgun(swingSeed);
 
-            var completedBranches = new System.Collections.Generic.HashSet<BloomStopKind>();
-            for (int seed = 28417; seed < 28437 && completedBranches.Count < 4; seed++)
-            {
-                var example = new BloomRoute();
-                example.Generate(seed);
-                for (int option = 0; option < 2; option++)
-                    if (completedBranches.Add(example.StopAt(1, option)))
-                        yield return SimulateCampaign(seed, option, completedBranches.Count == 1);
-            }
-            Check(completedBranches.Count == 4, "All four selectable stops are covered by full trips");
             yield return CheckMapTools(swingSeed);
 
             Debug.Log(failures == 0 ? "BLOOM_PLAYTEST_OK" : $"BLOOM_PLAYTEST_FAILED ({failures} checks)");
@@ -329,14 +307,6 @@ namespace Bloom
 #else
             Application.Quit(failures == 0 ? 0 : 1);
 #endif
-        }
-
-        private int DiscoveredFuelCount()
-        {
-            int found = 0;
-            for (int i = 0; i < game.Fuel.Count; i++)
-                if (game.Fuel.PositionAt(i, true).HasValue) found++;
-            return found;
         }
 
         private IEnumerator CheckSwingMelee(int seed)
@@ -669,7 +639,8 @@ namespace Bloom
                     stayedIdle = !player.RopeInFlight && !player.Attached;
                 }
                 TickGrapple(Vector2.zero, followUp, false);
-                Check(stayedIdle && CatchRope(followUp, Vector2.zero) > 1,
+                TickGrapple(Vector2.zero, followUp, true);
+                Check(stayedIdle && (player.RopeInFlight || player.Attached),
                     "A missed shot stays idle while held and a new press throws again");
             }
 
@@ -881,6 +852,15 @@ namespace Bloom
                 combat.ShotgunReady && !combat.ShotgunActive, "Stashing the shotgun lowers it and returns the hammer");
             StepStreet(Vector2.zero, target, melee: true);
             Check(combat.MeleeActive, "The hammer can attack again after the shotgun is stashed");
+            int upgrade = FindGearCase(BloomItem.Shotgun, index + 1);
+            Check(upgrade >= 0, "Crosswind has a separate case for the shotgun upgrade");
+            if (upgrade < 0) yield break;
+
+            Vector2 upgradeSite = arena.SupplySites[upgrade];
+            player.EnterStop(upgradeSite, player.Health, arena.Floor, streetMap: true);
+            OpenAndUse(upgradeSite);
+            Check(gear.OwnedRank(BloomItem.Shotgun) == 2 && gear.HasHammer,
+                "Scavenging a second shotgun upgrades the stashed weapon to Rank II");
         }
 
         private bool EnemyArtIsOffCamera()
@@ -1127,44 +1107,96 @@ namespace Bloom
                 "Holding a side-view hook directly overhead builds momentum with neutral movement input");
         }
 
-        private IEnumerator CheckFuelScavenging(int seed)
+        private IEnumerator CheckFuelDrops(int seed)
         {
             game.StartRun(seed);
             var player = game.Player;
             var arena = game.Arena;
             var fuel = game.Fuel;
             var combat = game.Combat;
-            bool mixedSources = fuel.Count > 2 && !fuel.IsReserve(0) && !fuel.IsReserve(1) && fuel.IsReserve(2);
-            Check(mixedSources, "Town has quick fly-through pickups and reserves to search");
-            if (!mixedSources) yield break;
+            bool clear = FindEmptyShot(arena.Spawn, 4.5f, out Vector2 direction);
+            Check(clear, "There is an open street for verifying drop collection");
+            if (!clear) yield break;
 
-            int fromStreet = DiscoveredFuelCount();
-            Vector2 hook = arena.Anchors[0];
-            int throwTicks = CatchRope(hook, Vector2.zero, advanceRun: true);
-            Check(throwTicks > 1 && player.StreetAirborne && DiscoveredFuelCount() > fromStreet,
-                "A town swing scouts reserves beyond the street-level view");
+            Vector2 killSite = arena.Spawn + direction * 3.7f;
+            var rolls = new System.Collections.Generic.List<bool>();
+            bool dropsRequirePickup = true, pickupsCreditOnce = true, lockedAtNine = false;
+            bool dropsAreReachable = true;
+            for (int attempt = 0; attempt < 800 && !combat.StopCleared && game.State == BloomGame.Phase.Playing; attempt++)
+            {
+                int collected = combat.Fuel;
+                if (collected == 9 && !lockedAtNine)
+                {
+                    player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
+                    StepStreet(Vector2.zero, arena.Exit, interact: true);
+                    lockedAtNine = !combat.StopCleared && game.State == BloomGame.Phase.Playing;
+                }
+                player.EnterStop(arena.Spawn, player.Health, arena.Floor, streetMap: true);
+                int pending = fuel.Count;
+                combat.AddTestRiser(killSite);
+                combat.DefeatTestEnemy(combat.EnemyCount - 1);
+                bool dropped = fuel.Count > pending;
+                rolls.Add(dropped);
+                dropsRequirePickup &= combat.Fuel == collected;
+                if (!dropped) continue;
 
-            Vector2 reserve = arena.CacheSites[2];
-            player.EnterStop(reserve, player.MaxHealth, arena.Floor, streetMap: true);
-            for (int i = 0; i < 24; i++) StepStreet(Vector2.zero, reserve);
-            Check(fuel.NearbyReserve && combat.Fuel == 0, "Staying beside a reserve leaves it sealed until interaction");
+                Vector2 position = fuel.PositionAt(fuel.Count - 1, discoveredOnly: false).Value;
+                dropsAreReachable &= arena.Street.Walkable(position, BloomPlayer.Radius);
+                if (collected == 0)
+                {
+                    for (int i = 0; i < 34; i++) StepStreet(Vector2.zero, position);
+                    var marker = game.transform.Find("Bloom World/Fuel drops/Dropped fuel");
+                    Check(combat.Fuel == 0 && fuel.PositionAt(0, discoveredOnly: true) == position &&
+                        marker != null && marker.GetComponent<MeshRenderer>() != null,
+                        "A discovered drop stays on the street as a gold marker until reached");
+                    yield return Capture("Bloom-enemy-fuel-drop.png");
+                    for (int i = 0; i < 180 && combat.Fuel == 0; i++) NavigateTown(position);
+                    Check(combat.Fuel == 1, "Walking to an enemy drop adds one fuel");
+                }
+                else
+                {
+                    player.EnterStop(position, player.Health, arena.Floor, streetMap: true);
+                    for (int i = 0; i < 34; i++) StepStreet(Vector2.zero, position);
+                }
+                pickupsCreditOnce &= combat.Fuel == collected + 1 && fuel.CollectedCount == combat.Fuel;
+            }
 
-            StepStreet(Vector2.zero, reserve, interact: true);
-            for (int i = 0; i < 30; i++) StepStreet(Vector2.zero, reserve);
-            Check(fuel.Siphoning && fuel.SiphonProgress > 0f && fuel.SiphonProgress < 1f && combat.Fuel == 0,
-                "Starting a siphon takes time and exposes progress");
-            yield return Capture("Bloom-siphoning.png");
+            Check(rolls.Exists(hit => !hit) && combat.Kills > combat.Fuel && dropsRequirePickup,
+                "Fuel rolls on enemy deaths, can miss, and requires a pickup");
+            Check(pickupsCreditOnce && dropsAreReachable && fuel.Count == 0 && fuel.CollectedCount == 10,
+                "Ten walkable drops credit once each and clear the loose fuel at the quota");
+            Check(lockedAtNine && combat.StopCleared && combat.Fuel == 10,
+                "The transport stays locked at nine and becomes ready at ten");
+            if (!combat.StopCleared || game.State != BloomGame.Phase.Playing) yield break;
 
-            player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
-            StepStreet(Vector2.zero, reserve);
-            Check(!fuel.Siphoning && fuel.SiphonProgress == 0f && combat.Fuel == 0,
-                "Leaving a reserve interrupts the siphon without spending its fuel");
+            BloomStreetLayout town = arena.Street;
+            player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, arena.Exit, interact: true);
+            Check(game.State == BloomGame.Phase.Departing, "Boarding the fueled transport begins extraction");
+            for (int i = 0; i < 320 && game.State == BloomGame.Phase.Departing; i++) game.StepDeparture(Tick);
+            Check(game.State == BloomGame.Phase.Won && arena.Street == town && game.HeavyUnlocked,
+                "Extraction wins the run in Crosswind and unlocks Heavy Strike");
+            yield return Capture("Bloom-extracted.png");
 
-            player.EnterStop(reserve, player.MaxHealth, arena.Floor, streetMap: true);
-            StepStreet(Vector2.zero, reserve, interact: true);
-            for (int i = 0; i < 140; i++) StepStreet(Vector2.zero, reserve, interact: i == 40 || i == 120);
-            Check(!fuel.Siphoning && !fuel.NearbyReserve && combat.Fuel == 1 && fuel.CollectedCount == 1,
-                "Finishing a siphon grants exactly one fuel, even with repeated interact input");
+            game.StartRun(seed);
+            Vector2 roof = Vector2.zero;
+            Vector2[] outline = arena.Street.Buildings[0].Outline;
+            foreach (Vector2 point in outline) roof += point;
+            roof /= outline.Length;
+            bool repeatable = true, roofDropReachedStreet = false;
+            for (int i = 0; i < rolls.Count; i++)
+            {
+                int pending = fuel.Count;
+                combat.AddTestRiser(roof);
+                combat.DefeatTestEnemy(combat.EnemyCount - 1);
+                bool dropped = fuel.Count > pending;
+                repeatable &= dropped == rolls[i];
+                if (dropped && fuel.PositionAt(fuel.Count - 1, discoveredOnly: false) is Vector2 position)
+                    roofDropReachedStreet |= position != roof && arena.Street.Walkable(position, BloomPlayer.Radius);
+            }
+            Check(repeatable && combat.Fuel == 0, "Replaying a seed repeats the drop rolls independently of position");
+            Check(!arena.Street.Walkable(roof, BloomPlayer.Radius) && roofDropReachedStreet,
+                "Drops from kills over a roof move to walkable ground");
         }
 
         private IEnumerator CheckInventory(Vector2 loot, int lootSeed)
@@ -1364,19 +1396,20 @@ namespace Bloom
             yield return Capture("Bloom-backpack-patch-attached.png");
             game.CloseInventory();
 
-            AdvanceToNextStop();
-            Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
+            game.OpenInventory();
+            Check(game.State == BloomGame.Phase.Inventory && arena.IsStreetMap &&
                 gear.BackpackCellCount == 12 && gear.EquipmentCount == 3 && gear.RepairKits == 2 &&
                 gear.IsBackpackCell(new Vector2Int(4, 2)) && gear.IsLinked(BloomItem.Reel) &&
                 gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int carried, out int carriedRotation) &&
                 carried == new Vector2Int(1, 2) && carriedRotation == 0,
-                "Installed patch cells, gear positions, links and repair kits carry to the next stop");
-            int second = FindGearCase(BloomItem.Pouch);
-            Check(second >= 0, "A later stop can offer another bag patch");
+                "Reopening inventory preserves patch cells, gear positions, links and repair kits");
+            game.CloseInventory();
+            int second = FindGearCase(BloomItem.Pouch, pouch + 1);
+            Check(second >= 0, "Crosswind has a second bag patch case");
             if (second < 0) yield break;
 
             position = arena.SupplySites[second];
-            player.EnterStop(position, player.Health, arena.Floor);
+            player.EnterStop(position, player.Health, arena.Floor, streetMap: true);
             OpenAndUse(position);
             game.OpenInventory();
             bool holding = game.BeginPacking(BloomItem.Pouch);
@@ -1462,10 +1495,6 @@ namespace Bloom
                 game.Resume();
             }
 
-            AdvanceToNextStop();
-            Check(game.State == BloomGame.Phase.Playing && game.LegIndex == 1 && !arena.IsStreetMap &&
-                gear.HasMiniMap && gear.HasAreaMap, "Both map tools carry into the next stop");
-
             game.StartRun(seed + 1);
             Check(gear.HasMiniMap && gear.HasAreaMap && gear.EquipmentCount == 0,
                 "Both map tools remain unlocked on a new trip");
@@ -1484,198 +1513,31 @@ namespace Bloom
             game.CloseInventory();
         }
 
-        private int FindGearCase(BloomItem item)
+        private int FindGearCase(BloomItem item, int start = 0)
         {
-            for (int i = 0; i < game.Gear.Count; i++)
+            for (int i = start; i < game.Gear.Count; i++)
                 if (game.Gear.ItemAt(i) == item) return i;
             return -1;
         }
 
-        private void AdvanceToNextStop()
-        {
-            var arena = game.Arena;
-            game.Combat.CollectFuel(game.Combat.FuelRequired);
-            game.Player.EnterStop(arena.Exit, game.Player.Health, arena.Floor, streetMap: arena.IsStreetMap);
-            Step(0f, arena.Exit, interact: true);
-            for (int i = 0; i < 320 && game.State == BloomGame.Phase.Departing; i++) game.StepDeparture(Tick);
-            game.ChooseStop(0);
-        }
-
-        private IEnumerator SimulateCampaign(int seed, int branch, bool record)
-        {
-            game.StartRun(seed);
-            var player = game.Player;
-            var combat = game.Combat;
-            var arena = game.Arena;
-            bool risers = false, skimmers = false, struck = false, hostileShot = false;
-            bool sawFuelSearch = true;
-            bool capturedCombat = false;
-            int[] choices = { 0, branch, 0 };
-
-            for (int leg = 0; leg < BloomRoute.LegCount; leg++)
-            {
-                if (game.State != (leg == 0 ? BloomGame.Phase.Playing : BloomGame.Phase.Route)) break;
-                int carryLevel = combat.Level;
-                int carryKills = combat.Kills;
-                int carryHealth = player.Health;
-                int carryEquipment = game.Gear.EquipmentCount;
-                if (leg > 0)
-                {
-                    if (record && leg == 1) yield return Capture("Bloom-route.png");
-                    game.ChooseStop(choices[leg]);
-                }
-                Check(combat.Level == carryLevel && combat.Kills == carryKills && player.Health == carryHealth
-                    && combat.Fuel == 0 && game.Route.ChosenAt(leg) == choices[leg]
-                    && game.Gear.EquipmentCount == carryEquipment,
-                    $"Seed {seed} leg {leg + 1} carries the build and resets local fuel");
-
-                float patrol = arena.Spawn.x + 7f;
-                int direction = 1;
-                for (int i = 0; i < 18000 && game.State == BloomGame.Phase.Playing; i++)
-                {
-                    bool needsTownGear = leg == 0 && game.Gear.OwnedRank(game.Gear.ItemAt(0)) == 0;
-                    if (Mathf.Abs(player.Position.x - patrol) < 1.6f)
-                    {
-                        if (patrol > arena.Right - 12f || patrol < arena.Left + 10f) direction = -direction;
-                        patrol += 14f * direction;
-                    }
-
-                    Vector2 target = new Vector2(patrol, arena.Floor + 4.1f);
-                    bool travel = true;
-                    if (combat.StopCleared)
-                        target = arena.Exit;
-                    else if (combat.BossPosition is Vector2 boss)
-                    {
-                        Vector2 offset = player.Position - boss;
-                        float side = offset.x < 0 ? -1f : 1f;
-                        target = boss + new Vector2(side * 1.65f, -1.2f);
-                        travel = false;
-                    }
-                    else if (leg < BloomRoute.FinalLeg)
-                    {
-                        if (needsTownGear)
-                            target = arena.SupplySites[0];
-                        else if (NearestCache() is Vector2 cell)
-                            target = cell;
-                        travel = false;
-                    }
-                    Navigate(target, travel, interact: combat.StopCleared || needsTownGear
-                        || (leg == 0 && (game.Fuel.NearbyReserve || game.Fuel.Siphoning)));
-
-                    if (i % 15 == 0)
-                    {
-                        risers |= combat.RisingEnemyCount > 0;
-                        skimmers |= combat.SkimmerCount > 0;
-                        hostileShot |= combat.EnemyProjectileCount > 0;
-                    }
-                    struck |= combat.PlayerMeleeHit;
-                    if (record && !capturedCombat && combat.EnemyProjectileCount > 0 && combat.EnemyCount >= 2)
-                    {
-                        capturedCombat = true;
-                        yield return Capture("Bloom-action.png");
-                    }
-                    if (i % 600 == 0)
-                    {
-                        if (i % 3600 == 0)
-                            Debug.Log($"BLOOM_RUN {seed}/{leg + 1} t={i * Tick:0.0} pos={player.Position} hp={player.Health} fuel={combat.Fuel} lv={combat.Level} boss={combat.BossHealthFraction:0.00}");
-                        game.UpdateCamera(.12f);
-                        yield return null;
-                    }
-                }
-
-                bool final = leg == BloomRoute.FinalLeg;
-                if (game.State != BloomGame.Phase.Departing)
-                    Debug.Log($"BLOOM_RESULT {seed}/{leg + 1} {game.Stop}: {game.State}, hp={player.Health}, boss={combat.BossHealthFraction:0.00}");
-                if (!final)
-                {
-                    int neighborhoods = 0;
-                    for (int area = 0; area < arena.AreaCount; area++)
-                        if (game.VisitedArea(area)) neighborhoods++;
-                    sawFuelSearch &= game.Fuel.CollectedCount == combat.FuelRequired && neighborhoods >= 2;
-                }
-                Check(combat.StopCleared && (final ? combat.BossDefeated : combat.Fuel == combat.FuelRequired),
-                    $"Seed {seed} clears {game.Stop}");
-                Check(game.State == BloomGame.Phase.Departing,
-                    $"Seed {seed} can board at {game.Stop}");
-                if (game.State != BloomGame.Phase.Departing) break;
-                for (int i = 0; i < 320; i++) game.StepDeparture(Tick);
-                Check(game.State == (final ? BloomGame.Phase.Won : BloomGame.Phase.Route),
-                    $"Seed {seed} advances after {game.Stop}");
-                if (record && leg == 0) yield return Capture("Bloom-route-midrun.png");
-            }
-
-            Check(game.State == BloomGame.Phase.Won, $"Seed {seed} clears the whole road trip");
-            Check(sawFuelSearch && game.Gear.EquipmentCount > 0,
-                $"Seed {seed} finds fuel across areas and carries equipment into the finale");
-            if (!record) yield break;
-            Check(risers && skimmers && struck && hostileShot, "The trip combines aimed melee with distinct enemy attacks");
-            CheckMeshArt("Road gear renders as sprites alongside the existing simple effects");
-            Check(game.HeavyUnlocked, "A completed road trip unlocks the heavy strike");
-            yield return Capture("Bloom-extracted.png");
-        }
-
-        private Vector2? NearestCache()
-        {
-            float best = float.PositiveInfinity;
-            Vector2? result = null;
-            for (int i = 0; i < game.Fuel.Count; i++)
-            {
-                if (game.Fuel.PositionAt(i, false) is not Vector2 position) continue;
-                float distance = (position - game.Player.Position).sqrMagnitude;
-                if (distance < best)
-                {
-                    best = distance;
-                    result = position;
-                }
-            }
-            return result;
-        }
-
-        private void Navigate(Vector2 target, bool travel, bool interact = false)
+        private void NavigateTown(Vector2 target)
         {
             var player = game.Player;
             var arena = game.Arena;
-            if (arena.IsStreetMap)
+            if (navigationStreet != arena.Street || --navigationTicks <= 0 ||
+                (target - navigationTarget).sqrMagnitude > .55f ||
+                (navigationWaypoint - player.Position).sqrMagnitude < .20f)
             {
-                if (navigationStreet != arena.Street || --navigationTicks <= 0 ||
-                    (target - navigationTarget).sqrMagnitude > .55f ||
-                    (navigationWaypoint - player.Position).sqrMagnitude < .20f)
-                {
-                    navigationStreet = arena.Street;
-                    navigationTarget = target;
-                    navigationWaypoint = navigationStreet.NextWaypoint(player.Position, target, BloomPlayer.Radius);
-                    navigationTicks = 18;
-                }
-                Vector2 direction = Vector2.ClampMagnitude((navigationWaypoint - player.Position) * 1.45f, 1f);
-                bool attack = game.Combat.NearestEnemyPosition is Vector2 foe &&
-                    (foe - player.Position).sqrMagnitude < 3f * 3f && arena.ClearPath(player.Position, foe);
-                StepStreet(direction, attack ? game.Combat.NearestEnemyPosition.Value : target, interact: interact, melee: attack);
-                return;
+                navigationStreet = arena.Street;
+                navigationTarget = target;
+                navigationWaypoint = navigationStreet.NextWaypoint(player.Position, target, BloomPlayer.Radius);
+                navigationTicks = 18;
             }
-
-            int area = arena.AreaAt(player.Position.x);
-            int targetArea = arena.AreaAt(target.x);
-            if (area != targetArea && arena.Dividers.Length > 0)
-            {
-                bool right = area < targetArea;
-                var divider = arena.Dividers[right ? area : area - 1];
-                float middle = (divider.GapLow + divider.GapHigh) * .5f;
-                float side = right ? 1f : -1f;
-                bool aligned = player.Position.y >= divider.GapLow + 1.3f &&
-                    player.Position.y <= divider.GapHigh - 1.3f;
-                float offset = aligned ? 2.8f : -1.55f;
-                target = new Vector2(divider.X + side * offset, middle);
-                travel = true;
-            }
-            Vector2 delta = target - player.Position;
-            float steer = Mathf.Clamp(delta.x * .60f - player.Velocity.x * .10f, -1f, 1f);
-            var aim = target - player.Velocity * .095f;
-            bool dash = player.DashReady && (delta.y > 2.1f || delta.y < -4.25f ||
-                (travel ? delta.magnitude > 7f : delta.magnitude > 6.2f));
-            var enemy = game.Combat.BossPosition ?? game.Combat.NearestEnemyPosition;
-            bool melee = !dash && enemy is Vector2 threat &&
-                (threat - player.Position).sqrMagnitude <= 3.5f * 3.5f && arena.ClearPath(player.Position, threat);
-            Step(steer, melee ? enemy.Value : aim, dash: dash, interact: interact, melee: melee);
+            Vector2 direction = Vector2.ClampMagnitude((navigationWaypoint - player.Position) * 1.45f, 1f);
+            var enemy = game.Combat.NearestEnemyPosition;
+            bool attack = enemy is Vector2 foe &&
+                (foe - player.Position).sqrMagnitude < 3f * 3f && arena.ClearPath(player.Position, foe);
+            StepStreet(direction, attack ? enemy.Value : target, melee: attack);
         }
 
         private void OpenAndUse(Vector2 site)
@@ -1741,9 +1603,7 @@ namespace Bloom
             game.UpdateCamera(0f);
             Check(filtered && VisibleItemSprite(visibleItem),
                 "All nine editable item sprites are distinct and pixel-filtered, and case contents appear when opened");
-            var fuel = game.transform.Find("Bloom World/Fuel caches");
-            Check(fuel != null && fuel.GetComponentInChildren<MeshRenderer>(true) != null &&
-                fuel.GetComponentInChildren<SpriteRenderer>(true) == null, "Fuel retains its existing mesh markers");
+            Check(game.Fuel.Count == 0 && game.Combat.Fuel == 0, "Opening an equipment case produces gear without fuel");
         }
 
         private bool VisibleItemSprite(BloomItem item)

@@ -92,7 +92,7 @@ namespace Bloom
                 Dividers = System.Array.Empty<BloomDivider>();
                 AreaEdges = Street.AreaEdges;
                 Anchors = Street.Anchors;
-                CacheSites = Street.CacheSites;
+                CacheSites = System.Array.Empty<Vector2>();
                 SupplySites = Street.SupplySites;
                 TownLandmarks = Street.Landmarks;
                 Exit = Street.Exit;

@@ -10,14 +10,14 @@ internal sealed class BloomTownEditor : EditorWindow
     private const string GameScene = "Assets/Scenes/Bloom.unity";
     private const int InitialRunSeed = 28417;
 
-    private enum Group { Roads, Water, Hillside, Buildings, Hooks, Spawn, Exit, Fuel, Cases, Landmarks }
+    private enum Group { Roads, Water, Hillside, Buildings, Hooks, Spawn, Exit, Cases = 8, Landmarks }
 
     private static readonly Color RoadColor = new Color(.91f, .73f, .46f);
     private static readonly Color WaterColor = new Color(.30f, .70f, .98f);
     private static readonly Color HillColor = new Color(.39f, .80f, .51f);
     private static readonly Color RoofColor = new Color(.88f, .59f, .52f);
     private static readonly Color HookColor = new Color(.39f, .94f, .85f);
-    private static readonly Color FuelColor = new Color(1f, .82f, .37f);
+    private static readonly Color ExitColor = new Color(1f, .82f, .37f);
     private static readonly Color CaseColor = new Color(.81f, .53f, 1f);
 
     [SerializeField] private BloomTownDefinition town;
@@ -45,6 +45,7 @@ internal sealed class BloomTownEditor : EditorWindow
     private void OnEnable()
     {
         minSize = new Vector2(345f, 390f);
+        if (!Enum.IsDefined(typeof(Group), group)) group = Group.Cases;
         SceneView.duringSceneGui += DrawScene;
         Undo.undoRedoPerformed += InvalidatePreview;
         InvalidatePreview();
@@ -255,7 +256,6 @@ internal sealed class BloomTownEditor : EditorWindow
                 DrawRelative(entry, nameof(BloomTownDefinition.Building.Style));
                 EditorGUILayout.LabelField("Use Scene Move, Rotate, or Scale to edit the selected roof.", EditorStyles.wordWrappedMiniLabel);
                 break;
-            case Group.Fuel:
             case Group.Cases:
                 DrawRelative(entry, nameof(BloomTownDefinition.LootSite.Position));
                 DrawRelative(entry, nameof(BloomTownDefinition.LootSite.Jitter));
@@ -346,7 +346,6 @@ internal sealed class BloomTownEditor : EditorWindow
                 entry.FindPropertyRelative(nameof(BloomTownDefinition.Building.Rotation)).floatValue = 0f;
                 entry.FindPropertyRelative(nameof(BloomTownDefinition.Building.Style)).intValue = 0;
                 break;
-            case Group.Fuel:
             case Group.Cases:
                 entry.FindPropertyRelative(nameof(BloomTownDefinition.LootSite.Position)).vector2Value = position;
                 entry.FindPropertyRelative(nameof(BloomTownDefinition.LootSite.Jitter)).floatValue = 0f;
@@ -409,8 +408,6 @@ internal sealed class BloomTownEditor : EditorWindow
                 Polyline(building.Outline, true, Tint(RoofColor, .34f));
             foreach (Vector2 hook in preview.Anchors)
                 Marker(hook, Tint(HookColor, .59f), .04f);
-            foreach (Vector2 fuel in preview.CacheSites)
-                Marker(fuel, Tint(FuelColor, .38f), .03f);
             foreach (Vector2 supply in preview.SupplySites)
                 Marker(supply, Tint(CaseColor, .38f), .03f);
         }
@@ -422,7 +419,7 @@ internal sealed class BloomTownEditor : EditorWindow
                     Tint(RoofColor, group == Group.Buildings && selectedItem == i ? 1f : .63f));
         }
         Marker(town.Spawn, HookColor, .085f);
-        Marker(town.Exit, FuelColor, .085f);
+        Marker(town.Exit, ExitColor, .085f);
     }
 
     private void DrawSceneSelection(SerializedObject data)
@@ -432,7 +429,7 @@ internal sealed class BloomTownEditor : EditorWindow
             case Group.Spawn:
             case Group.Exit:
                 MovePoint(data.FindProperty(group == Group.Spawn ? nameof(BloomTownDefinition.Spawn) : nameof(BloomTownDefinition.Exit)),
-                    group == Group.Spawn ? HookColor : FuelColor, group.ToString());
+                    group == Group.Spawn ? HookColor : ExitColor, group.ToString());
                 return;
             case Group.Water:
             case Group.Hillside:
@@ -592,9 +589,7 @@ internal sealed class BloomTownEditor : EditorWindow
 
         try
         {
-            var route = new BloomRoute();
-            route.Generate(runSeed);
-            preview = new BloomStreetLayout(route.SeedAt(0, 0), town);
+            preview = new BloomStreetLayout(BloomRoute.CrosswindSeed(runSeed), town);
         }
         catch (Exception error)
         {
@@ -692,7 +687,7 @@ internal sealed class BloomTownEditor : EditorWindow
     private SerializedProperty EntryPosition(SerializedProperty item) => group switch
     {
         Group.Buildings => item.FindPropertyRelative(nameof(BloomTownDefinition.Building.Center)),
-        Group.Fuel or Group.Cases => item.FindPropertyRelative(nameof(BloomTownDefinition.LootSite.Position)),
+        Group.Cases => item.FindPropertyRelative(nameof(BloomTownDefinition.LootSite.Position)),
         _ => item
     };
 
@@ -701,7 +696,6 @@ internal sealed class BloomTownEditor : EditorWindow
         Group.Roads => nameof(BloomTownDefinition.Roads),
         Group.Buildings => nameof(BloomTownDefinition.Buildings),
         Group.Hooks => nameof(BloomTownDefinition.CustomAnchors),
-        Group.Fuel => nameof(BloomTownDefinition.FuelSites),
         Group.Cases => nameof(BloomTownDefinition.SupplySites),
         _ => nameof(BloomTownDefinition.Landmarks)
     };
@@ -711,7 +705,6 @@ internal sealed class BloomTownEditor : EditorWindow
         Group.Roads => "Road",
         Group.Buildings => "Roof",
         Group.Hooks => "Hook",
-        Group.Fuel => "Fuel Site",
         Group.Cases => "Equipment Case",
         _ => "Landmark"
     };
@@ -721,7 +714,6 @@ internal sealed class BloomTownEditor : EditorWindow
         Group.Roads => RoadColor,
         Group.Buildings => RoofColor,
         Group.Hooks => HookColor,
-        Group.Fuel => FuelColor,
         Group.Cases => CaseColor,
         _ => HillColor
     };

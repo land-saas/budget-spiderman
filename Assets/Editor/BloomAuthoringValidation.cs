@@ -64,13 +64,10 @@ internal static class BloomAuthoringValidation
     private static List<string> FindIssues(BloomTownDefinition town, BloomGameplaySettings settings, int runSeed)
     {
         var issues = new List<string>();
-        var layout = new BloomStreetLayout(LayoutSeed(runSeed), town);
+        var layout = new BloomStreetLayout(BloomRoute.CrosswindSeed(runSeed), town);
         if (layout.Roads.Length == 0) issues.Add("Add a road with at least two points.");
-        if (layout.CacheSites.Length < settings.Fuel.TownQuota)
-            issues.Add($"Add enough fuel locations to meet the quota of {settings.Fuel.TownQuota}.");
         CheckPoint(layout.Spawn, "Player spawn");
         CheckPoint(layout.Exit, "Transport exit");
-        for (int i = 0; i < layout.CacheSites.Length; i++) CheckPoint(layout.CacheSites[i], $"Fuel location {i + 1}");
         for (int i = 0; i < layout.SupplySites.Length; i++) CheckPoint(layout.SupplySites[i], $"Equipment location {i + 1}");
         for (int i = 0; i < layout.PointAnchors.Length; i++)
             if (!CanReachHook(layout, layout.PointAnchors[i], settings.Street.Grapple.Reach))
@@ -96,20 +93,13 @@ internal static class BloomAuthoringValidation
         return false;
     }
 
-    private static int LayoutSeed(int runSeed)
-    {
-        var route = new BloomRoute();
-        route.Generate(runSeed);
-        return route.SeedAt(0, 0);
-    }
-
     private static void VerifyAssetEdits(BloomTownDefinition town, BloomGameplaySettings settings, int runSeed)
     {
         var editedTown = Object.Instantiate(town);
         var editedSettings = Object.Instantiate(settings);
         try
         {
-            int seed = LayoutSeed(runSeed);
+            int seed = BloomRoute.CrosswindSeed(runSeed);
             Vector2 original = new BloomStreetLayout(seed, town).Spawn;
             Vector2 changed = original + Vector2.right * .4f;
             var serializedTown = new SerializedObject(editedTown);
@@ -125,8 +115,8 @@ internal static class BloomAuthoringValidation
 
             var serializedSettings = new SerializedObject(editedSettings);
             int originalQuota = settings.Fuel.TownQuota;
-            int changedQuota = originalQuota < 8 ? originalQuota + 1 : originalQuota - 1;
-            serializedSettings.FindProperty("fuel").FindPropertyRelative("townQuota").intValue = changedQuota;
+            int changedQuota = originalQuota > 1 ? originalQuota - 1 : 2;
+            serializedSettings.FindProperty("fuel").FindPropertyRelative("extractionQuota").intValue = changedQuota;
             serializedSettings.ApplyModifiedPropertiesWithoutUndo();
             if (editedSettings.Fuel.Quota(BloomStopKind.Town) != changedQuota || settings.Fuel.TownQuota != originalQuota)
                 throw new InvalidOperationException("Changing the gameplay asset did not update only its own fuel quota.");

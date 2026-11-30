@@ -46,7 +46,6 @@ namespace Bloom
         public Vector2[] Hillside { get; }
         public Vector2[] Anchors { get; }
         public Vector2[] PointAnchors { get; }
-        public Vector2[] CacheSites { get; }
         public Vector2[] SupplySites { get; }
         public Vector2[] Landmarks { get; }
         public float[] AreaEdges { get; }
@@ -88,15 +87,14 @@ namespace Bloom
             Exit = ClampInside(SafePoint(hasDefinition ? definition.Exit : BloomTownDefinition.DefaultExit,
                 BloomTownDefinition.DefaultExit), .42f);
 
-            var random = new System.Random(seed);
             Lake = CopyPolygon(hasDefinition ? definition.Lake : BloomTownDefinition.DefaultLake());
             Hillside = CopyPolygon(hasDefinition ? definition.Hillside : BloomTownDefinition.DefaultHillside());
             Roads = CopyRoads(hasDefinition ? definition.Roads : BloomTownDefinition.DefaultRoads());
             AreaEdges = CopyAreaEdges(hasDefinition ? definition.AreaEdges : BloomTownDefinition.DefaultAreaEdges());
             Landmarks = CopyPoints(hasDefinition ? definition.Landmarks : BloomTownDefinition.DefaultLandmarks());
 
+            var random = new System.Random(seed);
             bool jitterLoot = !hasDefinition || definition.JitterLoot;
-            CacheSites = CopyLoot(hasDefinition ? definition.FuelSites : BloomTownDefinition.DefaultFuelSites(), random, jitterLoot);
             SupplySites = CopyLoot(hasDefinition ? definition.SupplySites : BloomTownDefinition.DefaultSupplySites(), random, jitterLoot);
 
             var buildings = new List<BloomStreetBuilding>(88);
@@ -509,8 +507,6 @@ namespace Bloom
                 Contains(Hillside, center) || NearPoint(outline, Spawn, 1.85f) || NearPoint(outline, Exit, 2.1f))
                 return;
 
-            foreach (Vector2 cache in CacheSites)
-                if (NearPoint(outline, cache, 1.55f)) return;
             foreach (Vector2 supply in SupplySites)
                 if (NearPoint(outline, supply, 1.62f)) return;
 

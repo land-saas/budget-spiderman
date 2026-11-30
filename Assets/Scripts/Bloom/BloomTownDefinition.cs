@@ -76,14 +76,16 @@ namespace Bloom
         [Tooltip("Extra point anchors used when generated guides are off.")]
         public Vector2[] CustomAnchors = Array.Empty<Vector2>();
 
-        [Header("Scavenging")]
-        public LootSite[] FuelSites = DefaultFuelSites();
+        [Header("Equipment cases")]
         public LootSite[] SupplySites = DefaultSupplySites();
+        [Tooltip("Vary the positions of equipment cases by run seed.")]
         public bool JitterLoot = true;
 
         internal const float DefaultWidth = 80f;
         internal const float DefaultHeight = 68f;
         internal const int ShotgunSupplyIndex = 5;
+        internal const int PatchUpgradeSupplyIndex = 6;
+        internal const int ShotgunUpgradeSupplyIndex = 7;
         internal static readonly Vector2 DefaultSpawn = new Vector2(-8.1f, 37f);
         internal static readonly Vector2 DefaultExit = new Vector2(32.65f, 26f);
 
@@ -133,18 +135,6 @@ namespace Bloom
             new Building(new Vector2(-11.4f, 39f), new Vector2(3.5f, 2.75f), -.18f * Mathf.Rad2Deg, 0)
         };
 
-        internal static LootSite[] DefaultFuelSites() => new[]
-        {
-            new LootSite(new Vector2(-4.22f, 35.2f), .28f),
-            new LootSite(new Vector2(4.06f, 30.65f), .83f),
-            new LootSite(new Vector2(17.35f, 27.1f), .83f),
-            new LootSite(new Vector2(32.2f, 36.63f), .83f),
-            new LootSite(new Vector2(-23.38f, 49.3f), .83f),
-            new LootSite(new Vector2(8.6f, 55.55f), .83f),
-            new LootSite(new Vector2(21.95f, 48.34f), .83f),
-            new LootSite(new Vector2(33.28f, 14.96f), .83f)
-        };
-
         internal static LootSite[] DefaultSupplySites() => new[]
         {
             new LootSite(new Vector2(-8.85f, 32.55f), .24f),
@@ -152,7 +142,9 @@ namespace Bloom
             new LootSite(new Vector2(7.95f, 41.0f), .72f),
             new LootSite(new Vector2(21.42f, 19.04f), .72f),
             new LootSite(new Vector2(36.47f, 25.84f), .72f),
-            new LootSite(new Vector2(-6.1f, 35.45f), .18f)
+            new LootSite(new Vector2(-6.1f, 35.45f), .18f),
+            new LootSite(new Vector2(-21f, 44.05f), .22f),
+            new LootSite(new Vector2(32.5f, 36.5f), .22f)
         };
 
         private static Road MakeRoad(string name, float width, bool primary, params (float X, float Y)[] points)
