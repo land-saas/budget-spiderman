@@ -11,10 +11,10 @@ namespace Bloom
         private const float TakeoffDuration = 2.1f;
         internal const float ExitRange = 3.25f;
         private const float BoardBuffer = .24f;
-        internal const int InventoryModuleCount = 4;
+        internal const int InventoryModuleCount = BloomGear.PackableItemCount;
         private static readonly BloomItem[] InventoryItems =
         {
-            BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor, BloomItem.Shotgun,
+            BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor, BloomItem.Shotgun, BloomItem.Crowbar, BloomItem.FireAxe,
             BloomItem.Repair, BloomItem.MiniMap, BloomItem.AreaMap, BloomItem.Pouch
         };
 
@@ -498,7 +498,9 @@ namespace Bloom
             if (DriveTest) PositionCamera(dt);
             Vector2 center = view.transform.position;
             var halfView = new Vector2(view.orthographicSize * view.aspect, view.orthographicSize);
-            Combat.Step(dt, new Rect(center - halfView, 2f * halfView), Gear.ShotgunRank, Gear.HasHammer);
+            BloomItem? melee = Gear.EquippedMelee;
+            Combat.Step(dt, new Rect(center - halfView, 2f * halfView), Gear.ShotgunRank, melee,
+                Gear.OwnedRank(melee.GetValueOrDefault()));
             if (Player.Health > 0)
             {
                 Fuel.Step(dt);
@@ -569,6 +571,8 @@ namespace Bloom
 
         private void ApplyRunBonuses()
         {
+            BloomItem? melee = Gear.EquippedMelee;
+            Combat.SetMeleeLoadout(melee, Gear.OwnedRank(melee.GetValueOrDefault()));
             Player.SetRopePower(1f + Gear.SwingBonus + (Combat.Level - 1) * .055f);
             Player.SetDashRecoveryMultiplier(Gear.DashMultiplier);
             Combat.SetWeaponBoost(Gear.MeleeRateMultiplier);
@@ -624,7 +628,7 @@ namespace Bloom
         {
             PositionCamera(dt);
             bool showWeapons = State is Phase.Playing or Phase.Paused or Phase.Inventory or Phase.Map;
-            Player.PresentWeapons(showWeapons && Gear.HasHammer, showWeapons && Gear.HasShotgun,
+            Player.PresentWeapons(showWeapons ? Gear.EquippedMelee : null, showWeapons && Gear.HasShotgun,
                 (Combat.MeleeDirection, Combat.MeleeAttackProgress, Combat.HeavyMelee),
                 (Combat.ShotgunDirection, Combat.ShotgunRecoil, Combat.ShotgunAimBlend, Combat.ShotgunReloadProgress));
             Arena.UpdateView();

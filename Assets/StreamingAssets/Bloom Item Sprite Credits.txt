@@ -58,3 +58,11 @@ Creative Commons Zero 1.0 Universal
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Bloom uses a matching wooden chest pair from the 32x32 sheet and removes its background key.
+
+32x32 All Pixel MELEE Weapons for RPG FREE by MajorHN
+https://majorhn.itch.io/32x32-pixel-weapons-for-rpg-free
+
+The creator allows unrestricted use and makes credit optional in the asset
+page comments. Bloom extracts the Crowbar and Axe tiles from the published
+sheet, rotates both to face right, and adjusts their colors. The adapted
+Axe tile is used for the Fire Axe.

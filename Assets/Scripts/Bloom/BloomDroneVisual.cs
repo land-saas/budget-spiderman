@@ -46,7 +46,8 @@ namespace Bloom
             Root.gameObject.SetActive(false);
         }
 
-        internal void Present(Vector2 position, Vector2 direction, float idleTime, float telegraph, float attack, bool active)
+        internal void Present(Vector2 position, Vector2 direction, float idleTime, float telegraph, float attack,
+            bool active, float bodyScale)
         {
             SetVisible(active);
             if (!active) return;
@@ -59,7 +60,7 @@ namespace Bloom
             float recoil = Mathf.Clamp01(attack);
             float pulse = .5f + .5f * Mathf.Sin(idleTime * (explosive ? 28f : 20f));
             float lift = Mathf.Sin(idleTime * 6.5f) * .035f;
-            float size = width * (1f + (explosive ? .12f : .045f) * warningStrength);
+            float size = width * bodyScale * (1f + (explosive ? .12f : .045f) * warningStrength);
             float bank = (explosive ? 11f : 3f) * warningStrength * (pulse * 2f - 1f);
             Vector2 offset = side * lift - direction * (explosive ? .03f : .19f) * recoil;
             Color tint = Color.Lerp(hullColor, warningColor, warningStrength * .57f);
@@ -94,7 +95,7 @@ namespace Bloom
             }
         }
 
-        internal void ShowDeath(Vector2 position, Vector2 direction, float elapsed, bool visible)
+        internal void ShowDeath(Vector2 position, Vector2 direction, float elapsed, bool visible, float bodyScale)
         {
             SetVisible(visible && elapsed < DeathDuration);
             if (!Root.gameObject.activeSelf) return;
@@ -105,7 +106,7 @@ namespace Bloom
             float fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.46f, 1f, progress));
             float heading = Angle(direction) + 16f * progress;
             Vector2 drift = Vector2.up * (.11f * progress);
-            float size = width * (1.04f + .29f * progress);
+            float size = width * bodyScale * (1.04f + .29f * progress);
             Color tint = Alpha(Color.Lerp(hullColor, Color.white, .37f), fade);
             if (death.Length > 0)
             {

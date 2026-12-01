@@ -67,17 +67,20 @@ MonoBehaviour:
     townSpawnIntervalMultiplier: 0.78
     townExtraEnemies: 4
     townWaveGrowthPerThreat: 1.2
+    enemySizePerThreat: 0.05
+    enemyDamagePerThreat: 0.18
+    enemyAttackRatePerThreat: 0.1
     droneSightRange: 16
     droneAttackRange: 13
-    droneShotDamage: 12
+    droneShotDamage: 6
     droneShotRecovery: 2.25
     explosiveDroneFuse: 0.62
     explosiveDroneBlastRadius: 2.6
-    explosiveDroneBlastDamage: 30
+    explosiveDroneBlastDamage: 16
     hookDamage: 1
     maximumHealth: 100
-    contactDamage: 20
-    projectileDamage: 20
+    contactDamage: 8
+    projectileDamage: 8
     standardRecovery: 20
     repairHealing: 40
     hitProtectionTime: 1
@@ -89,6 +92,14 @@ MonoBehaviour:
     lightRecovery: 0.38
     heavyRecovery: 0.56
     meleeHalfArcDegrees: 75
+    crowbarReach: 2.92
+    crowbarDamage: 2
+    crowbarRecovery: 0.26
+    crowbarHalfArc: 42
+    fireAxeReach: 3.05
+    fireAxeDamage: 4
+    fireAxeRecovery: 0.7
+    fireAxeHalfArc: 100
     shotgunCapacity: 2
     shotgunInterval: 0.75
     shotgunRankTwoInterval: 0.62
@@ -141,3 +152,10 @@ MonoBehaviour:
     - {x: 0, y: 0}
     - {x: 1, y: 0}
     shotgunHands: 2
+    crowbarCells:
+    - {x: 0, y: 0}
+    - {x: 1, y: 0}
+    fireAxeCells:
+    - {x: 0, y: 0}
+    - {x: 0, y: 1}
+    - {x: 1, y: 1}

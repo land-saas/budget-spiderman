@@ -36,6 +36,8 @@ namespace Bloom
             BloomItem.Pouch => BloomVisualKind.BagPatch,
             BloomItem.Shotgun => BloomVisualKind.Shotgun,
             BloomItem.Hammer => BloomVisualKind.Hammer,
+            BloomItem.Crowbar => BloomVisualKind.Crowbar,
+            BloomItem.FireAxe => BloomVisualKind.FireAxe,
             _ => BloomVisualKind.Repair
         };
     }

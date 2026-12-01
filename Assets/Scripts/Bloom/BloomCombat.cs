@@ -47,6 +47,7 @@ namespace Bloom
             public Vector2 Waypoint;
             public Vector2 DroneTarget;
             public Vector2 DroneFacing = Vector2.down;
+            public float BaseRadius;
             public float Radius;
             public float SpawnTime;
             public float AttackTime;
@@ -110,6 +111,8 @@ namespace Bloom
         private System.Random effectsRandom;
         private Rect visibleWorld;
         private bool heavyMelee;
+        private BloomItem? meleeWeapon = BloomItem.Hammer;
+        private int meleeRank;
         private float meleeCooldown;
         private float meleeBuffer;
         private float meleeTime;
@@ -155,8 +158,8 @@ namespace Bloom
         public bool PlayerMeleeHit { get; private set; }
         public bool MeleeReady => meleeCooldown <= 0f;
         public bool MeleeActive => meleeTime > 0f;
-        public float MeleeReach => heavyMelee ? Tuning.HeavyReach : Tuning.LightReach;
-        internal bool HeavyMelee => heavyMelee;
+        public float MeleeReach => Tuning.MeleeStats(meleeWeapon, HeavyMelee).Reach;
+        internal bool HeavyMelee => heavyMelee && meleeWeapon == BloomItem.Hammer;
         internal Vector2 MeleeDirection => meleeDirection;
         internal float MeleeAttackProgress => MeleeActive ? 1f - Mathf.Clamp01(meleeTime / meleeAnimationDuration) : 1f;
         internal int ShotgunAmmo { get; private set; }
@@ -168,8 +171,8 @@ namespace Bloom
         internal float ShotgunAimBlend => Mathf.Clamp01(shotgunPelletTime / (ShotgunPelletDuration - ShotgunFlashDuration));
         internal bool ShotgunReloading => shotgunReloadTime > 0f;
         internal float ShotgunReloadProgress => ShotgunReloading ? 1f - Mathf.Clamp01(shotgunReloadTime / shotgunReloadDuration) : 1f;
-        private int MeleeDamage => (heavyMelee ? Tuning.HeavyDamage : Tuning.LightDamage) + (Level >= 4 ? 1 : 0);
         private BloomGameplaySettings.CombatTuning Tuning => settings.Combat;
+        private float EnemyAttackRate => Tuning.EnemyAttackRate(Threat);
         public int EnemyCount => enemies.Count;
         public int RisingEnemyCount => CountEnemies(enemy => enemy.IsRiser);
         public int SkimmerCount => CountEnemies(enemy => enemy.Kind is EnemyKind.Skimmer or EnemyKind.EliteSkimmer);
@@ -225,6 +228,8 @@ namespace Bloom
             Kills = 0;
             Level = 1;
             Experience = 0;
+            meleeWeapon = BloomItem.Hammer;
+            meleeRank = 0;
             weaponBoost = 1f;
             ShotgunCapacity = Tuning.ShotgunCapacity;
             ShotgunAmmo = ShotgunCapacity;
@@ -288,14 +293,15 @@ namespace Bloom
             PlayerMeleeHit = false;
         }
 
-        public void Step(float dt, Rect cameraBounds, int shotgunRank = 0, bool hammerEquipped = true)
+        public void Step(float dt, Rect cameraBounds, int shotgunRank = 0, BloomItem? melee = BloomItem.Hammer, int meleeRank = 0)
         {
             visibleWorld = cameraBounds;
             ClearFrameEvents();
             simulationStep++;
             time += dt;
             threatPulseTime = Mathf.Max(0f, threatPulseTime - dt);
-            StepWeapons(dt, shotgunRank, hammerEquipped);
+            SetMeleeLoadout(melee, meleeRank);
+            StepWeapons(dt, shotgunRank);
             if (!BossDefeated && player.Health > 0)
                 TryHitWithHook();
             if (!BossDefeated && player.Health > 0)
@@ -316,10 +322,11 @@ namespace Bloom
             }
         }
 
-        private void StepWeapons(float dt, int shotgunRank, bool hammerEquipped)
+        private void StepWeapons(float dt, int shotgunRank)
         {
             meleeCooldown = Mathf.Max(0f, meleeCooldown - dt);
-            meleeTime = hammerEquipped ? Mathf.Max(0f, meleeTime - dt) : 0f;
+            bool meleeEquipped = meleeWeapon.HasValue;
+            meleeTime = meleeEquipped ? Mathf.Max(0f, meleeTime - dt) : 0f;
             shotgunCooldown = Mathf.Max(0f, shotgunCooldown - dt);
             shotgunTime = Mathf.Max(0f, shotgunTime - dt);
             shotgunPelletTime = Mathf.Max(0f, shotgunPelletTime - dt);
@@ -332,14 +339,14 @@ namespace Bloom
             bool pressedAttack = player.ConsumeAttack();
             bool pressedShotgun = player.ConsumeShotgun();
             bool manualAimAllowed = !player.Attached && !player.CarryingSwingMomentum;
-            bool manualShotgun = manualAimAllowed && (pressedShotgun || (pressedAttack && !hammerEquipped));
-            meleeBuffer = manualAimAllowed && hammerEquipped
+            bool manualShotgun = manualAimAllowed && (pressedShotgun || (pressedAttack && !meleeEquipped));
+            meleeBuffer = manualAimAllowed && meleeEquipped
                 ? (pressedAttack ? .11f : Mathf.Max(0f, meleeBuffer - dt))
                 : 0f;
             if (BossDefeated || player.Health <= 0) return;
 
             if (manualShotgun) TryFireShotgun(shotgunRank, player.Aim);
-            if (!BossDefeated && hammerEquipped && MeleeReady)
+            if (!BossDefeated && meleeEquipped && MeleeReady)
             {
                 if (meleeBuffer > 0f) StrikeMelee(player.Aim);
                 else if (TryAimAtEnemy(MeleeReach, melee: true, out Vector2 direction)) StrikeMelee(direction);
@@ -378,7 +385,7 @@ namespace Bloom
         public void Render(Vector2? shotgunMuzzle = null)
         {
             art.Draw(enemies, droneDeaths, bolts, sparks, time, arena, Tuning.ExplosiveDroneBlastRadius,
-                player.Position, meleeDirection, meleeVisualReach, MeleeAttackProgress, HeavyMelee);
+                player.Position, meleeDirection, meleeVisualReach, MeleeAttackProgress, meleeWeapon, HeavyMelee);
             if (shotgunPelletTime > 0f && (!shotgunVisualMuzzle.HasValue ||
                 shotgunMuzzle.HasValue && !shotgunHasPresentedMuzzle))
             {
@@ -403,6 +410,16 @@ namespace Bloom
         }
 
         public void SetHeavyMelee(bool enabled) => heavyMelee = enabled;
+
+        internal void SetMeleeLoadout(BloomItem? weapon, int rank)
+        {
+            if (meleeWeapon != weapon)
+            {
+                meleeWeapon = weapon;
+                meleeBuffer = meleeTime = 0f;
+            }
+            meleeRank = rank;
+        }
 
         public void SetWeaponBoost(float multiplier) => weaponBoost = Mathf.Clamp(multiplier, .5f, 2f);
 
@@ -434,6 +451,7 @@ namespace Bloom
         internal int TestDroneDeathCount => droneDeaths.Count;
 
         internal int TestEnemyHealth(int index) => enemies[index].Health;
+        internal float TestEnemyRadius(int index) => enemies[index].Radius;
 
         internal void DefeatTestEnemy(int index) => DamageEnemy(index, enemies[index].Health, closeRange: false);
 #endif
@@ -542,7 +560,7 @@ namespace Bloom
             {
                 bossDelay -= dt;
                 if (bossDelay > 0f) return;
-                if (!TryFindHiddenSpawn(ranged: true, clearance: 1.6f, out Vector2 position))
+                if (!TryFindHiddenSpawn(ranged: true, clearance: Mathf.Max(1.6f, ThreatRadius(EnemyKind.Boss)), out Vector2 position))
                 {
                     bossDelay = SpawnRetryTime;
                     return;
@@ -572,7 +590,8 @@ namespace Bloom
                 ranged = kind is EnemyKind.Skimmer or EnemyKind.RangedDrone;
             }
 
-            if (!TryFindHiddenSpawn(ranged, .8f, out Vector2 spawn))
+            float radius = ThreatRadius(kind);
+            if (!TryFindHiddenSpawn(ranged, Mathf.Max(.8f, radius), out Vector2 spawn, routeClearance: radius > .8f ? radius : .55f))
             {
                 spawnTime = SpawnRetryTime;
                 return;
@@ -616,11 +635,11 @@ namespace Bloom
             return original;
         }
 
-        private bool TryFindHiddenSpawn(bool ranged, float clearance, out Vector2 spawn) =>
-            TryFindHiddenSpawn(ranged, clearance, buffer: 1.1f, out spawn) ||
-            TryFindHiddenSpawn(ranged, clearance, buffer: .2f, out spawn);
+        private bool TryFindHiddenSpawn(bool ranged, float clearance, out Vector2 spawn, float routeClearance = .55f) =>
+            TryFindHiddenSpawn(ranged, clearance, buffer: 1.1f, routeClearance, out spawn) ||
+            TryFindHiddenSpawn(ranged, clearance, buffer: .2f, routeClearance, out spawn);
 
-        private bool TryFindHiddenSpawn(bool ranged, float clearance, float buffer, out Vector2 spawn)
+        private bool TryFindHiddenSpawn(bool ranged, float clearance, float buffer, float routeClearance, out Vector2 spawn)
         {
             float padding = clearance + buffer;
             var hiddenEdge = Rect.MinMaxRect(visibleWorld.xMin - padding, visibleWorld.yMin - padding,
@@ -655,7 +674,7 @@ namespace Bloom
                     if (!arena.ClearPath(position, origin))
                     {
                         score += 4f;
-                        if (score >= best || arena.Street.NextWaypoint(position, origin, .55f) == position) continue;
+                        if (score >= best || arena.Street.NextWaypoint(position, origin, routeClearance) == position) continue;
                     }
                 }
                 else
@@ -686,33 +705,34 @@ namespace Bloom
             return area;
         }
 
+        private static float BaseEnemyRadius(EnemyKind kind) => kind switch
+        {
+            EnemyKind.Skimmer or EnemyKind.ExplosiveDrone => .46f,
+            EnemyKind.RangedDrone => .44f,
+            EnemyKind.EliteRiser or EnemyKind.EliteSkimmer => .64f,
+            EnemyKind.Boss => 1.14f,
+            _ => .4f
+        };
+
+        private float ThreatRadius(EnemyKind kind) => BaseEnemyRadius(kind) * Tuning.EnemySizeFactor(Threat);
+
         private Enemy MakeEnemy(EnemyKind kind, Vector2 position)
         {
             int health = Tuning.RegularHealth;
-            float radius = .4f;
             float spawnTime = .65f;
             switch (kind)
             {
-                case EnemyKind.Skimmer:
-                    radius = .46f;
-                    break;
                 case EnemyKind.RangedDrone:
-                    radius = .44f;
-                    spawnTime = .49f;
-                    break;
                 case EnemyKind.ExplosiveDrone:
-                    radius = .46f;
                     spawnTime = .49f;
                     break;
                 case EnemyKind.EliteRiser:
                 case EnemyKind.EliteSkimmer:
                     health = Tuning.EliteHealth;
-                    radius = .64f;
                     spawnTime = .9f;
                     break;
                 case EnemyKind.Boss:
                     health = Tuning.WardenHealth;
-                    radius = 1.14f;
                     spawnTime = 1.45f;
                     break;
             }
@@ -724,11 +744,13 @@ namespace Bloom
                 EnemyKind.RangedDrone or EnemyKind.ExplosiveDrone => Next(.36f, .72f),
                 _ => Next(1.15f, 2.5f)
             };
-            return new Enemy
+            float baseRadius = BaseEnemyRadius(kind);
+            var enemy = new Enemy
             {
                 Kind = kind,
                 Position = position,
-                Radius = radius,
+                BaseRadius = baseRadius,
+                Radius = baseRadius,
                 DroneTarget = player.Position,
                 Health = health,
                 MaxHealth = health,
@@ -736,14 +758,37 @@ namespace Bloom
                 AttackTime = openingAttack,
                 Phase = Next(0f, 2f * Mathf.PI)
             };
+            FitEnemyRadius(enemy);
+            return enemy;
         }
 
+        private void FitEnemyRadius(Enemy enemy)
+        {
+            float target = enemy.BaseRadius * Tuning.EnemySizeFactor(Threat);
+            if (enemy.Radius == target) return;
+            if (target > enemy.Radius)
+            {
+                if (arena.IsStreetMap && !arena.Street.Walkable(enemy.Position, target)) return;
+                if (!arena.IsStreetMap)
+                {
+                    if (ClampAirPosition(enemy.Position, target) != enemy.Position) return;
+                    float clearance = target + .025f;
+                    foreach (BloomDivider divider in arena.Dividers)
+                        if (Mathf.Abs(enemy.Position.x - divider.X) < clearance &&
+                            (enemy.Position.y < divider.GapLow + clearance || enemy.Position.y > divider.GapHigh - clearance))
+                            return;
+                }
+            }
+            enemy.Radius = target;
+            enemy.RouteTime = 0f;
+        }
         private void UpdateEnemies(float dt)
         {
             int playerArea = DividerAreaAt(player.Position.x);
             for (int i = enemies.Count - 1; i >= 0 && !BossDefeated && player.Health > 0; i--)
             {
                 Enemy enemy = enemies[i];
+                FitEnemyRadius(enemy);
                 int enemyArea = DividerAreaAt(enemy.Position.x);
                 enemy.Flash = Mathf.Max(0f, enemy.Flash - dt);
                 enemy.ContactDelay = Mathf.Max(0f, enemy.ContactDelay - dt);
@@ -815,8 +860,8 @@ namespace Bloom
                 }
                 else if (!enemy.IsExplosiveDrone && separation < touchRadius * touchRadius && enemy.ContactDelay <= 0f)
                 {
-                    enemy.ContactDelay = .75f;
-                    if (player.Hurt(Tuning.ContactDamage, enemy.Position))
+                    enemy.ContactDelay = .75f / EnemyAttackRate;
+                    if (player.Hurt(IncomingDamage(Tuning.ContactDamage), enemy.Position))
                         Cue?.Invoke(BloomCue.Hurt);
                 }
             }
@@ -870,7 +915,7 @@ namespace Bloom
                 return false;
             }
 
-            enemy.AttackTime = Mathf.Max(0f, enemy.AttackTime - dt);
+            enemy.AttackTime = Mathf.Max(0f, enemy.AttackTime - dt * EnemyAttackRate);
             float attackRange = enemy.IsExplosiveDrone ? ExplosiveDroneTrigger : Tuning.DroneAttackRange;
             if (enemy.DroneSeesPlayer && distance <= attackRange && enemy.AttackTime <= 0f)
             {
@@ -926,7 +971,7 @@ namespace Bloom
             Cue?.Invoke(BloomCue.DroneBlast);
             float radius = Tuning.ExplosiveDroneBlastRadius;
             if ((player.Position - enemy.Position).sqrMagnitude <= radius * radius &&
-                arena.ClearPath(enemy.Position, player.Position) && player.Hurt(Tuning.ExplosiveDroneBlastDamage, enemy.Position))
+                arena.ClearPath(enemy.Position, player.Position) && player.Hurt(IncomingDamage(Tuning.ExplosiveDroneBlastDamage), enemy.Position))
                 Cue?.Invoke(BloomCue.Hurt);
         }
 
@@ -964,7 +1009,7 @@ namespace Bloom
                 Vector2 sway = nextGate.HasValue ? Vector2.zero : new Vector2(-chase.y, chase.x).normalized * weave;
                 Vector2 desired = chase.normalized * Mathf.Min(speed, chase.magnitude * 2.2f) + sway;
                 enemy.Velocity = Vector2.MoveTowards(enemy.Velocity, desired, dt * 12f);
-                enemy.AttackTime -= dt;
+                enemy.AttackTime -= dt * EnemyAttackRate;
                 if (enemy.AttackTime <= 0f && delta.sqrMagnitude < 4.35f * 4.35f && arena.ClearPath(enemy.Position, player.Position))
                 {
                     Vector2 lead = delta + Vector2.ClampMagnitude(player.Velocity, 10f) * .14f;
@@ -979,7 +1024,7 @@ namespace Bloom
         private void MoveFlier(Enemy enemy, float dt, int enemyArea, Vector2? nextGate)
         {
             if (enemy.IsBoss && Mathf.Abs(player.Position.x - enemy.Position.x) > 27f &&
-                TryFindHiddenSpawn(ranged: true, clearance: 1.6f, out Vector2 returnPosition))
+                TryFindHiddenSpawn(ranged: true, clearance: Mathf.Max(1.6f, ThreatRadius(enemy.Kind)), out Vector2 returnPosition))
             {
                 Burst(enemy.Position, 4, .32f);
                 enemy.Position = returnPosition;
@@ -1029,7 +1074,7 @@ namespace Bloom
                 return;
             }
 
-            enemy.AttackTime -= dt;
+            enemy.AttackTime -= dt * EnemyAttackRate;
             Vector2 delta = player.Position - enemy.Position;
             if (enemy.AttackTime > 0f || delta.sqrMagnitude > 15f * 15f || !arena.ClearPath(enemy.Position, player.Position))
                 return;
@@ -1122,22 +1167,30 @@ namespace Bloom
                 Velocity = direction * speed,
                 Life = 3.1f,
                 Radius = enemy.IsBoss ? .18f : .13f,
-                Damage = damage ?? Tuning.ProjectileDamage
+                Damage = IncomingDamage(damage ?? Tuning.ProjectileDamage)
             });
         }
+
+        private int IncomingDamage(int baseDamage) => Mathf.RoundToInt(baseDamage * Tuning.EnemyDamageFactor(Threat));
 
         private void StrikeMelee(Vector2 direction)
         {
             const float closeGrace = .29f;
+            var stats = Tuning.MeleeStats(meleeWeapon, HeavyMelee);
             meleeBuffer = 0f;
-            meleeTime = meleeAnimationDuration = heavyMelee ? HeavyMeleeAnimation : QuickMeleeAnimation;
-            meleeVisualReach = MeleeReach;
+            meleeTime = meleeAnimationDuration = meleeWeapon switch
+            {
+                BloomItem.Crowbar => .16f,
+                BloomItem.FireAxe => .36f,
+                _ => HeavyMelee ? HeavyMeleeAnimation : QuickMeleeAnimation
+            };
+            meleeVisualReach = stats.Reach;
             meleeDirection = direction;
             PlayerSwung = true;
             Cue?.Invoke(BloomCue.Melee);
-            meleeCooldown = MeleeRecovery();
-            int damage = MeleeDamage;
-            float arcCosine = Tuning.MeleeArcCosine;
+            meleeCooldown = MeleeRecovery(stats.Recovery);
+            int damage = stats.Damage + (Level >= 4 ? 1 : 0) + (meleeRank > 1 ? 1 : 0);
+            float arcCosine = Mathf.Cos(stats.HalfArc * Mathf.Deg2Rad);
 
             for (int i = enemies.Count - 1; i >= 0 && !BossDefeated; i--)
             {
@@ -1147,7 +1200,7 @@ namespace Bloom
 
                 Vector2 offset = enemy.Position - player.Position;
                 float distance = offset.sqrMagnitude;
-                float reach = MeleeReach + enemy.Radius;
+                float reach = stats.Reach + enemy.Radius;
                 float overlap = enemy.Radius + BloomPlayer.Radius + closeGrace;
                 if (distance > reach * reach || (distance > overlap * overlap &&
                     Vector2.Dot(meleeDirection, offset.normalized) < arcCosine) ||
@@ -1158,10 +1211,15 @@ namespace Bloom
             }
         }
 
-        private float MeleeRecovery()
+        private float MeleeRecovery(float baseDelay)
         {
-            float baseDelay = heavyMelee ? Tuning.HeavyRecovery : Tuning.LightRecovery;
-            float fastest = Mathf.Min(baseDelay, heavyMelee ? .44f : .29f);
+            float minimum = meleeWeapon switch
+            {
+                BloomItem.Crowbar => .22f,
+                BloomItem.FireAxe => .58f,
+                _ => HeavyMelee ? .44f : .29f
+            };
+            float fastest = Mathf.Min(baseDelay, minimum);
             return Mathf.Max(fastest, baseDelay - (Level - 1) * .011f) / weaponBoost;
         }
 
@@ -1279,6 +1337,7 @@ namespace Bloom
             int increasedThreat = ThreatForKills();
             if (increasedThreat <= Threat) return;
             Threat = increasedThreat;
+            foreach (Enemy enemy in enemies) FitEnemyRadius(enemy);
             threatPulseTime = ThreatPulseDuration;
             spawnTime = Mathf.Min(spawnTime, NextSpawnInterval);
             Cue?.Invoke(BloomCue.Threat);
@@ -1462,12 +1521,12 @@ namespace Bloom
             public void Draw(
                 List<Enemy> enemies, List<Enemy> droneDeaths, List<Bolt> bolts, List<Spark> sparks,
                 float time, BloomArena arena, float blastRadius,
-                Vector2 meleeOrigin, Vector2 meleeDirection, float meleeReach, float meleeProgress, bool heavyMelee)
+                Vector2 meleeOrigin, Vector2 meleeDirection, float meleeReach, float meleeProgress, BloomItem? meleeWeapon, bool heavyMelee)
             {
                 DrawEnemies(enemies, droneDeaths, time, arena, blastRadius);
                 DrawShots(bolts);
                 DrawImpacts(sparks);
-                DrawMelee(meleeOrigin, meleeDirection, meleeReach, meleeProgress, heavyMelee);
+                DrawMelee(meleeOrigin, meleeDirection, meleeReach, meleeProgress, meleeWeapon, heavyMelee);
             }
 
             private void DrawEnemies(List<Enemy> enemies, List<Enemy> droneDeaths, float time, BloomArena arena, float blastRadius)
@@ -1554,7 +1613,7 @@ namespace Bloom
                 {
                     Vector2 direction = aiming || enemy.DroneAnimation > 0f ? enemy.ShotDirection : enemy.DroneFacing;
                     float attack = enemy.DroneAnimation / DroneAttackPose;
-                    art.DroneView.Present(enemy.Position, direction, time + enemy.Phase, charge, attack, !arriving);
+                    art.DroneView.Present(enemy.Position, direction, time + enemy.Phase, charge, attack, !arriving, radius / enemy.BaseRadius);
                 }
                 else
                 {
@@ -1598,7 +1657,7 @@ namespace Bloom
             private void DrawDroneDeath(EnemyArt art, Enemy enemy, float blastRadius)
             {
                 art.HealthTrack.enabled = art.Health.enabled = false;
-                art.DroneView.ShowDeath(enemy.Position, enemy.DroneFacing, enemy.DroneDeathAge, visible: true);
+                art.DroneView.ShowDeath(enemy.Position, enemy.DroneFacing, enemy.DroneDeathAge, visible: true, enemy.Radius / enemy.BaseRadius);
                 art.Warning.enabled = enemy.DroneDetonated;
                 if (enemy.DroneDetonated)
                 {
@@ -1646,7 +1705,7 @@ namespace Bloom
                 }
             }
 
-            private void DrawMelee(Vector2 origin, Vector2 direction, float reach, float progress, bool heavy)
+            private void DrawMelee(Vector2 origin, Vector2 direction, float reach, float progress, BloomItem? weapon, bool heavy)
             {
                 if (progress >= 1f)
                 {
@@ -1663,16 +1722,20 @@ namespace Bloom
                         : Placeholder(effectsLayer, "Melee range", BloomVisualKind.Melee, 44);
                 }
                 melee.enabled = true;
-                Color color = style.Color;
-                if (heavy) color = Color.Lerp(color, paint.Theme.Reward, .36f);
+                (Color color, float arc, float maximumSpan) = weapon switch
+                {
+                    BloomItem.Crowbar => (Color.Lerp(style.Color, paint.Theme.Accent, .52f), 43f, 60f),
+                    BloomItem.FireAxe => (Color.Lerp(style.Color, paint.Theme.GetColor(BloomVisualKind.FireAxe), .52f), 108f, 143f),
+                    _ => (heavy ? Color.Lerp(style.Color, paint.Theme.Reward, .36f) : style.Color,
+                        heavy ? 97f : 64f, heavy ? 116f : 92f)
+                };
                 float sweep = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.12f, .66f, progress));
                 float fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, 1f, progress));
                 float opacity = Mathf.Lerp(.25f, 1f, Mathf.InverseLerp(0f, .22f, progress)) * fade;
-                float arc = heavy ? 97f : 64f;
                 float facing = direction.x < 0f ? -1f : 1f;
                 if (useMeleeWipe)
                 {
-                    float span = Mathf.Lerp(8f, heavy ? 116f : 92f, Mathf.InverseLerp(.12f, .58f, progress));
+                    float span = Mathf.Lerp(8f, maximumSpan, Mathf.InverseLerp(.12f, .58f, progress));
                     paint.UpdateMeleeWipe(span * Mathf.Lerp(.66f, 1f, fade), facing);
                 }
                 float size = reach * 2f * Mathf.Lerp(.82f, 1.04f, sweep);

@@ -30,7 +30,7 @@ Crosswind keeps its streets and landmarks between runs. Building frontages, acti
 
 Build speed on the rope and swing through enemies. A fast impact defeats regular enemies and damages tougher ones. The starting Hammer swings automatically when an enemy comes within reach. An equipped Shotgun aims at nearby enemies with a clear shot and reloads automatically after two shots by default. While holding the rope or carrying its momentum, attacks require a clear target in range. An aimed dash can also hit on contact. Enemy kills award XP immediately and show it as yellow dots.
 
-Ranged drones spot the player from a distance, hang back, and telegraph their shots. Explosive drones rush in and flash before detonating. Every 12 kills raises threat. Each tier compounds Crosswind’s off-screen spawn pressure until it reaches its cap. Player levels follow a separate XP curve that starts at 18 XP and grows by 50% per level up to 240 XP per level. A level-up can call a parachute drop nearby when the previous one has been collected. Once it lands, press **E** to open it and **E** again to collect the loot.
+Ranged drones spot the player from a distance, hang back, and telegraph their shots. Explosive drones rush in and flash before detonating. Every 12 kills raises threat. Higher tiers bring more enemies, larger bodies, harder hits, and shorter recovery between attacks. Regular hits start at 8 HP, tracking drone shots at 6 HP, and explosive blasts at 16 HP. Player levels follow a separate XP curve that starts at 18 XP and grows by 50% per level up to 240 XP per level. A level-up can call a parachute drop nearby when the previous one has been collected. Once it lands, press **E** to open it and **E** again to collect the loot.
 
 Each enemy kill has a **5%** chance to drop **one fuel**. Move through the gold marker to collect it. Collect **10 fuel**, reach the Depot, and press **E** or **X** inside the extraction ring to win. Enemies enter from off-screen and keep coming until you board.
 
@@ -41,6 +41,8 @@ Carry up to three Repair Kits. Open **Inventory → Utilities → Repair Kit** a
 Open **Inventory** from the HUD or pause menu, or press **I**. Drag modules between the grid and stash, or use **Space / A** to lift and place them. Only packed modules grant bonuses. Modules that share an edge gain a link bonus for swing power, melee speed, or dash recharge. Repair kits and maps have their own utility slots. The backpack, ranks, and repair kits reset on a new run. The first successful extraction unlocks Heavy Strike for future runs.
 
 Bag patches are rare gear drops. They wait in the stash one at a time. Lift one, rotate it, and attach it along an empty edge. The default backpack starts with nine slots, and each L-shaped patch adds three usable slots for the run.
+
+The Crowbar and Fire Axe are rare gear finds. Pack the one-handed Crowbar in two cells for quick, narrow swings. Pack the two-handed Fire Axe in three L-shaped cells for a wider, heavier sweep. Stash an equipped weapon to free its hands before packing a conflicting one. A duplicate upgrades its damage to Rank II. [Weapon sprite pack](https://majorhn.itch.io/32x32-pixel-weapons-for-rpg-free)
 
 The Reel adds 12% swing power per rank, the Coil adds 15% melee speed, and the Capacitor cuts dash cooldown by 12%. Sharing an edge with another module adds 6, 7, or 6 percentage points respectively. See the current rank and link effects when inspecting a module.
 

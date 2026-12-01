@@ -156,7 +156,7 @@ namespace Bloom
             var combat = game.Combat;
             DrawExperiencePops();
             bool street = game.Arena.IsStreetMap;
-            bool hasPassives = game.Gear.EquipmentCount > (game.Gear.HasShotgun ? 1 : 0);
+            bool hasPassives = game.Gear.PassiveCount > 0;
             float handY = hasPassives ? 141f : 109f;
             Color streetPanel = game.Theme.Background;
             streetPanel.a = .84f;
@@ -236,20 +236,21 @@ namespace Bloom
 
         private void DrawWeaponHud(float x, float y)
         {
-            bool hasHammer = game.Gear.HasHammer;
-            if (hasHammer)
+            BloomItem? melee = game.Gear.EquippedMelee;
+            if (melee is BloomItem item)
             {
                 var icon = new Vector2(x + 9f, y + 10f);
-                if (!DrawItemSprite(BloomItem.Hammer, icon, 18f, 1f)) Circle(icon.x, icon.y, 8.5f, Dim, true);
-                Text("Hammer", x + 23f, y, 103, 20, 13, game.Theme.Text, FontStyle.Bold);
+                if (!DrawItemSprite(item, icon, 18f, 1f)) Circle(icon.x, icon.y, 8.5f, Dim, true);
+                string name = BloomGear.Name(item) + (game.Gear.OwnedRank(item) > 1 ? " II" : "");
+                Text(name, x + 23f, y, 103, 20, 13, game.Theme.Text, FontStyle.Bold);
             }
-            if (game.Gear.OffHand is not BloomItem item) return;
+            if (!game.Gear.HasShotgun) return;
 
             var combat = game.Combat;
             Color ready = combat.ShotgunReloading ? game.Theme.Reward : game.Theme.Accent;
-            float shotgunX = hasHammer ? x + 133f : x;
+            float shotgunX = melee.HasValue ? x + 133f : x;
             float labelX = shotgunX + 24f;
-            DrawItemSprite(item, new Vector2(shotgunX + 9f, y + 10f), 19f, 1f);
+            DrawItemSprite(BloomItem.Shotgun, new Vector2(shotgunX + 9f, y + 10f), 19f, 1f);
             Text("Shotgun", labelX, y, 69f, 20, 13, game.Theme.Text, FontStyle.Bold);
             Text($"{combat.ShotgunAmmo}/{combat.ShotgunCapacity}", labelX + 69f, y, 42f, 20, 12, ready,
                 FontStyle.Bold, TextAnchor.MiddleRight);
@@ -275,12 +276,12 @@ namespace Bloom
 
         private void InstalledGear(float x, float y)
         {
-            int passives = game.Gear.EquipmentCount - (game.Gear.HasShotgun ? 1 : 0);
+            int passives = game.Gear.PassiveCount;
             float spacing = Mathf.Min(122f, 264f / Mathf.Max(1, passives));
             int shown = 0;
             for (int slot = 0; slot < game.Gear.Slots; slot++)
             {
-                if (game.Gear.At(slot) is not BloomItem item || item == BloomItem.Shotgun) continue;
+                if (game.Gear.At(slot) is not BloomItem item || BloomGear.IsWeapon(item)) continue;
                 var color = game.Gear.ColorFor(item);
                 string suffix = game.Gear.RankAt(slot) == 2 ? " II" : "";
                 float itemX = x + shown++ * spacing;
@@ -692,8 +693,11 @@ namespace Bloom
                 cell - 2 * inset, cell - 2 * inset);
         }
 
-        private static Rect StashRow(Rect stash, int index) =>
-            new Rect(stash.x + 9f, stash.y + 8f + index * 42f, stash.width - 18f, 37f);
+        private static Rect StashRow(Rect stash, int index)
+        {
+            float step = (stash.height - 16f) / (PouchRow + 1);
+            return new Rect(stash.x + 9f, stash.y + 8f + index * step, stash.width - 18f, step - 3f);
+        }
 
         private void DrawStash(Rect stash)
         {
@@ -715,7 +719,7 @@ namespace Bloom
                 Color color = rank > 0 ? gear.ColorFor(item) : Dim;
                 bool selected = !game.InventoryOnGrid && game.InventorySelection == i;
                 ButtonSurface(row, color, selected, row.Contains(Event.current.mousePosition));
-                InventoryGlyph(item, new Vector2(row.x + 23, row.center.y), color, rank > 0 ? 1f : .36f);
+                InventoryGlyph(item, new Vector2(row.x + 23, row.center.y), color, rank > 0 ? 1f : .36f, 23f);
                 Text(BloomGear.Name(item), row.x + 47, row.y, row.width - 188, row.height,
                     16, color, FontStyle.Bold);
                 Text(status, row.xMax - 136, row.y, 126, row.height, 13, color,
@@ -728,7 +732,7 @@ namespace Bloom
             Color patchColor = gear.Pouches > 0 ? gear.ColorFor(BloomItem.Pouch) : Dim;
             ButtonSurface(patch, patchColor, patchSelected || patchHeld, patch.Contains(Event.current.mousePosition));
             InventoryGlyph(BloomItem.Pouch, new Vector2(patch.x + 23, patch.center.y), patchColor,
-                gear.Pouches > 0 ? 1f : .36f);
+                gear.Pouches > 0 ? 1f : .36f, 23f);
             Text(BloomGear.Name(BloomItem.Pouch), patch.x + 47, patch.y, patch.width - 188, patch.height,
                 16, patchColor, FontStyle.Bold);
             Text(patchHeld ? "Held" : $"×{gear.Pouches}", patch.xMax - 136, patch.y, 126, patch.height, 13,
@@ -795,6 +799,7 @@ namespace Bloom
             {
                 if (!game.InventoryOnGrid) action = "Stash";
                 else if (game.InventoryPlacementValid) action = item == BloomItem.Pouch ? "Attach" : "Place";
+                else if (!gear.HandsAvailableFor(item)) unavailable = "Stash equipped weapon";
                 else unavailable = item == BloomItem.Pouch ? "Needs a free edge" : "Does not fit";
             }
             else if (item == BloomItem.Repair)
@@ -809,7 +814,7 @@ namespace Bloom
                 if (gear.TryFindPouchPlacement(out _, out _)) action = "Lift patch";
                 else unavailable = "No free edge";
             }
-            else if (IsModule(item) && gear.OwnedRank(item) > 0)
+            else if (BloomGear.IsPackableItem(item) && gear.OwnedRank(item) > 0)
                 action = "Lift";
 
             if (action != null && Action(action, controller ? "A" : "Space", actionX, y + 7f, actionWidth, true))
@@ -835,7 +840,13 @@ namespace Bloom
                 string use = !gear.HasShotgun && shotgunRank > 0 ? "Pack to equip" : "Auto-fire";
                 return $"{grip}  •  {use}  •  {game.Combat.ShotgunCapacity} shells{upgrade}";
             }
-            if (!IsModule(item)) return BloomGear.Description(item);
+            if (item is BloomItem.Crowbar or BloomItem.FireAxe)
+            {
+                string grip = gear.HandCost(item) == 1 ? "1 hand" : "2 hands";
+                int slots = gear.Footprint(item, 0).Count;
+                return $"{grip}  •  {slots} slots  •  {BloomGear.Description(item)}";
+            }
+            if (!BloomGear.IsPackableItem(item)) return BloomGear.Description(item);
 
             int rank = gear.OwnedRank(item);
             string effect = ModuleEffect(item, gear.RankBonus(item) * Mathf.Max(1, rank));
@@ -858,9 +869,6 @@ namespace Bloom
                 _ => string.Empty
             };
         }
-
-        private static bool IsModule(BloomItem item) =>
-            item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor or BloomItem.Shotgun;
 
         private static string RankLabel(int rank) => rank > 1 ? "Rank II" : "Rank I";
 
@@ -931,9 +939,9 @@ namespace Bloom
             _ => offset
         };
 
-        private void InventoryGlyph(BloomItem item, Vector2 center, Color color, float opacity = 1f)
+        private void InventoryGlyph(BloomItem item, Vector2 center, Color color, float opacity = 1f, float size = 31f)
         {
-            if (DrawItemSprite(item, center, 31f, opacity)) return;
+            if (DrawItemSprite(item, center, size, opacity)) return;
             float x = center.x;
             float y = center.y;
             switch (item)
@@ -960,6 +968,15 @@ namespace Bloom
                 case BloomItem.Hammer:
                     Rule(x - 12, y - 2, 20, 4, color);
                     Rule(x + 5, y - 10, 7, 20, color);
+                    break;
+                case BloomItem.Crowbar:
+                    Stroke(new Vector2(x - 11, y + 7), new Vector2(x + 8, y - 7), 3, color);
+                    Stroke(new Vector2(x + 8, y - 7), new Vector2(x + 12, y - 3), 3, color);
+                    Stroke(new Vector2(x + 12, y - 3), new Vector2(x + 8, y + 1), 3, color);
+                    break;
+                case BloomItem.FireAxe:
+                    Stroke(new Vector2(x - 12, y + 9), new Vector2(x + 8, y - 7), 4, color);
+                    Rule(x + 4, y - 11, 9, 12, color);
                     break;
                 case BloomItem.Repair:
                     Rule(x - 3, y - 13, 6, 26, color);

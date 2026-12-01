@@ -219,3 +219,15 @@ MonoBehaviour:
     color: {r: 1, g: 0.58431375, b: 0.40392157, a: 1}
     prefab: {fileID: 0}
     prefabScale: {x: 1, y: 1}
+  - kind: 32
+    shape: 1
+    color: {r: 0.6509804, g: 0.84313726, b: 0.9019608, a: 1}
+    prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: bff9abbba5cb482f865ecaf67bc67ec1, type: 3}
+    prefabScale: {x: 1, y: 1}
+  - kind: 33
+    shape: 1
+    color: {r: 0.94509804, g: 0.6156863, b: 0.47058824, a: 1}
+    prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: c3f3418faab8487894006603e459ebc9, type: 3}
+    prefabScale: {x: 1, y: 1}

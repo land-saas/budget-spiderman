@@ -122,6 +122,7 @@ namespace Bloom
             yield return CheckFuelDrops(swingSeed);
             yield return CheckLevelAirdrop(swingSeed);
             yield return CheckTownWaveScaling(swingSeed);
+            yield return CheckThreatEnemyScaling(swingSeed);
 
             bool navigable = true;
             foreach (BloomStopKind kind in Enum.GetValues(typeof(BloomStopKind)))
@@ -306,6 +307,7 @@ namespace Bloom
             yield return CheckShotgun(swingSeed);
             yield return CheckAutomaticShotgun(swingSeed);
             yield return CheckHeavyHammer(swingSeed);
+            yield return CheckScavengedMeleeWeapons(swingSeed);
 
             yield return CheckMapTools(swingSeed);
 
@@ -388,6 +390,135 @@ namespace Bloom
 
             game.ShowTitle();
             game.SwitchLoadout();
+        }
+
+        private IEnumerator CheckScavengedMeleeWeapons(int seed)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var combat = game.Combat;
+            var gear = game.Gear;
+            var player = game.Player;
+            game.View.orthographicSize = 100f;
+            gear.BuildTestCases(BloomItem.Crowbar, BloomItem.FireAxe, BloomItem.FireAxe, BloomItem.Shotgun);
+            for (int i = 0; i < gear.Count; i++) OpenGearCase(i);
+            Check(gear.OwnedRank(BloomItem.Crowbar) == 1 && gear.OwnedRank(BloomItem.FireAxe) == 2 &&
+                gear.EquipmentCount == 0 && gear.MainHand == BloomItem.Hammer && gear.OffHand == null &&
+                combat.Fuel == 0 && game.Fuel.Count == 0,
+                "Chest loot stashes the Crowbar and Fire Axe and duplicate loot upgrades the axe without producing fuel");
+
+            game.OpenInventory();
+            bool packedCrowbar = game.BeginPacking(BloomItem.Crowbar) && game.DropInventoryAt(Vector2Int.zero);
+            Check(packedCrowbar && gear.EquippedMelee == BloomItem.Crowbar && gear.HandCost(BloomItem.Crowbar) == 1 &&
+                gear.MainHand == BloomItem.Crowbar && gear.OffHand == null && !gear.HasHammer,
+                "Packing the one-handed Crowbar equips it in place of the Hammer");
+            var spareRow = new Vector2Int(1, 1);
+            bool liftedAxe = game.BeginPacking(BloomItem.FireAxe);
+            bool refusedAxe = liftedAxe && !game.DropInventoryAt(spareRow) && game.HeldInventoryItem == BloomItem.FireAxe;
+            game.CancelPacking();
+            bool liftedShotgun = game.BeginPacking(BloomItem.Shotgun);
+            bool refusedShotgun = liftedShotgun && !game.DropInventoryAt(spareRow) && game.HeldInventoryItem == BloomItem.Shotgun;
+            game.CloseInventory();
+            Check(refusedAxe && refusedShotgun && gear.EquipmentCount == 1 && gear.OwnedRank(BloomItem.FireAxe) == 2 &&
+                gear.OwnedRank(BloomItem.Shotgun) == 1,
+                "An occupied hand rejects the two-handed replacements and leaves the stash intact");
+
+            bool hasLane = FindMeleeComparisonLane(out Vector2 start, out Vector2 ahead, out Vector2 flank);
+            Check(hasLane, "Crosswind has space to compare narrow and wide melee attacks");
+            if (!hasLane || !packedCrowbar) yield break;
+
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestRiser(start + ahead * 2.2f, elite: true);
+            combat.AddTestRiser(start + flank * 2.2f, elite: true);
+            int eliteHealth = combat.TestEnemyHealth(0);
+            combat.SuppressAutomaticAttacksForTest = true;
+            StepStreet(Vector2.zero, start + ahead, melee: true);
+            game.UpdateCamera(0f);
+            var crowbar = VisibleWeapon(BloomItem.Crowbar);
+            Quaternion crowbarStart = crowbar != null ? crowbar.transform.localRotation : Quaternion.identity;
+            Check(combat.PlayerMeleeHit && combat.TestEnemyHealth(0) == eliteHealth - 2 &&
+                combat.TestEnemyHealth(1) == eliteHealth,
+                "The Crowbar strikes the forward enemy and misses an enemy outside its narrow sweep");
+            int crowbarRecovery = 0;
+            while (!combat.MeleeReady && crowbarRecovery < 120)
+            {
+                StepStreet(Vector2.zero, start + ahead);
+                crowbarRecovery++;
+                if (crowbarRecovery != 11) continue;
+                game.UpdateCamera(0f);
+                Check(crowbar != null && VisibleWeapon(BloomItem.Hammer) == null && MeleeArcVisible() &&
+                    Quaternion.Angle(crowbarStart, crowbar.transform.localRotation) > 15f,
+                    "The visible Crowbar follows through with its own sweeping animation");
+                yield return Capture("Bloom-crowbar-swing.png", playerZoom: 4.2f);
+            }
+
+            combat.DefeatTestEnemy(1);
+            combat.DefeatTestEnemy(0);
+            game.OpenInventory();
+            bool stashedCrowbar = game.BeginPacking(BloomItem.Crowbar) && game.StashHeldItem();
+            bool packedAxe = game.BeginPacking(BloomItem.FireAxe) && game.DropInventoryAt(spareRow);
+            game.CloseInventory();
+            Check(stashedCrowbar && packedAxe && gear.EquippedMelee == BloomItem.FireAxe &&
+                gear.HandCost(BloomItem.FireAxe) == 2 && gear.MainHand == BloomItem.FireAxe && gear.OffHand == BloomItem.FireAxe,
+                "Stashing the Crowbar allows the Fire Axe to occupy both hands");
+            if (!packedAxe)
+            {
+                combat.SuppressAutomaticAttacksForTest = false;
+                yield break;
+            }
+
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestRiser(start + ahead * 2.2f, elite: true);
+            combat.AddTestRiser(start + flank * 2.2f, elite: true);
+            StepStreet(Vector2.zero, start + ahead, melee: true);
+            game.UpdateCamera(0f);
+            var axe = VisibleWeapon(BloomItem.FireAxe);
+            Quaternion axeStart = axe != null ? axe.transform.localRotation : Quaternion.identity;
+            Check(combat.PlayerMeleeHit && combat.TestEnemyHealth(0) == eliteHealth - 5 &&
+                combat.TestEnemyHealth(1) == eliteHealth - 5,
+                "The upgraded Fire Axe's broad swing hits both enemies for five damage each");
+            int axeRecovery = 0;
+            while (!combat.MeleeReady && axeRecovery < 120)
+            {
+                StepStreet(Vector2.zero, start + ahead);
+                axeRecovery++;
+                if (axeRecovery != 26) continue;
+                game.UpdateCamera(0f);
+                Check(axe != null && VisibleWeapon(BloomItem.Crowbar) == null && MeleeArcVisible() &&
+                    Quaternion.Angle(axeStart, axe.transform.localRotation) > 30f,
+                    "The visible Fire Axe follows through with its own broad sweeping animation");
+                yield return Capture("Bloom-fire-axe-swing.png", playerZoom: 4.2f);
+            }
+            Check(crowbarRecovery is >= 29 and <= 35 && axeRecovery is >= 81 and <= 87,
+                "The Crowbar recovers sooner than the heavier Fire Axe");
+            combat.SuppressAutomaticAttacksForTest = false;
+        }
+
+        private bool FindMeleeComparisonLane(out Vector2 start, out Vector2 ahead, out Vector2 flank)
+        {
+            var arena = game.Arena;
+            var starts = new List<Vector2> { arena.Spawn };
+            starts.AddRange(arena.SupplySites);
+            foreach (Vector2 candidate in starts)
+            {
+                for (int ray = 0; ray < 24; ray++)
+                {
+                    float angle = ray * Mathf.PI / 12f;
+                    var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                    var side = new Vector2(Mathf.Cos(angle + 70f * Mathf.Deg2Rad), Mathf.Sin(angle + 70f * Mathf.Deg2Rad));
+                    Vector2 frontEnemy = candidate + direction * 2.2f;
+                    Vector2 flankEnemy = candidate + side * 2.2f;
+                    if (!arena.Street.Walkable(frontEnemy, .64f) || !arena.Street.Walkable(flankEnemy, .64f) ||
+                        !arena.ClearPath(candidate, frontEnemy) || !arena.ClearPath(candidate, flankEnemy))
+                        continue;
+                    start = candidate;
+                    ahead = direction;
+                    flank = side;
+                    return true;
+                }
+            }
+            start = ahead = flank = default;
+            return false;
         }
 
         private IEnumerator CheckLevelAirdrop(int seed)
@@ -494,7 +625,8 @@ namespace Bloom
         {
             var gear = game.Gear;
             return gear.RepairKits + gear.Pouches + gear.OwnedRank(BloomItem.Reel) + gear.OwnedRank(BloomItem.Coil) +
-                gear.OwnedRank(BloomItem.Capacitor) + gear.OwnedRank(BloomItem.Shotgun);
+                gear.OwnedRank(BloomItem.Capacitor) + gear.OwnedRank(BloomItem.Shotgun) +
+                gear.OwnedRank(BloomItem.Crowbar) + gear.OwnedRank(BloomItem.FireAxe);
         }
 
         private IEnumerator CheckTownWaveScaling(int seed)
@@ -570,6 +702,130 @@ namespace Bloom
                 if (firstSpawn >= 0f && combat.EnemyCount >= 2) return (game.Elapsed - firstSpawn, eliteFirst);
             }
             return (float.PositiveInfinity, eliteFirst);
+        }
+
+        private IEnumerator CheckThreatEnemyScaling(int seed)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var combat = game.Combat;
+            var player = game.Player;
+            bool hasLane = FindDroneLane(6.5f, out Vector2 start, out Vector2 direction, clearance: .64f);
+            Check(hasLane, "Crosswind has an open street for comparing threat-scaled enemies");
+            if (!hasLane) yield break;
+
+            var hidden = new Rect(-200f, -200f, 400f, 400f);
+            Vector2 riserSite = start + direction * 2.2f;
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestRiser(riserSite);
+            combat.AddTestDrone(start + direction * 4.4f);
+            combat.Render();
+            Transform riserBody = game.transform.Find("Bloom World/Enemies/Riser/Body");
+            SpriteRenderer drone = VisibleDroneSprite("Ranged Drone");
+            float baseRiserSize = riserBody != null ? riserBody.lossyScale.x : 0f;
+            float baseDroneSize = SpriteWorldSize(drone);
+            float baseRadius = combat.TestEnemyRadius(0);
+            int baseEnemyHealth = combat.TestEnemyHealth(0);
+            yield return Capture("Bloom-enemies-threat-one.png", playerZoom: 6f);
+
+            float contactDistance = BloomPlayer.Radius + baseRadius * 1.175f;
+            Vector2 outsideBaseContact = riserSite - direction * contactDistance;
+            player.EnterStop(outsideBaseContact, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.Step(Tick, hidden, melee: null);
+            Check(player.Health == player.MaxHealth, "At threat one a zombie cannot hit across the size comparison gap");
+
+            DefeatRisersForExperience(84);
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.Step(Tick, hidden, melee: null);
+            combat.Render();
+            Check(combat.Threat == 8 && combat.EnemyCount == 2 &&
+                Mathf.Abs(combat.TestEnemyRadius(0) / baseRadius - 1.35f) < .01f &&
+                combat.TestEnemyHealth(0) == baseEnemyHealth && riserBody != null &&
+                baseRiserSize > 0f && Mathf.Abs(riserBody.lossyScale.x / baseRiserSize - 1.35f) < .035f,
+                "The same live zombie grows 35 percent in appearance and collision radius at threat eight");
+            Check(baseDroneSize > 0f && SpriteWorldSize(drone) / baseDroneSize > 1.28f,
+                "The same live tracking drone also visibly grows as threat rises");
+            yield return Capture("Bloom-enemies-threat-eight.png", playerZoom: 6f);
+
+            player.EnterStop(outsideBaseContact, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.Step(Tick, hidden, melee: null);
+            Check(player.Health == player.MaxHealth - 18,
+                "The wider threat-eight zombie reaches across the comparison gap and deals 18 HP");
+
+            game.StartRun(seed);
+            player.EnterStop(riserSite - direction * .6f, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestRiser(riserSite);
+            combat.Step(Tick, hidden, melee: null);
+            Check(player.Health == player.MaxHealth - 8, "A starting zombie contact deals 8 HP");
+
+            var startingShot = MeasureTrackingDrone(seed, 0, hidden);
+            var lateShot = MeasureTrackingDrone(seed, 84, hidden);
+            Check(startingShot.Damage == 6 && lateShot.Damage == 14,
+                "Live tracking projectiles increase from 6 to 14 HP as threat rises");
+            Check(startingShot.Interval > 0f && lateShot.Interval > 0f &&
+                Mathf.Abs(startingShot.Interval - lateShot.Interval - (2.25f - 2.25f / 1.7f)) < .07f,
+                "Tracking drones repeat their attacks sooner as threat rises");
+
+            var startingBlast = MeasureRushDrone(seed, 0, hidden);
+            var lateBlast = MeasureRushDrone(seed, 84, hidden);
+            Check(startingBlast.Damage == 16 && lateBlast.Damage == 36,
+                "Live rush drone blasts increase from 16 to 36 HP as threat rises");
+            Check(startingBlast.Fuse > .5f && Mathf.Abs(startingBlast.Fuse - lateBlast.Fuse) < Tick * 1.5f,
+                "The stronger rush drone keeps the same warning time for dodging");
+        }
+
+        private static float SpriteWorldSize(SpriteRenderer sprite)
+        {
+            if (sprite == null || sprite.sprite == null || !sprite.enabled) return 0f;
+            Vector3 size = sprite.sprite.bounds.size;
+            return Mathf.Max(size.x, size.y) * sprite.transform.lossyScale.x;
+        }
+
+        private (int Damage, float Interval) MeasureTrackingDrone(int seed, int kills, Rect hidden)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var combat = game.Combat;
+            var player = game.Player;
+            if (!FindDroneLane(12.25f, out Vector2 start, out Vector2 direction, clearance: .64f)) return default;
+            DefeatRisersForExperience(kills);
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestDrone(start + direction * 11.2f);
+            int damage = 0, ticks = 0, firstShot = -1, secondShot = -1;
+            void RecordShot(BloomCue cue)
+            {
+                if (cue != BloomCue.DroneFire) return;
+                if (firstShot < 0) firstShot = ticks;
+                else if (secondShot < 0) secondShot = ticks;
+            }
+
+            combat.Cue += RecordShot;
+            for (; ticks < 660 && (damage == 0 || secondShot < 0); ticks++)
+            {
+                combat.Step(Tick, hidden, melee: null);
+                if (damage == 0) damage = player.MaxHealth - player.Health;
+            }
+            combat.Cue -= RecordShot;
+            return (damage, (secondShot - firstShot) * Tick);
+        }
+
+        private (int Damage, float Fuse) MeasureRushDrone(int seed, int kills, Rect hidden)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var combat = game.Combat;
+            var player = game.Player;
+            if (!FindDroneLane(6.5f, out Vector2 site, out Vector2 direction)) return default;
+            DefeatRisersForExperience(kills);
+            player.EnterStop(site + direction * 1.65f, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestDrone(site, explosive: true);
+            int ticks = 0;
+            while (ticks < 140 && combat.ExplosiveDroneCount > 0)
+            {
+                combat.Step(Tick, hidden, melee: null);
+                ticks++;
+            }
+            return (player.MaxHealth - player.Health, (ticks - 1) * Tick);
         }
 
         private SpriteRenderer AirdropSprite(string name)
@@ -1314,7 +1570,7 @@ namespace Bloom
 
             float fuseStart = game.Elapsed;
             for (int i = 0; i < 130 && combat.ExplosiveDroneCount > 0; i++) StepStreet(Vector2.zero, droneSite);
-            Check(combat.ExplosiveDroneCount == 0 && game.Elapsed - fuseStart > .45f && player.Health == player.MaxHealth - 30,
+            Check(combat.ExplosiveDroneCount == 0 && game.Elapsed - fuseStart > .45f && player.Health == player.MaxHealth - 16,
                 "A completed rush fuse deals area damage to the player standing near the drone");
             Check(combat.Kills == 0 && combat.ExperiencePops.Count == 0 && game.Fuel.Count == 0,
                 "A self-detonating drone awards neither kills, XP, nor fuel");
@@ -1362,14 +1618,14 @@ namespace Bloom
                 "The drone death animation advances and then clears its sprite");
         }
 
-        private bool FindDroneLane(float distance, out Vector2 start, out Vector2 direction)
+        private bool FindDroneLane(float distance, out Vector2 start, out Vector2 direction, float clearance = 0f)
         {
             var arena = game.Arena;
             var starts = new List<Vector2> { arena.Spawn };
             starts.AddRange(arena.SupplySites);
             foreach (var candidate in starts)
             {
-                if (!FindEmptyShot(candidate, distance, out direction) ||
+                if (!FindEmptyShot(candidate, distance, out direction, clearance) ||
                     !arena.Street.Walkable(candidate + direction * 1.65f, BloomPlayer.Radius) ||
                     !arena.Street.Walkable(candidate + direction * distance, .5f)) continue;
                 Vector2 side = new Vector2(-direction.y, direction.x);
@@ -1722,7 +1978,7 @@ namespace Bloom
             return found;
         }
 
-        private bool FindEmptyShot(Vector2 start, float length, out Vector2 direction)
+        private bool FindEmptyShot(Vector2 start, float length, out Vector2 direction, float clearance = 0f)
         {
             for (int ray = 0; ray < 48; ray++)
             {
@@ -1731,6 +1987,9 @@ namespace Bloom
                 Vector2 end = start + candidate * length;
                 if (Mathf.Abs(candidate.x) < .15f || Mathf.Abs(candidate.y) < .15f ||
                     !game.Arena.ClearPath(start, end) || ShotPassesAnotherHook(start, end, null))
+                    continue;
+                if (clearance > 0f && (!game.Arena.Street.Walkable(start, clearance) ||
+                    (game.Arena.Street.Move(start, candidate * length, clearance) - end).sqrMagnitude > .0001f))
                     continue;
                 direction = candidate;
                 return true;
@@ -2361,7 +2620,7 @@ namespace Bloom
             var layouts = new HashSet<string>();
             bool allWalkable = true;
             bool allSparse = true;
-            bool someGear = false, someWithoutGear = false;
+            bool someGear = false, someWithoutGear = false, foundNewWeapon = false;
             for (int run = 0; run < 16; run++)
             {
                 game.StartRun(seed + run);
@@ -2375,6 +2634,7 @@ namespace Bloom
                 {
                     if (item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor) commonGear++;
                     if (item == BloomItem.Shotgun) shotguns++;
+                    if (item is BloomItem.Crowbar or BloomItem.FireAxe) foundNewWeapon = true;
                     if (item is BloomItem.MiniMap or BloomItem.AreaMap) navigation++;
                 }
                 allSparse &= contents.Length == 4 && shotguns == 1 && navigation == 1 && commonGear <= 2;
@@ -2386,6 +2646,7 @@ namespace Bloom
             Check(allWalkable && allSparse, "Default Crosswind runs offer four distinct walkable chests with one weapon and one map tool");
             Check(layouts.Count > 1 && someGear && someWithoutGear,
                 "Seeded chest contents vary and passive modules are possible without being guaranteed");
+            Check(foundNewWeapon, "The scarce seeded chest pool can offer melee weapons without adding supply sites");
         }
 
         private int FindGearCase(BloomItem item, int excluded = -1)
@@ -2483,9 +2744,10 @@ namespace Bloom
                     IsEquipmentCaseSprite(sprite) ||
                     (sprite.transform.parent?.name == "Airdrop" && sprite.transform.parent.parent?.name == "Airdrops" &&
                         sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or
-                            "Repair Kit" or "Bag patch" or "Shotgun") ||
+                            "Repair Kit" or "Bag patch" or "Shotgun" or "Crowbar" or "Fire Axe") ||
                     (sprite.name == "Drone Sprite" && sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone") ||
-                    (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Shotgun" or "Shotgun Muzzle Flash")) continue;
+                    (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Crowbar" or
+                        "Equipped Fire Axe" or "Equipped Shotgun" or "Shotgun Muzzle Flash")) continue;
                 bool regularEnemy = false;
                 for (Transform parent = sprite.transform; parent != null && parent != game.transform; parent = parent.parent)
                     if (parent.parent != null && parent.parent.name == "Enemies")
@@ -2515,7 +2777,7 @@ namespace Bloom
             }
             game.UpdateCamera(0f);
             Check(filtered && VisibleItemSprite(visibleItem),
-                "All nine editable item sprites are distinct and pixel-filtered, and case contents appear when opened");
+                "Editable item sprites are distinct and pixel-filtered, and case contents appear when opened");
             Check(game.Fuel.Count == 0 && game.Combat.Fuel == 0, "Opening an equipment case produces gear without fuel");
         }
 
@@ -2599,7 +2861,7 @@ namespace Bloom
 
         private SpriteRenderer VisibleWeapon(BloomItem item)
         {
-            var node = game.transform.Find($"Bloom World/Player/Equipped {item}");
+            var node = game.transform.Find($"Bloom World/Player/Equipped {BloomGear.Name(item)}");
             var renderer = node?.GetComponent<SpriteRenderer>();
             return renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy && renderer.sprite != null &&
                 renderer.sprite == BloomItemArt.SpriteFor(item, game.Theme) ? renderer : null;

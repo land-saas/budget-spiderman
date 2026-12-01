@@ -19,14 +19,14 @@ namespace Bloom
         private const float MinimumAnchorDistanceSquared = .08f * .08f;
 
         private readonly Transform model;
-        private readonly BloomShape capsule, heldHammer, heldShotgun;
+        private readonly BloomShape capsule, heldHammer, heldCrowbar, heldFireAxe, heldShotgun;
         private readonly SpriteRenderer shotgunMuzzle;
         private readonly Sprite[] shotgunMuzzleFrames;
         private readonly BloomShape rope;
         private readonly Transform ropeTip;
         private readonly BloomTheme theme;
         private readonly BloomGameplaySettings settings;
-        private readonly Vector3 capsuleScale, hammerScale, shotgunScale;
+        private readonly Vector3 capsuleScale, hammerScale, crowbarScale, fireAxeScale, shotgunScale;
 
         private Vector2 worldAim, stickAim, lastMouse, streetMove, swingSteerInput;
         private Vector2 shotOrigin, shotDirection, previousRopeTip;
@@ -115,6 +115,10 @@ namespace Bloom
             capsuleScale = capsule.transform.localScale;
             heldHammer = paint.Placeholder(model, "Equipped Hammer", BloomVisualKind.Hammer,
                 Vector2.zero, Vector2.one * .93f, 44);
+            heldCrowbar = paint.Placeholder(model, "Equipped Crowbar", BloomVisualKind.Crowbar,
+                Vector2.zero, Vector2.one * 1.13f, 44);
+            heldFireAxe = paint.Placeholder(model, "Equipped Fire Axe", BloomVisualKind.FireAxe,
+                Vector2.zero, Vector2.one * 1.32f, 44);
             heldShotgun = paint.Placeholder(model, "Equipped Shotgun", BloomVisualKind.Shotgun,
                 Vector2.zero, Vector2.one * 1.42f, 45);
             shotgunMuzzleFrames = theme.ShotgunMuzzleFrames;
@@ -124,8 +128,10 @@ namespace Bloom
                 shotgunMuzzle.sortingOrder = 47;
             }
             hammerScale = heldHammer.transform.localScale;
+            crowbarScale = heldCrowbar.transform.localScale;
+            fireAxeScale = heldFireAxe.transform.localScale;
             shotgunScale = heldShotgun.transform.localScale;
-            PresentWeapons(false, false);
+            PresentWeapons(null, false);
             Reset(Vector2.zero);
         }
 
@@ -168,7 +174,7 @@ namespace Bloom
             StreetAirborne = false;
             streetAirCarry = swingMomentum = 0f;
             model.gameObject.SetActive(false);
-            PresentWeapons(false, false);
+            PresentWeapons(null, false);
             Present(1f);
         }
 
@@ -1158,21 +1164,24 @@ namespace Bloom
             }
         }
 
-        internal void PresentWeapons(bool hammerEquipped, bool shotgunEquipped,
+        internal void PresentWeapons(BloomItem? meleeEquipped, bool shotgunEquipped,
             (Vector2 Direction, float Progress, bool Heavy) strike = default,
             (Vector2 Direction, float Recoil, float AimBlend, float Reload) shot = default)
         {
-            heldHammer.enabled = hammerEquipped;
+            heldHammer.enabled = meleeEquipped == BloomItem.Hammer;
+            heldCrowbar.enabled = meleeEquipped == BloomItem.Crowbar;
+            heldFireAxe.enabled = meleeEquipped == BloomItem.FireAxe;
             heldShotgun.enabled = shotgunEquipped;
+            bool hasMelee = meleeEquipped.HasValue;
             ShotgunMuzzlePosition = null;
             if (shotgunMuzzle != null) shotgunMuzzle.enabled = shotgunEquipped && shot.Recoil > 0f;
-            if (!hammerEquipped && !shotgunEquipped) return;
+            if (!hasMelee && !shotgunEquipped) return;
 
             // Vertical aiming keeps the last horizontal orientation to avoid flicker around the axis.
             if (Mathf.Abs(Aim.x) > .04f) weaponFacing = Mathf.Sign(Aim.x);
             Vector2 bodyCenter = capsule.transform.localPosition;
             Vector2 above = Perpendicular(Aim) * weaponFacing;
-            if (hammerEquipped)
+            if (meleeEquipped is BloomItem weapon)
             {
                 Vector2 idle = shotgunEquipped ? (Aim + above * .59f).normalized : Aim;
                 Vector2 direction = idle;
@@ -1181,14 +1190,20 @@ namespace Bloom
                 if (strike.Direction != Vector2.zero && strike.Progress < 1f)
                 {
                     facing = FacingForWeapon(strike.Direction);
-                    var (angle, reach, settle) = HammerStroke(strike.Progress, strike.Heavy);
+                    var (angle, reach, settle) = MeleeStroke(strike.Progress, weapon, strike.Heavy);
                     direction = TurnWeapon(strike.Direction, angle * facing);
                     direction = TurnWeapon(direction, Vector2.SignedAngle(direction, idle) * settle);
                     extension = reach;
                 }
                 Vector2 hand = bodyCenter + direction * (.59f + extension);
                 if (shotgunEquipped) hand += above * .22f;
-                PoseWeapon(heldHammer.transform, hammerScale, hand, direction, 1f, facing);
+                (BloomShape shape, Vector3 scale) = weapon switch
+                {
+                    BloomItem.Crowbar => (heldCrowbar, crowbarScale),
+                    BloomItem.FireAxe => (heldFireAxe, fireAxeScale),
+                    _ => (heldHammer, hammerScale)
+                };
+                PoseWeapon(shape.transform, scale, hand, direction, 1f, facing);
             }
             if (shotgunEquipped)
             {
@@ -1199,10 +1214,10 @@ namespace Bloom
                 float facing = FacingForWeapon(heading);
                 Vector2 side = Perpendicular(heading) * facing;
                 Vector2 direction = (heading + side * (.29f * recoil - .72f * reload)).normalized;
-                float gripReach = (hammerEquipped ? .96f : 1.05f) - .39f * recoil - .24f * reload;
-                float gripHeight = (hammerEquipped ? -.22f : 0f) + .11f * recoil - .17f * reload;
+                float gripReach = (hasMelee ? .96f : 1.05f) - .39f * recoil - .24f * reload;
+                float gripHeight = (hasMelee ? -.22f : 0f) + .11f * recoil - .17f * reload;
                 Vector2 hand = bodyCenter + heading * gripReach + side * gripHeight;
-                float size = hammerEquipped ? .90f : 1f;
+                float size = hasMelee ? .90f : 1f;
                 PoseWeapon(heldShotgun.transform, shotgunScale, hand, direction, size, facing);
                 Vector2 muzzle = hand + direction * (.70f * size) + Perpendicular(direction) * (.065f * size * facing);
                 ShotgunMuzzlePosition = model.TransformPoint(muzzle);
@@ -1217,21 +1232,21 @@ namespace Bloom
             }
         }
 
-        private static (float Angle, float Reach, float Settle) HammerStroke(float progress, bool heavy)
+        private static (float Angle, float Reach, float Settle) MeleeStroke(float progress, BloomItem weapon, bool heavy)
         {
-            float windupEnd = heavy ? .21f : .16f;
-            float contact = heavy ? .43f : .38f;
-            float followThroughEnd = heavy ? .68f : .59f;
-            float windupAngle = heavy ? -94f : -62f;
-            float followThroughAngle = heavy ? 104f : 62f;
-            float drawBack = heavy ? -.16f : -.09f;
-            float contactReach = heavy ? .32f : .22f;
-            float followThroughReach = heavy ? .39f : .25f;
+            var (windupEnd, contact, followThroughEnd, startAngle, windupAngle, followThroughAngle,
+                drawBack, contactReach, followThroughReach) = weapon switch
+            {
+                BloomItem.Crowbar => (.12f, .33f, .57f, -24f, -44f, 47f, -.08f, .33f, .32f),
+                BloomItem.FireAxe => (.26f, .46f, .72f, -49f, -109f, 118f, -.20f, .38f, .44f),
+                _ => heavy ? (.21f, .43f, .68f, -45f, -94f, 104f, -.16f, .32f, .39f) :
+                    (.16f, .38f, .59f, -32f, -62f, 62f, -.09f, .22f, .25f)
+            };
 
             if (progress < windupEnd)
             {
                 float windup = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, windupEnd, progress));
-                return (Mathf.Lerp(heavy ? -45f : -32f, windupAngle, windup), drawBack * windup, 0f);
+                return (Mathf.Lerp(startAngle, windupAngle, windup), drawBack * windup, 0f);
             }
             if (progress < contact)
             {

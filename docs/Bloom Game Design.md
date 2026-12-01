@@ -57,21 +57,23 @@ Use these numbers to reproduce the current default balance. Update the table whe
 
 | System | Current settings |
 | --- | --- |
-| Suit | Starts at 100 HP, shown with a continuous bar. Standard enemy contact and bolts deal 20 HP. Hit protection lasts 1 second. |
+| Suit | Starts at 100 HP, shown with a continuous bar. Standard enemy contact and bolts deal 8 HP at threat 1 and 18 HP at threat 8. Hit protection lasts 1 second. |
 | Recovery | A level-up restores up to 20 HP. A repair kit restores up to 40 HP. Carry up to three kits. |
 | Enemy health | Regular 2, elite 6. Enemy health uses its own damage scale. |
-| Hammer and hook | The starting Hammer’s light strike deals 2 damage with 0.38 seconds base recovery. Its Heavy Strike deals 4 with 0.56 seconds after unlock. A hook hit deals 1. Hammer strikes add 1 damage from level 4. |
+| Hammer and hook | The starting Hammer’s light strike deals 2 damage with 0.38 seconds base recovery. Its Heavy Strike deals 4 with 0.56 seconds after unlock. A hook hit deals 1. Equipped melee strikes add 1 damage from level 4. |
+| Crowbar | One hand, 2 damage, 2.92 units reach, 84° sweep, and 0.26 seconds base recovery. Rank II adds 1 damage. |
+| Fire Axe | Two hands, 4 damage, 3.05 units reach, 200° sweep, and 0.70 seconds base recovery. Rank II adds 1 damage. |
 | Shotgun | Two-handed 2×1 weapon. Five pellets across a 28° spread with a range of 6.2 world units. The center pellet deals 2 damage and each outer pellet deals 1. The default magazine holds two shells. Rank I fires every 0.75 seconds and reloads in 1.70 seconds. Rank II fires every 0.62 seconds, reloads in 1.40 seconds, and adds 1 damage per enemy hit. |
 | Experience | Kills grant XP immediately and show yellow points. Riser 1, skimmer 2, elite 3. Level thresholds start at 18 XP and grow by 50% per level, rounded up to whole points and capped at 240 XP per level. Each level after the first adds 5.5 percentage points of swing power. |
-| Threat | Every 12 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. The default cap is 18 active enemies, with a minimum 0.55-second spawn interval. Elites enter at tier 3. |
-| Drones | Ranged drones spot the player within 16 world units, telegraph fire within 13 units, and deal 12 HP per hit. Explosive drones rush, telegraph for 0.62 seconds, and deal 30 HP within a 2.6-unit blast radius. Houses block attacks. Player kills can drop fuel. |
+| Threat | Every 12 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. The default cap is 18 active enemies, with a minimum 0.55-second spawn interval. Each additional tier adds 5% of base body size, 18% of base incoming damage, and 10% of base attack recovery rate. Windup and fuse durations stay fixed. Elites enter at tier 3. |
+| Drones | Ranged drones spot the player within 16 world units and telegraph fire within 13. A hit deals 6–14 HP from threat 1 to 8. Explosive drones rush, telegraph for 0.62 seconds, and deal 16–36 HP within a 2.6-unit blast radius. Houses block attacks. Player kills can drop fuel. |
 | Equipment chests | Up to four per run. The common chest has a 15% base chance for gear and the supply chest has a 45% base chance. The remaining outcomes are repair kits. |
 | Supply drops | A level-up calls a parachute drop onto nearby walkable ground if no earlier drop is unclaimed. The base gear chance is 25%. Opening and collecting are separate interactions. |
 | Fuel | Each enemy kill has a 5% chance to drop one unit. Pick it up on the ground. Extraction takes ten units, averaging about 200 kills if every drop is recovered. |
 
 ### Backpack and equipment
 
-The starting 3×3 copper grid holds shaped parts. The player has two hands. The starter Hammer uses one hand and zero grid cells. Passive modules pack into the first fit or wait in the stash. The Shotgun goes straight to the stash so picking it up keeps the starter loadout. Lift, rotate, and pack it to switch weapons. A second copy upgrades an item to Rank II. Only packed gear grants its effect. A passive link applies when parts share an edge, including an edge with a packed weapon. Repair kits and navigation tools have separate utility slots.
+The starting 3×3 copper grid holds shaped parts. The player has two hands. The starter Hammer uses one hand and zero grid cells. Passive modules pack into the first fit or wait in the stash. Found weapons go straight to the stash. Lift, rotate, and pack a weapon to equip it. A second copy upgrades an item to Rank II. Only packed gear grants its effect. A passive link applies when parts share an edge, including an edge with a packed weapon. Repair kits and navigation tools have separate utility slots.
 
 | Item | Default footprint | Effect |
 | --- | --- | --- |
@@ -79,6 +81,8 @@ The starting 3×3 copper grid holds shaped parts. The player has two hands. The 
 | Coil | Three-cell L | +15% melee rate per rank, +7 percentage points when linked |
 | Capacitor | 3×1 | −12% dash cooldown per rank, a further −6 percentage points when linked |
 | Shotgun | 2×1 | Occupies both hands while packed by default. Rare supply loot can contain its duplicate for Rank II. Changing the hand cost to one in Unity allows it to share the loadout with the Hammer. |
+| Crowbar | 2×1 | One-handed melee replacement with a fast, narrow sweep. |
+| Fire Axe | Three-cell L | Two-handed melee replacement with a wide, heavy sweep. |
 | Bag patch | Three-cell L | Lift from the stash, rotate and attach to an empty edge. Each adds three usable slots. Attached patches stay in place for the trip. |
 
 The default expansion limit is two patches. You can carry one pending patch at a time. Patches can attach above, below, or beside the current grid. The default bounds can reach 5×5 while the number of usable cells depends on the actual attached shapes. Empty corners of the grid are unavailable for packing.

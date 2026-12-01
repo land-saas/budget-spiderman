@@ -12,7 +12,7 @@ namespace Bloom
         private RectInt starterBounds;
         private IReadOnlyList<Vector2Int>[] pouch;
         private int installedPouches, maximumPouches;
-        private ModuleLayout reel, coil, capacitor, shotgun;
+        private ModuleLayout reel, coil, capacitor, shotgun, crowbar, fireAxe;
 
         private readonly struct ModuleLayout
         {
@@ -50,7 +50,7 @@ namespace Bloom
         internal int Pouches { get; private set; }
         internal int MaximumPouches => maximumPouches;
         internal int PouchReach { get; private set; }
-        internal int ShotgunHands => settings.Backpack.ShotgunHands;
+        internal int ShotgunHands { get; private set; }
         internal int Count => packed.Count;
         internal bool CanCollectPouch => Pouches == 0 && installedPouches < maximumPouches &&
             FindPouchPlacement(out _, out _);
@@ -72,6 +72,7 @@ namespace Bloom
                 cells.Add(cell);
             MaximumWidth = tuning.MaximumColumns;
             MaximumHeight = tuning.MaximumRows;
+            ShotgunHands = tuning.ShotgunHands;
             maximumPouches = tuning.MaximumPouches;
             Pouches = installedPouches = 0;
             pouch = Rotations(tuning.PouchCells());
@@ -82,6 +83,8 @@ namespace Bloom
             coil = new ModuleLayout(tuning.Module(BloomItem.Coil));
             capacitor = new ModuleLayout(tuning.Module(BloomItem.Capacitor));
             shotgun = new ModuleLayout(tuning.Module(BloomItem.Shotgun));
+            crowbar = new ModuleLayout(tuning.Module(BloomItem.Crowbar));
+            fireAxe = new ModuleLayout(tuning.Module(BloomItem.FireAxe));
             UpdateMasks();
         }
 
@@ -266,6 +269,8 @@ namespace Bloom
             BloomItem.Coil => coil,
             BloomItem.Capacitor => capacitor,
             BloomItem.Shotgun => shotgun,
+            BloomItem.Crowbar => crowbar,
+            BloomItem.FireAxe => fireAxe,
             _ => default
         };
 
