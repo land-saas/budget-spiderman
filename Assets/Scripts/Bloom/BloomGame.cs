@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Bloom
 {
-    internal enum BloomToolbarAction { None, Repair, MiniMap, AreaMap, Pouch, Inventory }
+    internal enum BloomToolbarAction { None, Repair, Pouch }
 
     [DisallowMultipleComponent]
     public sealed class BloomGame : MonoBehaviour
@@ -176,8 +176,7 @@ namespace Bloom
             Player.ReadInput(view, State == Phase.Inventory, suppressMouseGrapple: toolbarMouseCaptured);
             if (State == Phase.Playing)
             {
-                if (toolbar == BloomToolbarAction.None) toolbar = ToolbarShortcut();
-                ActivateToolbar(toolbar);
+                ReadPlayingShortcuts(toolbar);
                 if (State != Phase.Playing) return;
                 if (Player.PausePressed || ui.MousePressOnPause())
                 {
@@ -511,13 +510,14 @@ namespace Bloom
             if (Player.ConfirmPressed) ActivateInventoryItem();
         }
 
-        private BloomToolbarAction ToolbarShortcut()
+        private void ReadPlayingShortcuts(BloomToolbarAction clickedItem)
         {
-            if (Player.InventoryPressed) return BloomToolbarAction.Inventory;
-            if (Player.MapPressed) return BloomToolbarAction.AreaMap;
-            if (Player.MinimapPressed) return BloomToolbarAction.MiniMap;
-            if (Player.PouchPressed) return BloomToolbarAction.Pouch;
-            return Player.RepairPressed ? BloomToolbarAction.Repair : BloomToolbarAction.None;
+            if (clickedItem != BloomToolbarAction.None) ActivateToolbar(clickedItem);
+            else if (Player.InventoryPressed) OpenInventory();
+            else if (Player.MapPressed) OpenMap();
+            else if (Player.MinimapPressed) ToggleMinimap();
+            else if (Player.PouchPressed) ActivateToolbar(BloomToolbarAction.Pouch);
+            else if (Player.RepairPressed) ActivateToolbar(BloomToolbarAction.Repair);
         }
 
         internal bool ActivateToolbar(BloomToolbarAction action)
@@ -526,21 +526,14 @@ namespace Bloom
             switch (action)
             {
                 case BloomToolbarAction.Repair: return UseRepair();
-                case BloomToolbarAction.MiniMap: return ToggleMinimap();
-                case BloomToolbarAction.AreaMap when Gear.HasAreaMap:
-                    OpenMap();
-                    return true;
                 case BloomToolbarAction.Pouch when Gear.TryFindPouchPlacement(out _, out _):
                     OpenInventory();
                     return BeginPacking(BloomItem.Pouch);
-                case BloomToolbarAction.Inventory:
-                    OpenInventory();
-                    return true;
                 default: return false;
             }
         }
 
-        private bool ToggleMinimap()
+        internal bool ToggleMinimap()
         {
             if (!Gear.HasMiniMap || !Arena.IsStreetMap) return false;
             MinimapVisible = !MinimapVisible;

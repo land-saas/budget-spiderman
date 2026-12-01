@@ -25,7 +25,6 @@ MonoBehaviour:
   backpackPalette: 0
   useLocalRepairSprite: 0
   meterFrame: {fileID: 21300000, guid: 2079f4d50c3a8a5d49023a94ce4d5137, type: 3}
-  healthFill: {fileID: 21300000, guid: 62a8706d0fa520f2943d7066106a1f80, type: 3}
   staminaFill: {fileID: 21300000, guid: b83cd420fb08ce7f2e524d2ef4596d46, type: 3}
   experienceFill: {fileID: 21300000, guid: cbaffe4ba7c5b30718d4479d835d0c30, type: 3}
   shotgunMuzzleFrames:

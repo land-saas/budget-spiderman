@@ -77,7 +77,7 @@ Use these numbers to reproduce the current default balance. Update the table whe
 
 ### Backpack and equipment
 
-The starting 3×3 copper grid holds shaped parts. The player has two hands. The starter Hammer uses one hand and zero grid cells. Passive modules pack into the first fit or wait in the stash. Found weapons go straight to the stash. The stash shows owned, unpacked gear and any pending patch. Lift, rotate, and pack a weapon to equip it. A second copy upgrades an item to Rank II. Only packed gear grants its effect. A passive link applies when parts share an edge, including an edge with a packed weapon. Repair kits and navigation tools have separate utility slots and quick-access buttons on the bottom toolbar when available.
+The starting 3×3 copper grid holds shaped parts. The player has two hands. The starter Hammer uses one hand and zero grid cells. Passive modules pack into the first fit or wait in the stash. Found weapons go straight to the stash. The stash shows owned, unpacked gear and any pending patch. Lift, rotate, and pack a weapon to equip it. A second copy upgrades an item to Rank II. Only packed gear grants its effect. A passive link applies when parts share an edge, including an edge with a packed weapon. The bottom toolbar starts empty and shows collected Repair Kits and Bag Patches. Inventory and unlocked maps use their own shortcuts. The HUD shows one heart per point of health capacity above the toolbar, with empty hearts for missing health.
 
 | Item | Default footprint | Effect |
 | --- | --- | --- |

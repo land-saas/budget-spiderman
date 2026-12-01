@@ -74,7 +74,6 @@ namespace Bloom
 
         [Header("Vitals meters")]
         [SerializeField] private Sprite meterFrame;
-        [SerializeField] private Sprite healthFill;
         [SerializeField] private Sprite staminaFill;
         [SerializeField] private Sprite experienceFill;
 
@@ -120,7 +119,6 @@ namespace Bloom
         internal BloomBackpackPalette BackpackPalette => backpackPalette;
         internal bool UseLocalRepairSprite => useLocalRepairSprite;
         internal Sprite MeterFrame => meterFrame;
-        internal Sprite HealthFill => healthFill;
         internal Sprite StaminaFill => staminaFill;
         internal Sprite ExperienceFill => experienceFill;
         internal Sprite[] ShotgunMuzzleFrames => shotgunMuzzleFrames;

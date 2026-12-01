@@ -71,6 +71,7 @@ namespace Bloom
             Check(arena.CacheSites.Length == 0 && game.Fuel.Count == 0 && combat.Fuel == 0 && combat.FuelRequired == 10,
                 "Crosswind starts with zero fuel and no authored caches, and requires ten drops");
             Check(player.Health == 3 && player.MaxHealth == 3, "The player starts a new run with three full hearts");
+            CheckToolbarTargets("All eight toolbar cells are empty at the start of a run");
             CheckStreetMapReadability(arena.Street);
             yield return Capture("Bloom-town-street.png");
             yield return Capture("Bloom-town.png", overview: true);
@@ -2722,15 +2723,12 @@ namespace Bloom
             game.OpenMap();
             Check(!gear.HasMiniMap && !gear.HasAreaMap && game.State == BloomGame.Phase.Playing,
                 "A new pilot has neither map tool and cannot open the area map");
-            bool usedLockedMap = game.ActivateToolbar(BloomToolbarAction.AreaMap);
-            bool usedLockedMinimap = game.ActivateToolbar(BloomToolbarAction.MiniMap);
+            bool usedLockedMinimap = game.ToggleMinimap();
             bool usedMissingRepair = game.ActivateToolbar(BloomToolbarAction.Repair);
             bool usedMissingPatch = game.ActivateToolbar(BloomToolbarAction.Pouch);
-            Check(!usedLockedMap && !usedLockedMinimap && !usedMissingRepair && !usedMissingPatch &&
+            Check(!usedLockedMinimap && !usedMissingRepair && !usedMissingPatch &&
                 game.State == BloomGame.Phase.Playing && game.HeldInventoryItem == null,
-                "Toolbar shortcuts leave unavailable utilities inactive");
-            CheckToolbarTargets("Only the inventory button has a toolbar target before any utility is collected",
-                BloomToolbarAction.Inventory);
+                "Locked map controls and missing items leave the run unchanged");
             if (game.State != BloomGame.Phase.Playing) yield break;
 
             for (int i = 0; i < 2; i++)
@@ -2814,13 +2812,13 @@ namespace Bloom
             game.StartRun(seed);
             var gear = game.Gear;
             var player = game.Player;
+            CheckToolbarTargets("A new toolbar stays empty after both map tools have been unlocked");
             gear.BuildTestCases(BloomItem.Repair, BloomItem.Repair, BloomItem.Pouch);
             OpenGearCase(0);
             OpenGearCase(1);
             OpenGearCase(2);
-            CheckToolbarTargets("The five collected shortcuts occupy their clickable bottom toolbar slots",
-                BloomToolbarAction.Repair, BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap,
-                BloomToolbarAction.Pouch, BloomToolbarAction.Inventory);
+            CheckToolbarTargets("Only the carried repair kits and bag patch occupy toolbar slots",
+                BloomToolbarAction.Repair, BloomToolbarAction.Pouch);
             CheckToolbarLayout();
 
             bool repairAtFullHealth = game.ActivateToolbar(BloomToolbarAction.Repair);
@@ -2855,29 +2853,29 @@ namespace Bloom
             bool reusedPatchShortcut = game.ActivateToolbar(BloomToolbarAction.Pouch);
             Check(!reusedPatchShortcut && game.State == BloomGame.Phase.Playing,
                 "The spent bag patch shortcut leaves the run in progress");
-            bool openedInventory = game.ActivateToolbar(BloomToolbarAction.Inventory);
-            Check(openedInventory && game.State == BloomGame.Phase.Inventory && game.HeldInventoryItem == null,
+            CheckToolbarTargets("Placing the bag patch clears its cell and leaves the repair kit available",
+                BloomToolbarAction.Repair);
+            game.OpenInventory();
+            Check(game.State == BloomGame.Phase.Inventory && game.HeldInventoryItem == null,
                 "The separate inventory shortcut opens the regular backpack view");
             game.CloseInventory();
 
             bool visibleBefore = game.MinimapVisible;
-            bool toggledOffOrOn = game.ActivateToolbar(BloomToolbarAction.MiniMap);
+            bool toggledOffOrOn = game.ToggleMinimap();
             bool changed = game.MinimapVisible != visibleBefore;
-            bool restored = game.ActivateToolbar(BloomToolbarAction.MiniMap);
+            bool restored = game.ToggleMinimap();
             Check(toggledOffOrOn && changed && restored && game.MinimapVisible == visibleBefore &&
                 gear.HasMiniMap && game.State == BloomGame.Phase.Playing,
-                "The minimap shortcut toggles its HUD visibility and retains its permanent unlock");
+                "The separate minimap control toggles visibility and retains its permanent unlock");
 
-            bool openedAreaMap = game.ActivateToolbar(BloomToolbarAction.AreaMap);
-            Check(openedAreaMap && game.State == BloomGame.Phase.Map,
-                "The area map shortcut opens the unlocked map");
+            game.OpenMap();
+            Check(game.State == BloomGame.Phase.Map, "The separate area map control opens the unlocked map");
             game.CloseMap();
             player.EnterStop(player.Position, 2, game.Arena.Floor, streetMap: true);
             bool usedLastKit = game.ActivateToolbar(BloomToolbarAction.Repair);
             Check(usedLastKit && gear.RepairKits == 0 && player.Health == 3,
                 "Using the last stored repair kit clears the toolbar slot");
-            CheckToolbarTargets("The toolbar removes the depleted repair target and keeps the other utilities clickable",
-                BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap, BloomToolbarAction.Inventory);
+            CheckToolbarTargets("The toolbar returns to eight empty slots after both items are used");
         }
 
         private void CheckToolbarTargets(string description, params BloomToolbarAction[] visible)
@@ -2886,18 +2884,21 @@ namespace Bloom
             float scale = Mathf.Min(Screen.width / 1280f, Screen.height / 780f);
             bool matches = hud.ToolbarActionAt(Vector2.zero) == BloomToolbarAction.None &&
                 !hud.IsToolbarPointer(Vector2.zero);
-            var shortcuts = new[] { BloomToolbarAction.Repair, BloomToolbarAction.MiniMap,
-                BloomToolbarAction.AreaMap, BloomToolbarAction.Pouch, BloomToolbarAction.Inventory };
-            for (int index = 0; index < shortcuts.Length; index++)
+            for (int index = 0; index < 8; index++)
             {
-                BloomToolbarAction action = shortcuts[index];
-                Rect slot = hud.ToolbarSlotBounds(action);
-                Rect bounds = hud.ToolbarBounds(action);
+                BloomToolbarAction action = index switch
+                {
+                    0 => BloomToolbarAction.Repair,
+                    3 => BloomToolbarAction.Pouch,
+                    _ => BloomToolbarAction.None
+                };
+                Rect slot = hud.ToolbarCellBounds(index);
                 Vector2 pointer = ToolbarPointer(slot.center, scale);
-                bool available = Array.IndexOf(visible, action) >= 0;
-                matches &= slot.width > 0f && slot == hud.ToolbarCellBounds(index) && hud.IsToolbarPointer(pointer) &&
-                    (available ? bounds == slot && hud.ToolbarActionAt(pointer) == action :
-                        bounds.width == 0f && hud.ToolbarActionAt(pointer) == BloomToolbarAction.None);
+                bool available = action != BloomToolbarAction.None && Array.IndexOf(visible, action) >= 0;
+                matches &= slot.width > 0f && hud.IsToolbarPointer(pointer) &&
+                    hud.ToolbarActionAt(pointer) == (available ? action : BloomToolbarAction.None);
+                if (action != BloomToolbarAction.None)
+                    matches &= hud.ToolbarBounds(action) == (available ? slot : default);
             }
             Check(matches, description);
         }
@@ -2917,19 +2918,13 @@ namespace Bloom
                 vitals.width > 0f && vitals.height > 0f && vitals.yMax < first.yMin &&
                 Mathf.Abs(vitals.center.x - center) <= 1f &&
                 hud.ToolbarCellBounds(-1) == default && hud.ToolbarCellBounds(8) == default;
-            bool emptySlotsCapture = true;
             for (int index = 0; index < 8; index++)
             {
                 Rect slot = hud.ToolbarCellBounds(index);
                 layout &= Mathf.Approximately(slot.xMin, first.xMin + index * step) &&
                     Mathf.Approximately(slot.yMin, first.yMin) && slot.size == first.size;
-                if (index < 5) continue;
-
-                Vector2 pointer = ToolbarPointer(slot.center, scale);
-                emptySlotsCapture &= hud.IsToolbarPointer(pointer) && hud.ToolbarActionAt(pointer) == BloomToolbarAction.None;
             }
             Check(layout, "The toolbar has eight evenly spaced square cells centered below the meters");
-            Check(emptySlotsCapture, "The three empty toolbar slots capture clicks without activating a shortcut");
 
             Vector2 rim = ToolbarPointer(new Vector2(first.center.x, first.yMin - 4f), scale);
             Check(hud.IsToolbarPointer(rim) && hud.ToolbarActionAt(rim) == BloomToolbarAction.None,
@@ -2943,8 +2938,8 @@ namespace Bloom
         {
             game.StartRun(seed);
             var gear = game.Gear;
-            bool openedInventory = game.ActivateToolbar(BloomToolbarAction.Inventory);
-            Check(openedInventory && game.State == BloomGame.Phase.Inventory && game.StashCount == 0 &&
+            game.OpenInventory();
+            Check(game.State == BloomGame.Phase.Inventory && game.StashCount == 0 &&
                 game.InventoryFocusedItem == null, "A new backpack opens with an empty stash and no missing item selected");
             yield return Capture("Bloom-empty-stash.png");
             game.CloseInventory();

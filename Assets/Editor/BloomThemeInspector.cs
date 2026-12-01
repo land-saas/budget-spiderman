@@ -19,8 +19,8 @@ internal sealed class BloomThemeInspector : Editor
             palette.Add(new PropertyField(serializedObject.FindProperty(name)));
         root.Add(palette);
 
-        var vitals = new Foldout { text = "Health, stamina, and XP artwork", value = false };
-        foreach (string name in new[] { "meterFrame", "healthFill", "staminaFill", "experienceFill" })
+        var vitals = new Foldout { text = "Stamina and XP artwork", value = false };
+        foreach (string name in new[] { "meterFrame", "staminaFill", "experienceFill" })
             vitals.Add(new PropertyField(serializedObject.FindProperty(name)));
         root.Add(vitals);
 

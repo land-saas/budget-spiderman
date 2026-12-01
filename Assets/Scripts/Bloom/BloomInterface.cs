@@ -15,10 +15,10 @@ namespace Bloom
             ToolbarCellCount * ToolbarCellPixels + (ToolbarCellCount - 1) * ToolbarGapPixels;
         private const int ToolbarFramePixelsHigh = 35;
         private const float ToolbarPixelScale = 3.5f;
-        private static readonly BloomToolbarAction[] ToolbarOrder =
+        private static readonly (BloomToolbarAction Action, int Cell, BloomItem Item, string Key, string ControllerKey)[] ToolbarItems =
         {
-            BloomToolbarAction.Repair, BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap,
-            BloomToolbarAction.Pouch, BloomToolbarAction.Inventory
+            (BloomToolbarAction.Repair, 0, BloomItem.Repair, "1", "D-DN"),
+            (BloomToolbarAction.Pouch, 3, BloomItem.Pouch, "4", "D-RT")
         };
         private Color Dim => game.Theme.Muted;
         private Color Guide => game.Theme.Guide;
@@ -30,6 +30,8 @@ namespace Bloom
         private readonly Texture2D disc;
         private readonly Texture2D ring;
         private readonly Texture2D toolbarTray;
+        private readonly Texture2D filledHeart;
+        private readonly Texture2D emptyHeart;
         private readonly Font fallbackFont;
         private readonly Font menuFont;
         private readonly Font hudFont;
@@ -53,6 +55,8 @@ namespace Bloom
             disc = MakeCircle(false);
             ring = MakeCircle(true);
             toolbarTray = MakeToolbarTray();
+            filledHeart = MakeHealthHeart(true, Alarm);
+            emptyHeart = MakeHealthHeart(false, Dim);
         }
 
         internal void Draw()
@@ -101,8 +105,9 @@ namespace Bloom
         internal BloomToolbarAction ToolbarActionAt(Vector2 inputPointer)
         {
             if (!TryToolbarPointer(inputPointer, out Vector2 pointer, out Rect bar)) return BloomToolbarAction.None;
-            foreach (BloomToolbarAction action in ToolbarOrder)
-                if (ToolbarSlotBounds(action, bar).Contains(pointer) && ToolbarAvailable(action)) return action;
+            foreach (var item in ToolbarItems)
+                if (ToolbarCellBounds(item.Cell, bar).Contains(pointer) && ToolbarAvailable(item.Action))
+                    return item.Action;
             return BloomToolbarAction.None;
         }
 
@@ -120,10 +125,13 @@ namespace Bloom
             return bar.Contains(pointer);
         }
 
-        internal Rect ToolbarBounds(BloomToolbarAction action) => ToolbarAvailable(action) ? ToolbarSlotBounds(action) : default;
-
-        internal Rect ToolbarSlotBounds(BloomToolbarAction action) =>
-            ToolbarSlotBounds(action, ScreenToolbarFrame());
+        internal Rect ToolbarBounds(BloomToolbarAction action)
+        {
+            if (!ToolbarAvailable(action)) return default;
+            foreach (var item in ToolbarItems)
+                if (item.Action == action) return ToolbarCellBounds(item.Cell);
+            return default;
+        }
 
         internal Rect ToolbarCellBounds(int index) => ToolbarCellBounds(index, ScreenToolbarFrame());
 
@@ -134,9 +142,6 @@ namespace Bloom
             float scale = InterfaceScale();
             return scale > 0f ? ToolbarFrame(Screen.width / scale, Screen.height / scale) : default;
         }
-
-        private static Rect ToolbarSlotBounds(BloomToolbarAction action, Rect bar) =>
-            ToolbarCellBounds(System.Array.IndexOf(ToolbarOrder, action), bar);
 
         private static Rect ToolbarCellBounds(int index, Rect bar)
         {
@@ -162,10 +167,7 @@ namespace Bloom
         private bool ToolbarAvailable(BloomToolbarAction action) => action switch
         {
             BloomToolbarAction.Repair => game.Gear.RepairKits > 0,
-            BloomToolbarAction.MiniMap => game.Gear.HasMiniMap && game.Arena.IsStreetMap,
-            BloomToolbarAction.AreaMap => game.Gear.HasAreaMap,
             BloomToolbarAction.Pouch => game.Gear.TryFindPouchPlacement(out _, out _),
-            BloomToolbarAction.Inventory => true,
             _ => false
         };
 
@@ -353,49 +355,28 @@ namespace Bloom
             Rect bar = ToolbarFrame(width, height);
             DrawToolbarVitals(VitalsBounds(bar));
             Texture(toolbarTray, bar, Color.white);
-            foreach (BloomToolbarAction action in ToolbarOrder)
+            foreach (var slot in ToolbarItems)
             {
-                Rect button = ToolbarSlotBounds(action, bar);
+                bool repair = slot.Action == BloomToolbarAction.Repair;
+                int count = repair ? game.Gear.RepairKits : game.Gear.Pouches;
+                if (count == 0) continue;
 
-                (string key, BloomItem? item) = action switch
-                {
-                    BloomToolbarAction.Repair => (controller ? "D-DN" : "1", BloomItem.Repair),
-                    BloomToolbarAction.MiniMap => (controller ? "D-UP" : "2", BloomItem.MiniMap),
-                    BloomToolbarAction.AreaMap => (controller ? "LB" : "3", BloomItem.AreaMap),
-                    BloomToolbarAction.Pouch => (controller ? "D-RT" : "4", BloomItem.Pouch),
-                    _ => (controller ? "R3" : "5", (BloomItem?)null)
-                };
-                bool enabled = ToolbarAvailable(action) && (action != BloomToolbarAction.Repair || game.Gear.CanUseRepair);
-                bool active = enabled && action == BloomToolbarAction.MiniMap && game.MinimapVisible;
-                if (active || enabled && button.Contains(Event.current.mousePosition))
+                Rect button = ToolbarCellBounds(slot.Cell, bar);
+                bool enabled = repair ? game.Gear.CanUseRepair : ToolbarAvailable(slot.Action);
+                if (enabled && button.Contains(Event.current.mousePosition))
                     Rule(button.x + ToolbarPixelScale, button.y + ToolbarPixelScale,
                         button.width - 2f * ToolbarPixelScale, button.height - 2f * ToolbarPixelScale,
                         new Color32(255, 229, 185, 76));
 
                 Color keyColor = enabled ? ToolbarColor(0x432815) : ToolbarColor(0x765331);
+                string key = controller ? slot.ControllerKey : slot.Key;
                 Text(key, button.x + 7f, button.y + 3f, button.width - 14f, 18f, 11, keyColor, FontStyle.Bold);
                 Vector2 icon = new Vector2(button.center.x, button.center.y + 6f);
-                if (item is BloomItem utility)
-                    InventoryGlyph(utility, icon, keyColor, enabled ? 1f : .48f, 29f);
-                else
-                    DrawToolbarInventoryIcon(icon);
-
-                if (action == BloomToolbarAction.Repair && game.Gear.RepairKits > 0)
-                    Text(game.Gear.RepairKits.ToString(), button.xMax - 27f, button.yMax - 20f, 20f, 16f, 11,
+                InventoryGlyph(slot.Item, icon, keyColor, enabled ? 1f : .48f, 29f);
+                if (repair || count > 1)
+                    Text(count.ToString(), button.xMax - 27f, button.yMax - 20f, 20f, 16f, 11,
                         keyColor, FontStyle.Bold, TextAnchor.MiddleRight);
             }
-        }
-
-        private static void DrawToolbarInventoryIcon(Vector2 center)
-        {
-            const float pixel = 3f;
-            float x = center.x - 4 * pixel;
-            float y = center.y - 4 * pixel;
-            Rule(x + 2 * pixel, y, 4 * pixel, 2 * pixel, ToolbarColor(0x4D3020));
-            Rule(x, y + pixel, 8 * pixel, 7 * pixel, ToolbarColor(0x4D3020));
-            Rule(x + pixel, y + 2 * pixel, 6 * pixel, 5 * pixel, ToolbarColor(0x83604A));
-            Rule(x + pixel, y + 3 * pixel, 6 * pixel, pixel, ToolbarColor(0xC79B69));
-            Rule(x + 3 * pixel, y + 4 * pixel, 2 * pixel, pixel, ToolbarColor(0xF4C584));
         }
 
         private static Texture2D MakeToolbarTray()
@@ -475,8 +456,7 @@ namespace Bloom
 
             var player = game.Player;
             Text("HP", healthX, y, barWidth, 20f, 14, Dim, FontStyle.Bold);
-            DrawMeter(new Rect(healthX, meterY, barWidth, meterHeight), player.HealthFraction,
-                game.Theme.HealthFill, Alarm, player.MaxHealth);
+            DrawHealthHearts(healthX, meterY - 3f, player.Health, player.MaxHealth);
             Text("STAMINA", staminaX, y, barWidth, 20f, 14, Dim, FontStyle.Bold);
             DrawMeter(new Rect(staminaX, meterY, barWidth, meterHeight), player.StaminaFraction,
                 game.Theme.StaminaFill, game.Theme.Muted, player.MaxStamina);
@@ -487,6 +467,65 @@ namespace Bloom
             Text($"LV {combat.Level}", xpX + 34f, y, barWidth - 34f, 20f, 15, ExperienceColor,
                 FontStyle.Bold, TextAnchor.MiddleRight);
             DrawMeter(new Rect(xpX, meterY, barWidth, meterHeight), fraction, game.Theme.ExperienceFill, ExperienceColor);
+        }
+
+        private void DrawHealthHearts(float x, float y, int health, int capacity)
+        {
+            const float pixelScale = 1.7f;
+            float heartWidth = filledHeart.width * pixelScale;
+            float heartHeight = filledHeart.height * pixelScale;
+            const float gap = 4f;
+            for (int i = 0; i < capacity; i++)
+                Texture(i < health ? filledHeart : emptyHeart,
+                    new Rect(x + i * (heartWidth + gap), y, heartWidth, heartHeight), Color.white);
+        }
+
+        private static Texture2D MakeHealthHeart(bool filled, Color tint)
+        {
+            string[] rows =
+            {
+                ".###...###.",
+                "#FHL#.#LLL#",
+                "#FHF###FFF#",
+                "#FFFFFFFFF#",
+                "#FFFFFFDDF#",
+                ".#FFFDDDF#.",
+                "..#FFDDD#..",
+                "...#FDD#...",
+                "....#D#....",
+                ".....#....."
+            };
+            int width = rows[0].Length;
+            int height = rows.Length;
+            Color32 edge = Color.Lerp(tint, Color.black, filled ? .58f : .27f);
+            Color face = Color.Lerp(tint, Color.black, filled ? .16f : .78f);
+            Color32 shade = filled ? Color.Lerp(face, Color.black, .3f) : face;
+            Color32 shine = filled ? Color.Lerp(tint, Color.white, .55f) : face;
+            Color32 rim = filled ? tint : face;
+            Color32 fill = face;
+            var pixels = new Color32[width * height];
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                pixels[(height - 1 - y) * width + x] = rows[y][x] switch
+                {
+                    '#' => edge,
+                    'F' => fill,
+                    'D' => shade,
+                    'H' => shine,
+                    'L' => rim,
+                    _ => default
+                };
+
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                name = filled ? "Bloom Filled Health Heart" : "Bloom Empty Health Heart",
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
         }
 
         private void DrawMeter(Rect rect, float fraction, Sprite fill, Color fallback, int segments = 1)
@@ -1495,6 +1534,8 @@ namespace Bloom
             Object.Destroy(disc);
             Object.Destroy(ring);
             Object.Destroy(toolbarTray);
+            Object.Destroy(filledHeart);
+            Object.Destroy(emptyHeart);
         }
     }
 }
