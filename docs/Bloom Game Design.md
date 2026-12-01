@@ -8,7 +8,7 @@ Crosswind is the playable map. It is a top-down pixel-art town with fixed street
 
 ## Run structure
 
-1. Start in Crosswind with a main-hand Hammer, three hearts, three stamina charges, and nine backpack slots.
+1. Start in Crosswind with a main-hand Hammer, three hearts, one stamina charge, and nine backpack slots.
 2. Hunt enemies for dropped fuel and use the rope to reach drops and equipment cases. Decide how long to stay in one area as the threat rises.
 3. Collect ten fuel, enter the Depot's extraction ring, and board the transport to win. The first successful extraction unlocks Heavy Strike.
 4. At zero HP, the run ends. A retry starts a fresh Crosswind run.
@@ -62,7 +62,7 @@ Use these numbers to reproduce the current default balance. Update the table whe
 | --- | --- |
 | Suit | Starts at three hearts. Regular hits remove one heart. Elite and Warden hits and explosive drone blasts remove two. Hit protection lasts 1 second. |
 | Recovery | A level-up or repair kit restores one heart. Carry up to three kits. Each Heart Core adds one filled heart to the run’s maximum, up to five. |
-| Dash stamina | Three charges. Dash spends one charge. Stamina refills at one charge per second after 0.9 seconds without dashing. |
+| Dash stamina | Start with one charge. Each Stamina Core adds one filled charge, up to three. Dash spends one charge. Stamina refills at one charge per second after 0.9 seconds without dashing. |
 | Enemy health | Regular 2, elite 6. Enemy health uses its own damage scale. |
 | Hammer and hook | The starting Hammer’s light strike deals 2 damage with 0.38 seconds base recovery. Its Heavy Strike deals 4 with 0.56 seconds after unlock. A hook hit deals 1. Equipped melee strikes add 1 damage from level 4. |
 | Crowbar | One hand, 2 damage, 2.92 units reach, 84° sweep, and 0.26 seconds base recovery. Rank II adds 1 damage. |
@@ -72,7 +72,7 @@ Use these numbers to reproduce the current default balance. Update the table whe
 | Threat | Every 8 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. Default active limits are 8, 12, 17, then 22 enemies from tier 4 onward, with a minimum 0.55-second spawn interval. Each additional tier adds 5% of base body size and 10% of base attack recovery rate. Windup and fuse durations stay fixed. Elites enter at tier 3. |
 | Drones | Ranged drones spot within 16 units and telegraph fire within 13. Their projectile hits for one heart. Explosive drones rush, warn for 0.62 seconds, and blast for two hearts within 2.6 units. Houses block attacks. Player kills can drop fuel. |
 | Equipment chests | Up to four per run. The common chest has a 15% base chance for gear and the supply chest has a 45% base chance. The remaining outcomes are repair kits. |
-| Supply drops | A level-up calls a parachute drop onto nearby walkable ground if no earlier drop is unclaimed. The first eligible drop offers a Heart Core while capacity is at the starting value. Other drops have a 25% base gear chance. Opening and collecting are separate interactions. |
+| Supply drops | A level-up calls a parachute drop onto nearby walkable ground if no earlier drop is unclaimed. Eligible drops offer a Heart Core and then a Stamina Core while their respective capacities are still at the starting values. Other drops have a 25% base gear chance. Opening and collecting are separate interactions. |
 | Fuel | Each enemy kill has a 5% chance to drop one unit. Pick it up on the ground. Extraction takes ten units, averaging about 200 kills if every drop is recovered. |
 
 ### Backpack and equipment

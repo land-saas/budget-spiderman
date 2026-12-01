@@ -204,29 +204,14 @@ namespace Bloom
 
         private void Hud()
         {
-            const float left = 41f;
             var player = game.Player;
             var combat = game.Combat;
             DrawExperiencePops();
             bool street = game.Arena.IsStreetMap;
-            bool hasPassives = game.Gear.PassiveCount > 0;
-            float handY = hasPassives ? 91f : 70f;
             Color streetPanel = game.Theme.Background;
             streetPanel.a = .84f;
             if (street)
-            {
-                Texture(Texture2D.whiteTexture, new Rect(left - 12, 25, 288, handY + 13f), streetPanel);
-                Texture(Texture2D.whiteTexture, new Rect(width - 352, 25, 208, 65), streetPanel);
-            }
-
-            float dashX = left + 9f;
-            Circle(dashX, 43, 18, player.DashReady ? game.Theme.Accent : Guide, true);
-            Circle(dashX, 43, 11 * player.DashCharge, game.Theme.Accent);
-            Text("DASH", dashX + 16, 33, 62, 21, 13, Dim, FontStyle.Bold);
-
-            DrawThreatProgress(left + 154f, 27f, combat);
-            if (hasPassives) InstalledGear(left, 63f);
-            DrawWeaponHud(left, handY);
+                Texture(Texture2D.whiteTexture, new Rect(width - 352, 25, 208, 96), streetPanel);
 
             Rect pause = PauseBounds(width);
             bool pauseHover = pause.Contains(Event.current.mousePosition) && game.State == BloomGame.Phase.Playing;
@@ -251,6 +236,7 @@ namespace Bloom
             }
             Text($"{combat.Fuel}/{combat.FuelRequired}", right + 125, 58, 61, 24, 17,
                 game.Theme.Reward, FontStyle.Bold, TextAnchor.MiddleRight);
+            DrawThreatProgress(right + 77f, 84f, combat);
 
             if (game.HasAnnouncement && game.State == BloomGame.Phase.Playing)
             {
@@ -269,6 +255,7 @@ namespace Bloom
 
             if (street && game.Gear.HasMiniMap && game.MinimapVisible)
                 MiniMap();
+            DrawEquipmentHud(ToolbarFrame(width, height), streetPanel);
             DrawToolbar(player.ControllerActive);
 
             if (game.State != BloomGame.Phase.Playing) return;
@@ -281,6 +268,19 @@ namespace Bloom
                 Status($"NEED {combat.FuelRequired - combat.Fuel} MORE FUEL", Dim);
         }
 
+        private void DrawEquipmentHud(Rect toolbar, Color background)
+        {
+            const float panelWidth = 258f;
+            const float padding = 9f;
+            bool hasPassives = game.Gear.PassiveCount > 0;
+            float panelHeight = hasPassives ? 61f : 38f;
+            var panel = new Rect(toolbar.x - panelWidth - 12f, toolbar.yMax - panelHeight, panelWidth, panelHeight);
+            Texture(Texture2D.whiteTexture, panel, background);
+            DrawWeaponHud(panel.x + padding, panel.y + 7f);
+            if (hasPassives)
+                InstalledGear(panel.x + padding, panel.y + 35f, panelWidth - 2f * padding);
+        }
+
         private void DrawWeaponHud(float x, float y)
         {
             BloomItem? melee = game.Gear.EquippedMelee;
@@ -289,30 +289,29 @@ namespace Bloom
                 var icon = new Vector2(x + 9f, y + 10f);
                 if (!DrawItemSprite(item, icon, 18f, 1f)) Circle(icon.x, icon.y, 8.5f, Dim, true);
                 string name = BloomGear.Name(item) + (game.Gear.OwnedRank(item) > 1 ? " II" : "");
-                Text(name, x + 23f, y, 103, 20, 13, game.Theme.Text, FontStyle.Bold);
+                Text(name, x + 22f, y, 86f, 20, 13, game.Theme.Text, FontStyle.Bold);
             }
             if (!game.Gear.HasShotgun) return;
 
             var combat = game.Combat;
             Color ready = combat.ShotgunReloading ? game.Theme.Reward : game.Theme.Accent;
-            float shotgunX = melee.HasValue ? x + 133f : x;
-            float labelX = shotgunX + 24f;
-            DrawItemSprite(BloomItem.Shotgun, new Vector2(shotgunX + 9f, y + 10f), 19f, 1f);
-            Text("Shotgun", labelX, y, 69f, 20, 13, game.Theme.Text, FontStyle.Bold);
-            Text($"{combat.ShotgunAmmo}/{combat.ShotgunCapacity}", labelX + 69f, y, 42f, 20, 12, ready,
+            float shotgunX = melee.HasValue ? x + 111f : x;
+            float labelX = shotgunX + 22f;
+            DrawItemSprite(BloomItem.Shotgun, new Vector2(shotgunX + 8f, y + 10f), 17f, 1f);
+            Text("Shotgun", labelX, y, 65f, 20, 13, game.Theme.Text, FontStyle.Bold);
+            Text($"{combat.ShotgunAmmo}/{combat.ShotgunCapacity}", labelX + 66f, y, 36f, 20, 12, ready,
                 FontStyle.Bold, TextAnchor.MiddleRight);
             if (combat.ShotgunReloading)
             {
-                Text("Reloading", labelX, y + 16f, 105f, 16f, 11, ready);
-                Rule(labelX, y + 33f, 111f, 3f, Guide);
-                Rule(labelX, y + 33f, 111f * combat.ShotgunReloadProgress, 3f, ready);
+                Rule(labelX, y + 22f, 102f, 2f, Guide);
+                Rule(labelX, y + 22f, 102f * combat.ShotgunReloadProgress, 2f, ready);
             }
         }
 
-        private void InstalledGear(float x, float y)
+        private void InstalledGear(float x, float y, float rowWidth)
         {
             int passives = game.Gear.PassiveCount;
-            float spacing = Mathf.Min(122f, 264f / Mathf.Max(1, passives));
+            float spacing = Mathf.Min(122f, rowWidth / passives);
             int shown = 0;
             for (int slot = 0; slot < game.Gear.Slots; slot++)
             {
@@ -322,8 +321,8 @@ namespace Bloom
                 float itemX = x + shown++ * spacing;
                 var icon = new Vector2(itemX + 6, y + 10f);
                 if (!DrawItemSprite(item, icon, 14f, 1f)) Circle(icon.x, icon.y, 8.5f, color, true);
-                Text(BloomGear.Name(item) + suffix, itemX + 17, y, spacing - 17f, 20,
-                    14, color, FontStyle.Bold);
+                Text(BloomGear.Name(item) + suffix, itemX + 16, y, spacing - 16f, 20,
+                    12, color, FontStyle.Bold);
             }
         }
 
@@ -391,8 +390,8 @@ namespace Bloom
             float healthX = panel.x + padding;
             float staminaX = healthX + barWidth + gap;
             float xpX = staminaX + barWidth + gap;
-            const float meterHeight = 11f;
-            float meterY = y + 20f;
+            const float meterHeight = 13f;
+            float meterY = y + 17f;
 
             var player = game.Player;
             Text("HP", healthX, y, barWidth, 20f, 14, Dim, FontStyle.Bold);
@@ -413,11 +412,15 @@ namespace Bloom
         private void DrawMeter(Rect rect, float fraction, Sprite fill, Color fallback, int segments = 1)
         {
             fraction = Mathf.Clamp01(fraction);
-            float inset = rect.height * (2f / 9f);
+            const float nativeBorder = 2f;
+            Sprite frame = game.Theme.MeterFrame;
+            bool useArt = frame != null && fill != null &&
+                frame.rect.width > 2f * nativeBorder && frame.rect.height > 2f * nativeBorder;
+            float inset = rect.height * nativeBorder / (useArt ? frame.rect.height : 9f);
             var inside = new Rect(rect.x + inset, rect.y + inset, rect.width - 2f * inset, rect.height - 2f * inset);
-            if (game.Theme.MeterFrame is Sprite frame && fill != null)
+            if (useArt)
             {
-                DrawMeterSprite(rect, frame, 1f);
+                DrawMeterFrame(rect, frame, inset, nativeBorder);
                 DrawMeterSprite(inside, fill, fraction);
             }
             else
@@ -434,14 +437,31 @@ namespace Bloom
             }
         }
 
+        private static void DrawMeterFrame(Rect rect, Sprite frame, float inset, float nativeBorder)
+        {
+            Rect source = frame.rect;
+            Texture2D texture = frame.texture;
+            DrawMeterSlice(new Rect(rect.x, rect.y, inset, rect.height),
+                texture, new Rect(source.x, source.y, nativeBorder, source.height));
+            DrawMeterSlice(new Rect(rect.x + inset, rect.y, rect.width - 2f * inset, rect.height),
+                texture, new Rect(source.x + nativeBorder, source.y, source.width - 2f * nativeBorder, source.height));
+            DrawMeterSlice(new Rect(rect.xMax - inset, rect.y, inset, rect.height),
+                texture, new Rect(source.xMax - nativeBorder, source.y, nativeBorder, source.height));
+        }
+
         private static void DrawMeterSprite(Rect rect, Sprite sprite, float fraction)
         {
             if (fraction <= 0f) return;
-            Texture2D texture = sprite.texture;
             Rect source = sprite.rect;
-            var uv = new Rect(source.x / texture.width, source.y / texture.height,
-                source.width / texture.width * fraction, source.height / texture.height);
+            source.width *= fraction;
             rect.width *= fraction;
+            DrawMeterSlice(rect, sprite.texture, source);
+        }
+
+        private static void DrawMeterSlice(Rect rect, Texture2D texture, Rect source)
+        {
+            var uv = new Rect(source.x / texture.width, source.y / texture.height,
+                source.width / texture.width, source.height / texture.height);
             GUI.DrawTextureWithTexCoords(rect, texture, uv);
         }
 

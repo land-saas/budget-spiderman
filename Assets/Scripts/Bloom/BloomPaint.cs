@@ -62,6 +62,7 @@ namespace Bloom
 
         private readonly Material flat;
         private readonly Material primitiveFlat;
+        private readonly Material chestOutline;
         private readonly Mesh line;
         private readonly Mesh circle;
         private readonly Mesh outline;
@@ -79,6 +80,9 @@ namespace Bloom
             var primitiveShader = Resources.Load<Shader>("BloomPrimitive");
             if (primitiveShader == null) throw new InvalidOperationException("Bloom requires the primitive shader.");
             primitiveFlat = new Material(primitiveShader) { name = "Bloom Primitive", hideFlags = HideFlags.HideAndDontSave };
+            var chestShader = Resources.Load<Shader>("BloomChestOutline");
+            if (chestShader != null && chestShader.isSupported)
+                chestOutline = new Material(chestShader) { name = "Bloom Chest Outline", hideFlags = HideFlags.HideAndDontSave };
             line = Polygon("Line", new[] { new Vector2(-.5f, -.5f), new Vector2(.5f, -.5f),
                 new Vector2(.5f, .5f), new Vector2(-.5f, .5f) });
             const int sides = 64;
@@ -220,7 +224,8 @@ namespace Bloom
             var root = Group(parent, name);
             root.localPosition = position;
             Vector3 sourceSize = BloomItemArt.ContentBounds(sprite).size;
-            if (kind is BloomVisualKind.ClosedCase or BloomVisualKind.OpenCase)
+            bool chest = kind is BloomVisualKind.ClosedCase or BloomVisualKind.OpenCase;
+            if (chest)
             {
                 var other = Theme.GetStyle(kind == BloomVisualKind.ClosedCase ? BloomVisualKind.OpenCase : BloomVisualKind.ClosedCase).Sprite;
                 if (other != null) sourceSize = Vector3.Max(sourceSize, BloomItemArt.ContentBounds(other).size);
@@ -230,7 +235,22 @@ namespace Bloom
             var renderer = root.gameObject.AddComponent<SpriteRenderer>();
             renderer.sprite = sprite;
             renderer.sortingOrder = order;
+            if (chest && chestOutline != null && HasOutlineGutter(sprite))
+                renderer.sharedMaterial = chestOutline;
             return new BloomShape(root);
+        }
+
+        private static bool HasOutlineGutter(Sprite sprite)
+        {
+            var texture = sprite.texture;
+            Rect canvas = sprite.rect;
+            if (sprite.packed || texture.filterMode != FilterMode.Point ||
+                canvas != new Rect(0f, 0f, texture.width, texture.height))
+                return false;
+
+            Rect content = BloomItemArt.ContentRect(sprite);
+            return content.xMin >= 1f && content.yMin >= 1f &&
+                content.xMax <= canvas.xMax - 1f && content.yMax <= canvas.yMax - 1f;
         }
 
         private BloomShape Prefab(Transform parent, string name, Vector2 position, Vector2 size,
@@ -313,6 +333,7 @@ namespace Bloom
             Object.Destroy(meleeWipe);
             Object.Destroy(flat);
             Object.Destroy(primitiveFlat);
+            Object.Destroy(chestOutline);
         }
 
         private BloomShape Shape(Mesh mesh, Transform parent, string name, Vector2 position,

@@ -91,7 +91,7 @@ namespace Bloom
 
             private static readonly Color32[] Roofs =
             {
-                Ink(0x9D594A), Ink(0x75856D), Ink(0x546F88), Ink(0x946D56)
+                Ink(0x896052), Ink(0x727C66), Ink(0x546678), Ink(0x806A58)
             };
 
             internal int Width { get; }
@@ -145,13 +145,13 @@ namespace Bloom
                     int sourceX = Mathf.FloorToInt((x + .5f) * Width / mapWidth);
                     int sourceY = Mathf.FloorToInt((y + .5f) * Height / mapHeight);
                     int source = sourceY * Width + sourceX;
-                    map[y * mapWidth + x] = water[source] ? Ink(0x2E7180) :
-                        occupied[source] ? Ink(0x272D3A) : roads[source] switch
+                    map[y * mapWidth + x] = water[source] ? Ink(0x2C5B6F) :
+                        occupied[source] ? Ink(0x272E35) : roads[source] switch
                         {
-                            MainStreet => Ink(0xA0A8AD),
-                            SideStreet => Ink(0x768590),
-                            Curb or Sidewalk => Ink(0x50616A),
-                            _ => hill[source] ? Ink(0x354D46) : Ink(0x404C47)
+                            MainStreet => Ink(0x7D8588),
+                            SideStreet => Ink(0x66747D),
+                            Curb or Sidewalk => Ink(0x4C575D),
+                            _ => hill[source] ? Ink(0x32463E) : Ink(0x3B463F)
                         };
                 }
                 return map;
@@ -206,12 +206,12 @@ namespace Bloom
                     int patch = (int)(Noise(x / 18, y / 15, seed) % 5u) - 2;
                     pixels[index] = roads[index] switch
                     {
-                        MainStreet => Shade(Ink(0x444C59), patch / 2),
-                        SideStreet => Shade(Ink(0x48505D), patch / 2),
-                        Curb => Ink(0xBFB39D),
-                        Sidewalk => Shade(Ink(0xA99A83), patch),
-                        Shoulder => Shade(Ink(0x6B7161), patch),
-                        _ => Shade(hill[index] ? Ink(0x475D50) : Ink(0x536452), patch * 2)
+                        MainStreet => Shade(Ink(0x615A51), patch / 2),
+                        SideStreet => Shade(Ink(0x645C53), patch / 2),
+                        Curb => Ink(0xA08F75),
+                        Sidewalk => Shade(Ink(0x92836F), patch),
+                        Shoulder => Shade(Ink(0x5C5C4E), patch),
+                        _ => Shade(hill[index] ? Ink(0x42564A) : Ink(0x4A554B), patch * 2)
                     };
                 }
             }
@@ -223,7 +223,7 @@ namespace Bloom
 
                 MarkPolygon(water, polygon);
                 PixelBounds box = Bounds(polygon);
-                Color32 deepWater = Ink(0x2F6275);
+                Color32 deepWater = Ink(0x2D5062);
                 for (int y = box.Bottom; y <= box.Top; y++)
                 for (int x = box.Left; x <= box.Right; x++)
                 {
@@ -233,7 +233,7 @@ namespace Bloom
 
                     var point = new Vector2(x + .5f, y + .5f);
                     float bank = OutlineDistanceSquared(point, polygon);
-                    pixels[index] = bank < 3f ? Ink(0x6A9290) : bank < 22f ? Ink(0x417985) : deepWater;
+                    pixels[index] = bank < 3f ? Ink(0x537271) : bank < 22f ? Ink(0x3D6470) : deepWater;
                 }
 
                 for (int y = box.Bottom + 7; y < box.Top - 4; y += 13)
@@ -247,7 +247,7 @@ namespace Bloom
                     {
                         int sx = left + step;
                         if (InBounds(sx, yy) && pixels[yy * Width + sx].Equals(deepWater))
-                            pixels[yy * Width + sx] = Ink(0x407487);
+                            pixels[yy * Width + sx] = Ink(0x3A6072);
                     }
                 }
             }
@@ -291,8 +291,8 @@ namespace Bloom
                     if (canopy > radius * radius)
                         continue;
                     int lit = (dx + 2) * (dx + 2) + (dy - 2) * (dy - 2);
-                    Color32 leaf = canopy > (radius - 1) * (radius - 1) ? Ink(0x35483D) :
-                        lit < radius * radius / 2 ? Ink(0x69806A) : Ink(0x496456);
+                    Color32 leaf = canopy > (radius - 1) * (radius - 1) ? Ink(0x304038) :
+                        lit < radius * radius / 2 ? Ink(0x5A6D58) : Ink(0x425747);
                     pixels[index] = Shade(leaf, (int)((variation >> 20) % 7u) - 3);
                 }
             }
@@ -319,7 +319,7 @@ namespace Bloom
                                 continue;
                             int index = y * Width + x;
                             if (roads[index] == MainStreet && !water[index] && !occupied[index] && !NearJunction(x, y))
-                                pixels[index] = Ink(0xA79B77);
+                                pixels[index] = Ink(0x9C8D70);
                         }
                         dash += distance;
                     }
@@ -376,13 +376,13 @@ namespace Bloom
                     Vector2 normal = onHip ? along * Mathf.Sign(localX) : across * Mathf.Sign(localY);
                     bool lit = Vector2.Dot(normal, light) > 0f;
                     float edge = OutlineDistanceSquared(point, polygon);
-                    int shade = lit ? 16 : -14;
+                    int shade = lit ? 12 : -12;
                     if (edge < 1.35f) shade = -39;
-                    else if (edge < 4.6f) shade = lit ? 25 : -23;
-                    else if (end <= 0f && Mathf.Abs(localY) < .7f) shade = 26;
+                    else if (edge < 4.6f) shade = lit ? 19 : -20;
+                    else if (end <= 0f && Mathf.Abs(localY) < .7f) shade = 20;
                     else if (vent && Mathf.Abs(localX + length * .18f) < 1.85f &&
                         Mathf.Abs(localY - breadth * .23f) < 1.55f)
-                        shade = localY > breadth * .23f ? 26 : -32;
+                        shade = localY > breadth * .23f ? 19 : -29;
                     pixels[y * Width + x] = Shade(roof, shade);
                 }
             }

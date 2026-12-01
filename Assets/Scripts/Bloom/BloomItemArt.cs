@@ -110,6 +110,7 @@ namespace Bloom
             BloomItem.Crowbar => BloomVisualKind.Crowbar,
             BloomItem.FireAxe => BloomVisualKind.FireAxe,
             BloomItem.HeartCore => BloomVisualKind.HeartCore,
+            BloomItem.StaminaCore => BloomVisualKind.StaminaCore,
             _ => BloomVisualKind.Repair
         };
     }

@@ -731,7 +731,8 @@ namespace Bloom
             bool showWeapons = State is Phase.Playing or Phase.Paused or Phase.Inventory or Phase.Map;
             Player.PresentWeapons(showWeapons ? Gear.EquippedMelee : null, showWeapons && Gear.HasShotgun,
                 (Combat.MeleeDirection, Combat.MeleeAttackProgress, Combat.HeavyMelee),
-                (Combat.ShotgunDirection, Combat.ShotgunRecoil, Combat.ShotgunAimBlend, Combat.ShotgunReloadProgress));
+                (Combat.ShotgunDirection, Combat.ShotgunRecoil, Combat.ShotgunAimBlend, Combat.ShotgunReloadProgress),
+                shotgunTwoHanded: Gear.HandCost(BloomItem.Shotgun) > 1);
             Arena.UpdateView();
             Combat.Render(Player.ShotgunMuzzlePosition);
             Fuel.Present();

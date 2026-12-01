@@ -119,12 +119,14 @@ namespace Bloom
         [Serializable]
         internal sealed class DashMovement
         {
+            internal const int StaminaLimit = 3;
             [SerializeField, Range(3f, 24f)] private float launchSpeed = 16.5f;
             [SerializeField, Range(3f, 24f)] private float maximumSpeed = 22f;
             [SerializeField, Range(.04f, .55f)] private float duration = .145f;
             [SerializeField, Range(.12f, 4f)] private float cooldown = .72f;
             [SerializeField, Range(0f, .9f)] private float invulnerability = .21f;
-            [SerializeField, Range(1, 5)] private int maximumStamina = 3;
+            [FormerlySerializedAs("maximumStamina"), SerializeField, Range(1, StaminaLimit)]
+            private int startingStamina = 1;
             [SerializeField, Range(0f, 3f)] private float staminaRechargeDelay = .9f;
             [SerializeField, Range(.2f, 5f)] private float staminaPerSecond = 1f;
 
@@ -133,7 +135,7 @@ namespace Bloom
             internal float Duration => Bounded(duration, .04f, .55f);
             internal float Cooldown => Bounded(cooldown, Mathf.Max(.12f, Duration), 4f);
             internal float Invulnerability => Bounded(invulnerability, 0f, .9f);
-            internal int MaximumStamina => Mathf.Clamp(maximumStamina, 1, 5);
+            internal int StartingStamina => Mathf.Clamp(startingStamina, 1, StaminaLimit);
             internal float StaminaRechargeDelay => Bounded(staminaRechargeDelay, 0f, 3f);
             internal float StaminaPerSecond => Bounded(staminaPerSecond, .2f, 5f);
         }

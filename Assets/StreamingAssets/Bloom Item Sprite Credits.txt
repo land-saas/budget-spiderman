@@ -3,6 +3,7 @@ Bloom sprite credits
 Current release
 Bloom's unified item art, cases, supply drop, weapon effects, enemy frames and
 death effects were created with built-in ImageGen and exported on a 32x32 grid.
+The illustrated weapon grip and Stamina Core use the same workflow.
 Bloom's earlier artwork informed the game silhouettes, motion and layout.
 The health, stamina and XP meter layers are extracted from the user-supplied
 Health & Stamina 1.2 archive.

@@ -5,7 +5,10 @@ using Object = UnityEngine.Object;
 
 namespace Bloom
 {
-    internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch, Shotgun, Hammer, Crowbar, FireAxe, HeartCore }
+    internal enum BloomItem
+    {
+        Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch, Shotgun, Hammer, Crowbar, FireAxe, HeartCore, StaminaCore
+    }
     internal enum BloomCaseAction { None, Opened, Used, Unlocked, Dismissed }
 
     internal sealed class BloomGear
@@ -15,10 +18,12 @@ namespace Bloom
         private const float TownChestSpacing = 3.2f;
         private const float ShotgunDistanceFromSpawn = 12f;
         private const float AirdropShotgunUpgradeChance = .10f;
-        private static readonly Vector2 CaseVisualSize = new Vector2(1.24f, .96f);
+        private static readonly Vector2 CaseVisualSize = new Vector2(1.80f, 1.42f);
         private const float RevealedSpriteSize = 1.50f;
         private const float RevealedPlaceholderSize = 1.30f;
-        private const float ItemCaseGap = .10f;
+        private const float ItemCaseGap = .13f;
+        private const float RewardPopDuration = .30f;
+        private const float RewardTakeDuration = .24f;
         private const float AirdropClearance = .68f;
         private const float AirdropSpacing = UseRange + .20f;
         private static readonly float[] AirdropSearchRadii = { 3.2f, 4.6f, 6.2f, 7.8f, 9.4f };
@@ -36,6 +41,7 @@ namespace Bloom
         private readonly Func<bool> isPlaytest;
         private readonly BloomGameplaySettings.SupplyTuning supplyTuning;
         private readonly int startingHearts;
+        private readonly int startingStamina;
         private readonly BloomBackpack backpack;
         private readonly int[] ownedRanks = new int[PackableItemCount];
         private readonly List<Pickup> airdrops = new List<Pickup>();
@@ -52,9 +58,14 @@ namespace Bloom
             internal BloomShape ClosedCase;
             internal BloomShape OpenCase;
             internal BloomShape ItemVisual;
+            internal SpriteRenderer ItemSprite;
+            internal Color ItemTint;
             internal BloomItem Item;
             internal BloomAirdropView Airdrop;
+            internal Vector3 ItemBaseScale, ItemStart, ItemRest, TakeStart;
             internal float DescentElapsed, OpenElapsed;
+            internal float TakeElapsed = -1f;
+            internal float TakeStartScale;
             internal bool Discovered;
             internal bool Opened;
             internal bool Used;
@@ -123,6 +134,7 @@ namespace Bloom
             settings = BloomGameplaySettings.Resolve(settings);
             supplyTuning = settings.Supply;
             startingHearts = settings.Combat.StartingHearts;
+            startingStamina = settings.Dash.StartingStamina;
             backpack = new BloomBackpack(settings);
         }
 
@@ -180,26 +192,41 @@ namespace Bloom
             Vector2 position = ChooseAirdropSite(random);
             Transform root = paint.Group(airdropField, "Airdrop");
             root.localPosition = position;
-            BloomItem item = player.MaxHealth == startingHearts && CanUse(BloomItem.HeartCore) ? BloomItem.HeartCore :
-                RollSupplyItem(random, supplyTuning.AirdropGearChance, allowShotgunUpgrade: true);
+            BloomItem item = AirdropReward(random);
             var drop = BuildCase(root, position, item, new BloomAirdropView(paint, root));
             drop.ItemVisual.enabled = false;
             airdrops.Add(drop);
             return true;
         }
 
+        private BloomItem AirdropReward(System.Random random)
+        {
+            if (player.MaxHealth == startingHearts && CanUse(BloomItem.HeartCore)) return BloomItem.HeartCore;
+            if (player.MaxStamina == startingStamina && CanUse(BloomItem.StaminaCore)) return BloomItem.StaminaCore;
+            return RollSupplyItem(random, supplyTuning.AirdropGearChance, allowShotgunUpgrade: true);
+        }
+
         internal bool Step(float dt)
         {
+            foreach (var pickup in supplies) AdvanceReward(pickup, dt);
             bool landedThisStep = false;
             foreach (var drop in airdrops)
             {
                 bool wasLanded = drop.Landed;
                 drop.DescentElapsed += dt;
-                if (drop.Opened) drop.OpenElapsed += dt;
+                AdvanceReward(drop, dt);
                 landedThisStep |= !wasLanded && drop.Landed;
             }
             UpdateNearby();
             return landedThisStep;
+        }
+
+        private static void AdvanceReward(Pickup pickup, float dt)
+        {
+            if (pickup.Opened && pickup.OpenElapsed < RewardPopDuration)
+                pickup.OpenElapsed = Mathf.Min(RewardPopDuration, pickup.OpenElapsed + dt);
+            if (pickup.TakeElapsed >= 0f && pickup.TakeElapsed < RewardTakeDuration)
+                pickup.TakeElapsed = Mathf.Min(RewardTakeDuration, pickup.TakeElapsed + dt);
         }
 
         private Vector2 ChooseAirdropSite(System.Random random)
@@ -361,13 +388,14 @@ namespace Bloom
                 random.NextDouble() < AirdropShotgunUpgradeChance)
                 return BloomItem.Shotgun;
 
-            var options = new List<BloomItem>(PackableItemCount + 1);
+            var options = new List<BloomItem>(PackableItemCount + 2);
             for (int part = (int)BloomItem.Reel; part <= (int)BloomItem.Capacitor; part++)
                 if (CanUse((BloomItem)part)) options.Add((BloomItem)part);
             if (allowPouch && CanUse(BloomItem.Pouch)) options.Add(BloomItem.Pouch);
             if (CanUse(BloomItem.Crowbar)) options.Add(BloomItem.Crowbar);
             if (CanUse(BloomItem.FireAxe)) options.Add(BloomItem.FireAxe);
             if (CanUse(BloomItem.HeartCore)) options.Add(BloomItem.HeartCore);
+            if (CanUse(BloomItem.StaminaCore)) options.Add(BloomItem.StaminaCore);
             return options.Count == 0 ? BloomItem.Repair : options[random.Next(options.Count)];
         }
 
@@ -385,6 +413,8 @@ namespace Bloom
                     return CanUse(item) ? $"TAKE REPAIR KIT  •  {RepairKits}/{RepairCapacity}" : "REPAIR KIT  •  BAG FULL";
                 if (item == BloomItem.HeartCore)
                     return CanUse(item) ? "TAKE HEART CORE  •  +1 MAX HEALTH" : "HEART CORE  •  MAX HEALTH";
+                if (item == BloomItem.StaminaCore)
+                    return CanUse(item) ? "TAKE STAMINA CORE  •  +1 MAX STAMINA" : "STAMINA CORE  •  MAX STAMINA";
                 if (item == BloomItem.Pouch)
                     return CanUse(item) ? "TAKE BAG PATCH" : "BAG PATCH  •  NO ROOM";
                 string name = Name(item).ToUpperInvariant();
@@ -528,6 +558,8 @@ namespace Bloom
                 RepairKits++;
             else if (item == BloomItem.HeartCore)
                 player.IncreaseHealthCapacity();
+            else if (item == BloomItem.StaminaCore)
+                player.IncreaseStaminaCapacity();
             else if (item == BloomItem.Pouch)
                 backpack.CollectPouch();
             else
@@ -536,6 +568,10 @@ namespace Bloom
                 ownedRanks[index]++;
                 if (ownedRanks[index] == 1 && !IsWeapon(item)) TryPack(item);
             }
+            float reveal = RewardPop(nearby.OpenElapsed);
+            nearby.TakeStart = Vector3.LerpUnclamped(nearby.ItemStart, nearby.ItemRest, reveal);
+            nearby.TakeStartScale = RewardScale(reveal);
+            nearby.TakeElapsed = 0f;
             nearby.Used = true;
             UsedCount++;
             nearby = null;
@@ -563,15 +599,53 @@ namespace Bloom
                 if (!pickup.Discovered) continue;
                 pickup.ClosedCase.enabled = !pickup.Opened;
                 pickup.OpenCase.enabled = pickup.Opened;
-                pickup.ItemVisual.enabled = pickup.Opened && !pickup.Used;
+                PresentReward(pickup);
                 if (!pickup.Root.gameObject.activeSelf) pickup.Root.gameObject.SetActive(true);
             }
             foreach (var drop in airdrops)
             {
                 drop.Airdrop.Present(drop.DescentElapsed, drop.Opened, drop.OpenElapsed);
-                drop.ItemVisual.enabled = drop.Landed && drop.Opened && !drop.Used;
+                PresentReward(drop);
             }
         }
+
+        private void PresentReward(Pickup pickup)
+        {
+            bool taking = pickup.TakeElapsed >= 0f && pickup.TakeElapsed < RewardTakeDuration;
+            bool visible = pickup.Landed && pickup.Opened && (!pickup.Used || taking);
+            pickup.ItemVisual.enabled = visible;
+            if (!visible) return;
+
+            var view = pickup.ItemVisual.transform;
+            if (!taking)
+            {
+                float reveal = RewardPop(pickup.OpenElapsed);
+                view.localPosition = Vector3.LerpUnclamped(pickup.ItemStart, pickup.ItemRest, reveal);
+                view.localScale = pickup.ItemBaseScale * RewardScale(reveal);
+                return;
+            }
+
+            float time = pickup.TakeElapsed / RewardTakeDuration;
+            float travel = Mathf.SmoothStep(0f, 1f, time);
+            float arc = Mathf.Sin(time * Mathf.PI);
+            Vector3 target = player.Position - pickup.Position;
+            view.localPosition = Vector3.Lerp(pickup.TakeStart, target, travel) + Vector3.up * (.28f * arc);
+            view.localScale = pickup.ItemBaseScale * (Mathf.Lerp(pickup.TakeStartScale, .18f, travel) + .12f * arc);
+            if (pickup.ItemSprite != null)
+            {
+                Color tint = pickup.ItemTint;
+                tint.a *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.42f, 1f, time));
+                pickup.ItemSprite.color = tint;
+            }
+        }
+
+        private static float RewardPop(float elapsed)
+        {
+            float remaining = 1f - Mathf.Clamp01(elapsed / RewardPopDuration);
+            return 1f + remaining * remaining * (1.35f - 2.35f * remaining);
+        }
+
+        private static float RewardScale(float reveal) => Mathf.LerpUnclamped(.42f, 1f, reveal);
 
         internal Color ColorFor(BloomItem kind) => paint.Theme.GetColor(BloomItemArt.VisualFor(kind));
 
@@ -593,6 +667,7 @@ namespace Bloom
             BloomItem.Crowbar => "Crowbar",
             BloomItem.FireAxe => "Fire Axe",
             BloomItem.HeartCore => "Heart Core",
+            BloomItem.StaminaCore => "Stamina Core",
             _ => "Repair Kit"
         };
 
@@ -610,6 +685,7 @@ namespace Bloom
             BloomItem.Crowbar => "Fast melee sweeps",
             BloomItem.FireAxe => "Heavy melee sweeps",
             BloomItem.HeartCore => "Adds one heart to your health limit",
+            BloomItem.StaminaCore => "Adds one charge to your dash stamina",
             _ => string.Empty
         };
 
@@ -632,6 +708,7 @@ namespace Bloom
         {
             BloomItem.Repair => RepairKits < RepairCapacity,
             BloomItem.HeartCore => player.CanIncreaseHealthCapacity,
+            BloomItem.StaminaCore => player.CanIncreaseStaminaCapacity,
             BloomItem.MiniMap => !HasMiniMap,
             BloomItem.AreaMap => !HasAreaMap,
             BloomItem.Pouch => backpack.CanCollectPouch,
@@ -652,7 +729,7 @@ namespace Bloom
 
         private Pickup BuildCase(Transform root, Vector2 position, BloomItem kind, BloomAirdropView airdrop = null)
         {
-            Vector2 offset = airdrop == null && position.y - arena.Floor < .55f
+            Vector2 offset = airdrop == null && position.y - arena.Floor < CaseVisualSize.y * .5f
                 ? Vector2.up * (arena.Floor + CaseVisualSize.y * .5f - position.y)
                 : Vector2.zero;
             BloomShape closed = airdrop == null
@@ -667,7 +744,8 @@ namespace Bloom
             float itemSize = BloomItemArt.SpriteFor(kind, paint.Theme) == null ? RevealedPlaceholderSize : RevealedSpriteSize;
             BloomShape item = paint.Placeholder(root, Name(kind), visual, offset, Vector2.one * itemSize, 26);
             float itemBottom = -itemSize * .5f;
-            if (item.transform.TryGetComponent(out SpriteRenderer renderer))
+            item.transform.TryGetComponent(out SpriteRenderer renderer);
+            if (renderer != null)
                 itemBottom = BloomItemArt.ContentBounds(renderer.sprite).min.y * item.transform.localScale.y;
             item.transform.localPosition += Vector3.up * (containerTop + ItemCaseGap - itemBottom);
 
@@ -679,6 +757,11 @@ namespace Bloom
                 ClosedCase = closed,
                 OpenCase = open,
                 ItemVisual = item,
+                ItemSprite = renderer,
+                ItemTint = renderer != null ? renderer.color : Color.white,
+                ItemBaseScale = item.transform.localScale,
+                ItemStart = (Vector3)offset + Vector3.up * (containerTop * .12f),
+                ItemRest = item.transform.localPosition,
                 Airdrop = airdrop
             };
         }

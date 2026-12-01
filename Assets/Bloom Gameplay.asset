@@ -52,7 +52,7 @@ MonoBehaviour:
     duration: 0.145
     cooldown: 0.72
     invulnerability: 0.21
-    maximumStamina: 3
+    startingStamina: 1
     staminaRechargeDelay: 0.9
     staminaPerSecond: 1
   combat:

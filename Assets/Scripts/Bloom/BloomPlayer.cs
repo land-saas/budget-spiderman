@@ -20,6 +20,7 @@ namespace Bloom
 
         private readonly Transform model;
         private readonly BloomShape capsule, heldHammer, heldCrowbar, heldFireAxe, heldShotgun;
+        private readonly BloomShape nearGrip, farGrip;
         private readonly SpriteRenderer shotgunMuzzle;
         private readonly Sprite[] shotgunMuzzleFrames;
         private readonly Vector2? shotgunBarrelTip;
@@ -28,6 +29,7 @@ namespace Bloom
         private readonly BloomTheme theme;
         private readonly BloomGameplaySettings settings;
         private readonly Vector3 capsuleScale, hammerScale, crowbarScale, fireAxeScale, shotgunScale;
+        private readonly Vector3 nearGripScale, farGripScale;
 
         private Vector2 worldAim, stickAim, lastMouse, streetMove, swingSteerInput;
         private Vector2 shotOrigin, shotDirection, previousRopeTip;
@@ -62,8 +64,8 @@ namespace Bloom
         internal bool Grounded { get; private set; }
         internal bool StreetAirborne { get; private set; }
         internal bool DashReady => dashCooldown <= 0f && Stamina >= 1f;
-        internal float DashCharge => 1f - Mathf.Clamp01(dashCooldown / DashRecoverySeconds);
-        internal int MaxStamina => settings.Dash.MaximumStamina;
+        internal int MaxStamina { get; private set; }
+        internal bool CanIncreaseStaminaCapacity => Health > 0 && MaxStamina < BloomGameplaySettings.DashMovement.StaminaLimit;
         internal float Stamina { get; private set; }
         internal float StaminaFraction => Stamina / MaxStamina;
         internal float DashRecoverySeconds => Mathf.Max(settings.Dash.Duration, settings.Dash.Cooldown * dashRecoveryMultiplier);
@@ -130,6 +132,12 @@ namespace Bloom
                 Vector2.zero, Vector2.one * 1.32f, 44);
             heldShotgun = paint.Placeholder(model, "Equipped Shotgun", BloomVisualKind.Shotgun,
                 Vector2.zero, Vector2.one * 1.42f, 45);
+            nearGrip = paint.Placeholder(model, "Weapon Grip Near", BloomVisualKind.WeaponGrip,
+                Vector2.zero, Vector2.one * .28f, 46);
+            farGrip = paint.Placeholder(model, "Weapon Grip Far", BloomVisualKind.WeaponGrip,
+                Vector2.zero, Vector2.one * .26f, 46);
+            nearGripScale = nearGrip.transform.localScale;
+            farGripScale = farGrip.transform.localScale;
             if (heldShotgun.transform.TryGetComponent(out SpriteRenderer weaponSprite) && weaponSprite.sprite != null)
                 shotgunBarrelTip = BloomItemArt.RightTip(weaponSprite.sprite);
             shotgunMuzzleFrames = theme.ShotgunMuzzleFrames;
@@ -149,6 +157,7 @@ namespace Bloom
         internal void Reset(Vector2 spawn, float floor = 0f, bool streetMap = false)
         {
             MaxHealth = settings.Combat.StartingHearts;
+            MaxStamina = settings.Dash.StartingStamina;
             EnterStop(spawn, MaxHealth, floor, streetMap);
         }
 
@@ -502,6 +511,14 @@ namespace Bloom
             if (!CanIncreaseHealthCapacity) return false;
             MaxHealth++;
             Health++;
+            return true;
+        }
+
+        internal bool IncreaseStaminaCapacity()
+        {
+            if (!CanIncreaseStaminaCapacity) return false;
+            MaxStamina++;
+            Stamina++;
             return true;
         }
 
@@ -1201,13 +1218,16 @@ namespace Bloom
 
         internal void PresentWeapons(BloomItem? meleeEquipped, bool shotgunEquipped,
             (Vector2 Direction, float Progress, bool Heavy) strike = default,
-            (Vector2 Direction, float Recoil, float AimBlend, float Reload) shot = default)
+            (Vector2 Direction, float Recoil, float AimBlend, float Reload) shot = default,
+            bool shotgunTwoHanded = true)
         {
             heldHammer.enabled = meleeEquipped == BloomItem.Hammer;
             heldCrowbar.enabled = meleeEquipped == BloomItem.Crowbar;
             heldFireAxe.enabled = meleeEquipped == BloomItem.FireAxe;
             heldShotgun.enabled = shotgunEquipped;
             bool hasMelee = meleeEquipped.HasValue;
+            nearGrip.enabled = hasMelee || shotgunEquipped;
+            farGrip.enabled = meleeEquipped == BloomItem.FireAxe || shotgunEquipped && (hasMelee || shotgunTwoHanded);
             ShotgunMuzzlePosition = null;
             if (shotgunMuzzle != null) shotgunMuzzle.enabled = shotgunEquipped && shot.Recoil > 0f;
             if (!hasMelee && !shotgunEquipped) return;
@@ -1239,6 +1259,15 @@ namespace Bloom
                     _ => (heldHammer, hammerScale)
                 };
                 PoseWeapon(shape.transform, scale, hand, direction, 1f, facing);
+                float gripOffset = weapon switch
+                {
+                    BloomItem.FireAxe => -.39f,
+                    BloomItem.Crowbar => -.30f,
+                    _ => -.28f
+                };
+                PoseGrip(nearGrip, nearGripScale, hand, direction, gripOffset, facing);
+                if (weapon == BloomItem.FireAxe)
+                    PoseGrip(farGrip, farGripScale, hand, direction, -.09f, facing, supporting: true);
             }
             if (shotgunEquipped)
             {
@@ -1254,6 +1283,14 @@ namespace Bloom
                 Vector2 hand = bodyCenter + heading * gripReach + side * gripHeight;
                 float size = hasMelee ? .90f : 1f;
                 PoseWeapon(heldShotgun.transform, shotgunScale, hand, direction, size, facing);
+                if (hasMelee)
+                    PoseGrip(farGrip, farGripScale, hand, direction, -.35f * size, facing, supporting: true);
+                else
+                {
+                    PoseGrip(nearGrip, nearGripScale, hand, direction, -.35f * size, facing);
+                    if (shotgunTwoHanded)
+                        PoseGrip(farGrip, farGripScale, hand, direction, .20f - .16f * reload, facing, supporting: true);
+                }
                 Vector2 muzzle = shotgunBarrelTip is Vector2 tip
                     ? model.InverseTransformPoint(heldShotgun.transform.TransformPoint(tip))
                     : hand + direction * (.70f * size) + Perpendicular(direction) * (.065f * size * facing);
@@ -1267,6 +1304,14 @@ namespace Bloom
                     shotgunMuzzle.transform.localRotation = heldShotgun.transform.localRotation;
                 }
             }
+        }
+
+        private static void PoseGrip(BloomShape grip, Vector3 scale, Vector2 weaponCenter, Vector2 heading,
+            float handleOffset, float facing, bool supporting = false)
+        {
+            float side = supporting ? -facing : facing;
+            Vector2 position = weaponCenter + heading * handleOffset + Perpendicular(heading) * (.045f * side);
+            PoseWeapon(grip.transform, scale, position, heading, 1f, side);
         }
 
         private static (float Angle, float Reach, float Settle) MeleeStroke(float progress, BloomItem weapon, bool heavy)

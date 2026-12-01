@@ -9,7 +9,7 @@ namespace Bloom
         HostileShot, Melee, Telegraph, Impact, Fuel, ClosedCase, OpenCase,
         Repair, Reel, Coil, Capacitor, Transport, BoardingZone, Ground,
         Boundary, Divider, Rope, AimMarker, MiniMap, AreaMap, BagPatch, Shotgun, Hammer,
-        RangedDrone, ExplosiveDrone, Crowbar, FireAxe, HeartCore
+        RangedDrone, ExplosiveDrone, Crowbar, FireAxe, HeartCore, WeaponGrip, StaminaCore
     }
 
     internal enum BloomPrimitive { Circle, Square, Ring, Capsule, Arc }
@@ -194,7 +194,9 @@ namespace Bloom
                 Style(BloomVisualKind.ExplosiveDrone, BloomPrimitive.Square, 0xFF9567),
                 Style(BloomVisualKind.Crowbar, BloomPrimitive.Square, 0xA6D7E6),
                 Style(BloomVisualKind.FireAxe, BloomPrimitive.Square, 0xF19D78),
-                Style(BloomVisualKind.HeartCore, BloomPrimitive.Circle, 0xD86A55)
+                Style(BloomVisualKind.HeartCore, BloomPrimitive.Circle, 0xD86A55),
+                Style(BloomVisualKind.WeaponGrip, BloomPrimitive.Capsule, 0xC88C53),
+                Style(BloomVisualKind.StaminaCore, BloomPrimitive.Square, 0x79CFC5)
             };
         }
 

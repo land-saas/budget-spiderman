@@ -41,7 +41,7 @@ Crosswind contains up to four seeded chests. Press **E** beside a chest to revea
 
 Start with three hearts. A regular hit costs one heart. Elite hits, Warden attacks, and explosive drone blasts cost two. Heart Cores add one filled heart to your capacity, up to five for the run. The first eligible level-up airdrop supplies a Core if you still have your starting capacity.
 
-Carry up to three Repair Kits. Click **Repair** on the bottom toolbar or press **1** to regain one heart. Level-ups also restore one heart. A dash spends one of three stamina charges. Stamina begins refilling 0.9 seconds after the last dash at one charge per second.
+Carry up to three Repair Kits. Click **Repair** on the bottom toolbar or press **1** to regain one heart. Level-ups also restore one heart. Start with one dash stamina charge. Each Stamina Core adds one filled charge, up to three for the run. Stamina begins refilling 0.9 seconds after the last dash at one charge per second.
 
 Open **Inventory** from the toolbar or pause menu, or press **5** or **I**. The stash shows collected, unpacked gear and pending bag patches. Drag modules between the grid and stash, or use **Space / A** to lift and place them. Only packed modules grant bonuses. Modules that share an edge gain a link bonus for swing power, melee speed, or dash recharge. Repair kits and maps have their own utility slots. The backpack, ranks, and repair kits reset on a new run. The first successful extraction unlocks Heavy Strike for future runs.
 

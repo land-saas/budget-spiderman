@@ -77,6 +77,7 @@ namespace Bloom
             CheckBasicPlayer();
             Check(VisibleWeapon(BloomItem.Hammer) != null && VisibleWeapon(BloomItem.Shotgun) == null,
                 "The player visibly carries the starting hammer in the world");
+            Check(VisibleWeaponGrips() == 1, "The starter hammer visibly uses one gripping hand");
             yield return Capture("Bloom-player.png", playerZoom: 2.3f);
 
             combat.AddTestRiser(Vector2.Lerp(arena.Spawn, arena.SupplySites[0], .68f));
@@ -169,6 +170,7 @@ namespace Bloom
                 "Horizontal input walks on the ground without taking off");
 
             game.StartSideTest(swingSeed);
+            game.View.orthographicSize = 100f;
             Vector2 launch = player.Position;
             Vector2 aim = launch + new Vector2(4, 7);
             Step(1, aim, dash: true);
@@ -184,8 +186,8 @@ namespace Bloom
             }
             Check(player.Position.y > beforeDash.y + 1.35f && !player.DashReady
                 && player.Position.x > beforeDash.x + .7f, "Air dash follows aim and spends its charge");
-            for (int i = 0; i < 90; i++) Step(0, aim);
-            Check(player.DashReady, "Air dash recharges in flight");
+            for (int i = 0; i < 240 && !player.DashReady; i++) Step(0, aim);
+            Check(player.DashReady, "The air dash becomes available once its charge refills");
 
             game.StartSideTest(swingSeed);
             Step(1, grip);
@@ -267,27 +269,62 @@ namespace Bloom
                 closedCase.sprite.texture.filterMode == FilterMode.Point && openCase.sprite.texture.filterMode == FilterMode.Point &&
                 SpriteIsVisible(closedCase) && !SpriteIsVisible(openCase) && !VisibleItemSprite(firstPart),
                 "The authored chest renders its closed pixel sprite and hides the open sprite and reward");
+            if (closedCase != null && openCase != null)
+            {
+                Rect closedArt = VisibleSpriteBounds(closedCase);
+                Rect openArt = VisibleSpriteBounds(openCase);
+                Check(closedArt.width > 1.45f && Mathf.Abs(closedArt.width - openArt.width) < .02f &&
+                    Mathf.Abs(closedArt.yMin - openArt.yMin) < .02f,
+                    "The larger chest keeps the same visible width and baseline when it opens");
+                Check(closedCase.sharedMaterial?.shader?.name == "Bloom/Chest Outline" &&
+                    openCase.sharedMaterial?.shader?.name == "Bloom/Chest Outline",
+                    "The point-filtered outlines render on both authored chest states");
+                Check(closedCase.sharedMaterial == openCase.sharedMaterial &&
+                    closedCase.sharedMaterial.shader.name == "Bloom/Chest Outline",
+                    "Both chest states share the native-pixel outline material");
+            }
             yield return Capture("Bloom-case-closed.png", playerZoom: 2.35f);
             Step(0, chestAim, interact: true);
-            for (int i = 0; i < 28; i++) Step(0, chestAim);
+            game.UpdateCamera(0f);
+            var revealedGear = caseRoot?.Find(BloomGear.Name(firstPart))?.GetComponent<SpriteRenderer>();
+            float popStartY = revealedGear != null ? revealedGear.transform.position.y : 0f;
+            Check(SpriteIsVisible(revealedGear) && openCase != null &&
+                VisibleSpriteBounds(revealedGear).yMin < VisibleSpriteBounds(openCase).yMax,
+                "The item starts its pop inside the open chest");
+            for (int i = 0; i < 12; i++) Step(0, chestAim);
+            game.UpdateCamera(0f);
+            Check(SpriteIsVisible(revealedGear) && revealedGear.transform.position.y > popStartY + .15f,
+                "The item visibly rises during the chest pop animation");
+            yield return Capture("Bloom-case-loot-pop.png", playerZoom: 2.35f);
+            for (int i = 0; i < 32; i++) Step(0, chestAim);
+            game.UpdateCamera(0f);
             Check(game.Gear.OpenedCount == 1 && game.Gear.UsedCount == 0 && game.Gear.EquipmentCount == 0
                 && game.Gear.NearbyAction != "OPEN CASE", "One interaction opens the case and reveals the equipment");
             CheckItemSprites(firstPart);
             Check(SpriteIsVisible(openCase) && !SpriteIsVisible(closedCase),
                 "Opening the authored chest swaps the closed sprite for the matching open sprite");
-            var revealedGear = caseRoot?.Find(BloomGear.Name(firstPart))?.GetComponent<SpriteRenderer>();
             Check(revealedGear != null && openCase != null &&
                 VisibleSpriteBounds(revealedGear).yMin > VisibleSpriteBounds(openCase).yMax + .04f,
                 "The loot clears the visible edge of the open chest");
             CheckMeshArt("Town equipment uses sprites while fuel and other placeholders retain their meshes");
             yield return Capture("Bloom-case-open.png", playerZoom: 2.35f);
+            Vector2 restPosition = revealedGear != null ? (Vector2)revealedGear.transform.position : Vector2.zero;
             Step(0, chestAim, interact: true);
             Check(game.Gear.EquipmentCount == 1 && game.Gear.UsedCount == 1 &&
                 (game.Gear.SwingBonus > 0 || game.Gear.MeleeRateMultiplier > 1 || game.Gear.DashMultiplier < 1),
                 "A second interaction packs the item and applies its effect");
             game.UpdateCamera(0f);
+            Check(SpriteIsVisible(revealedGear), "The newly packed item remains visible as pickup flight begins");
+            for (int i = 0; i < 12; i++) Step(0, chestAim);
+            game.UpdateCamera(0f);
+            Check(SpriteIsVisible(revealedGear) &&
+                Vector2.Distance(revealedGear.transform.position, player.Position) < Vector2.Distance(restPosition, player.Position) - .15f,
+                "The collected item visibly flies toward the player");
+            yield return Capture("Bloom-case-pickup.png", playerZoom: 2.35f);
+            for (int i = 0; i < 25; i++) Step(0, chestAim);
+            game.UpdateCamera(0f);
             Check(!VisibleItemSprite(firstPart) && SpriteIsVisible(openCase) && !SpriteIsVisible(closedCase),
-                "Claiming the reward hides its sprite while the empty chest stays open");
+                "Pickup flight finishes with the item hidden and the empty chest open");
             player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
             Step(0, arena.Exit, interact: true);
             Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
@@ -322,6 +359,7 @@ namespace Bloom
             yield return CheckUtilityToolbar(swingSeed);
             yield return CheckOwnedStash(swingSeed);
             yield return CheckHeartCores(swingSeed);
+            yield return CheckStaminaCores(swingSeed);
 
             Debug.Log(failures == 0 ? "BLOOM_PLAYTEST_OK" : $"BLOOM_PLAYTEST_FAILED ({failures} checks)");
             AudioListener.pause = false;
@@ -448,6 +486,7 @@ namespace Bloom
             game.UpdateCamera(0f);
             var crowbar = VisibleWeapon(BloomItem.Crowbar);
             Quaternion crowbarStart = crowbar != null ? crowbar.transform.localRotation : Quaternion.identity;
+            Check(VisibleWeaponGrips() == 1, "The one-handed crowbar shows one grip during its attack");
             Check(combat.PlayerMeleeHit && combat.TestEnemyHealth(0) == eliteHealth - 2 &&
                 combat.TestEnemyHealth(1) == eliteHealth,
                 "The Crowbar strikes the forward enemy and misses an enemy outside its narrow sweep");
@@ -486,6 +525,7 @@ namespace Bloom
             game.UpdateCamera(0f);
             var axe = VisibleWeapon(BloomItem.FireAxe);
             Quaternion axeStart = axe != null ? axe.transform.localRotation : Quaternion.identity;
+            Check(VisibleWeaponGrips() == 2, "The two-handed axe shows both grips during its attack");
             Check(combat.PlayerMeleeHit && combat.TestEnemyHealth(0) == eliteHealth - 5 &&
                 combat.TestEnemyHealth(1) == eliteHealth - 5,
                 "The upgraded Fire Axe's broad swing hits both enemies for five damage each");
@@ -536,6 +576,7 @@ namespace Bloom
         private IEnumerator CheckLevelAirdrop(int seed)
         {
             game.StartRun(seed);
+            game.View.orthographicSize = 100f;
             var arena = game.Arena;
             var player = game.Player;
             var combat = game.Combat;
@@ -605,14 +646,19 @@ namespace Bloom
             Check(gear.OpenedCount == openedBefore + 1 && gear.UsedCount == usedBefore &&
                 SupplyRewardCount() == itemsBefore,
                 "The first interact opens the landed crate without equipping its contents");
-            for (int i = 0; i < 20; i++) StepStreet(Vector2.zero, site);
+            game.UpdateCamera(0f);
+            var reward = crate == null ? null : Array.Find(crate.transform.parent.GetComponentsInChildren<SpriteRenderer>(),
+                sprite => sprite.sortingOrder == 26);
+            float popStart = reward != null ? reward.transform.position.y : 0f;
+            Check(SpriteIsVisible(reward) && VisibleSpriteBounds(reward).yMin < VisibleSpriteBounds(crate).yMax,
+                "Airdrop loot starts its pop inside the landed crate");
+            for (int i = 0; i < 44; i++) StepStreet(Vector2.zero, site);
             game.UpdateCamera(0f);
             Check(crate != null && crate.sprite != null && crate.sprite.name.Contains("Open"),
                 "The landed crate shows its open frame before the reward is claimed");
-            var reward = crate == null ? null : Array.Find(crate.transform.parent.GetComponentsInChildren<SpriteRenderer>(),
-                sprite => sprite.enabled && sprite.sortingOrder == 26);
-            Check(reward != null && VisibleSpriteBounds(reward).yMin > VisibleSpriteBounds(crate).yMax + .04f,
-                "The revealed loot is visibly separated above the open crate");
+            Check(SpriteIsVisible(reward) && reward.transform.position.y > popStart + .15f &&
+                VisibleSpriteBounds(reward).yMin > VisibleSpriteBounds(crate).yMax + .04f,
+                "The reward pops out and settles visibly above the open airdrop crate");
             Check(reward != null && reward.sprite == BloomItemArt.SpriteFor(BloomItem.HeartCore, game.Theme) &&
                 player.MaxHealth == 3, "The first eligible airdrop reveals a Heart Core before it is claimed");
             yield return Capture("Bloom-airdrop-open.png", playerZoom: 4.4f);
@@ -620,15 +666,34 @@ namespace Bloom
             Check(combat.Level == 3 && combat.ExperienceToNext == 47 && gear.AirdropCount == 1 &&
                 gear.LatestAirdropLanded && gear.LatestAirdropPosition == landing,
                 "Leveling again keeps only the unclaimed crate and rounds the next XP threshold up");
+            Vector2 airdropRest = reward != null ? (Vector2)reward.transform.position : Vector2.zero;
             StepStreet(Vector2.zero, site, interact: true);
             game.UpdateCamera(0f);
             Check(gear.UsedCount == usedBefore + 1 && SupplyRewardCount() == itemsBefore + 1 &&
                 player.MaxHealth == 4 && player.Health == 4,
                 "The second interact claims the core, adding and filling a fourth heart");
+            for (int i = 0; i < 12; i++) StepStreet(Vector2.zero, site);
+            game.UpdateCamera(0f);
+            Check(SpriteIsVisible(reward) &&
+                Vector2.Distance(reward.transform.position, player.Position) < Vector2.Distance(airdropRest, player.Position) - .15f,
+                "The credited airdrop reward also flies toward the player");
+            for (int i = 0; i < 25; i++) StepStreet(Vector2.zero, site);
+            game.UpdateCamera(0f);
+            Check(!SpriteIsVisible(reward) && SpriteIsVisible(crate),
+                "Airdrop pickup flight hides the item and leaves the crate visible");
 
             DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
             Check(combat.Level == 4 && gear.AirdropCount == 2 && !gear.LatestAirdropLanded,
                 "A later level calls a new crate after the first is claimed");
+            if (gear.LatestAirdropPosition is Vector2 staminaSite && !gear.LatestAirdropLanded)
+            {
+                player.EnterStop(staminaSite, player.MaxHealth, arena.Floor, streetMap: true);
+                for (int i = 0; i < 240 && !gear.LatestAirdropLanded; i++) StepStreet(Vector2.zero, staminaSite);
+                OpenAndUse(staminaSite);
+                Check(gear.LatestAirdropLanded && gear.UsedCount == usedBefore + 2 &&
+                    player.MaxStamina == 2 && Mathf.Approximately(player.Stamina, 2f),
+                    "The next eligible airdrop grants a second full stamina charge");
+            }
             for (int level = 4; level < 8; level++)
                 DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
             int previousXpThreshold = combat.ExperienceToNext;
@@ -652,18 +717,12 @@ namespace Bloom
             game.StartRun(seed);
             var player = game.Player;
             game.View.orthographicSize = 100f;
-            Check(Mathf.Approximately(player.Stamina, 3f) && Mathf.Approximately(player.StaminaFraction, 1f),
-                "A new run begins with three full stamina segments");
+            Check(player.MaxStamina == 1 && Mathf.Approximately(player.Stamina, 1f) &&
+                Mathf.Approximately(player.StaminaFraction, 1f), "A new run begins with one full stamina charge");
 
-            bool spentOnLaunch = true;
-            for (int dash = 1; dash <= 3; dash++)
-            {
-                StepStreet(Vector2.zero, player.Position + Vector2.right * 4f, dash: true);
-                spentOnLaunch &= player.StrikeId == dash && Mathf.Abs(player.Stamina - (3 - dash)) < .01f;
-                for (int i = 0; i < 90; i++) StepStreet(Vector2.zero, player.Position + Vector2.right);
-            }
-            Check(spentOnLaunch && player.Stamina < .01f,
-                "Each launch spends one stamina segment and repeated dashes can empty all three");
+            StepStreet(Vector2.zero, player.Position + Vector2.right * 4f, dash: true);
+            Check(player.StrikeId == 1 && player.Stamina < .01f, "A dash spends the starter stamina charge");
+            for (int i = 0; i < 90; i++) StepStreet(Vector2.zero, player.Position + Vector2.right);
 
             int beforeFailedDash = player.StrikeId;
             StepStreet(Vector2.zero, player.Position + Vector2.right * 4f, dash: true);
@@ -703,7 +762,8 @@ namespace Bloom
         private int SupplyRewardCount()
         {
             var gear = game.Gear;
-            return game.Player.MaxHealth + gear.RepairKits + gear.Pouches + gear.OwnedRank(BloomItem.Reel) + gear.OwnedRank(BloomItem.Coil) +
+            return game.Player.MaxHealth + game.Player.MaxStamina + gear.RepairKits +
+                gear.Pouches + gear.OwnedRank(BloomItem.Reel) + gear.OwnedRank(BloomItem.Coil) +
                 gear.OwnedRank(BloomItem.Capacitor) + gear.OwnedRank(BloomItem.Shotgun) +
                 gear.OwnedRank(BloomItem.Crowbar) + gear.OwnedRank(BloomItem.FireAxe);
         }
@@ -1866,6 +1926,7 @@ namespace Bloom
             SpriteRenderer shotgunArt = VisibleWeapon(BloomItem.Shotgun);
             Check(shotgunArt != null && VisibleWeapon(BloomItem.Hammer) == null,
                 "Packing the two-handed shotgun shows it in the world and hides the hammer");
+            Check(VisibleWeaponGrips() == 2, "The two-handed shotgun shows both gripping hands");
             bool alignedWithAim = shotgunArt != null && Vector2.Dot(shotgunArt.transform.right, player.Aim) > .99f;
             StepStreet(Vector2.zero, start - direction * targetDistance);
             game.UpdateCamera(0f);
@@ -2918,6 +2979,35 @@ namespace Bloom
                 "Starting another run resets heart upgrades");
         }
 
+        private IEnumerator CheckStaminaCores(int seed)
+        {
+            game.StartRun(seed);
+            var gear = game.Gear;
+            var player = game.Player;
+            gear.BuildTestCases(BloomItem.StaminaCore, BloomItem.StaminaCore, BloomItem.StaminaCore);
+            OpenGearCase(0);
+            Check(gear.UsedCount == 1 && player.MaxStamina == 2 && Mathf.Approximately(player.Stamina, 2f) &&
+                gear.EquipmentCount == 0 && game.StashCount == 0,
+                "A stamina core fills a new charge without taking a storage cell");
+
+            Vector2 second = gear.PositionAt(1);
+            player.EnterStop(second, player.Health, game.Arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, second + Vector2.right, dash: true);
+            OpenAndUse(second);
+            Check(gear.UsedCount == 2 && player.MaxStamina == 3 && Mathf.Approximately(player.Stamina, 2f),
+                "A second stamina core fills its own charge and leaves a previously spent charge depleted");
+            yield return Capture("Bloom-stamina-cores.png", playerZoom: 7f);
+
+            OpenGearCase(2);
+            Check(gear.UsedCount == 2 && player.MaxStamina == 3 &&
+                gear.PositionAt(2, discoveredOnly: false).HasValue,
+                "A third stamina core stays in its chest at the three-charge cap");
+
+            game.StartRun(seed);
+            Check(player.MaxStamina == 1 && Mathf.Approximately(player.Stamina, 1f),
+                "Starting another run resets stamina upgrades");
+        }
+
         private BloomItem[] ReadCaseContents()
         {
             var contents = new BloomItem[game.Gear.Count];
@@ -3061,11 +3151,12 @@ namespace Bloom
                     IsEquipmentCaseSprite(sprite) ||
                     (sprite.transform.parent?.name == "Airdrop" && sprite.transform.parent.parent?.name == "Airdrops" &&
                         sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or
-                            "Repair Kit" or "Bag patch" or "Shotgun" or "Crowbar" or "Fire Axe" or "Heart Core") ||
+                            "Repair Kit" or "Bag patch" or "Shotgun" or "Crowbar" or "Fire Axe" or "Heart Core" or "Stamina Core") ||
                     ((sprite.name is "Drone Sprite" or "Drone Fire") &&
                         (sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone")) ||
                     (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Crowbar" or
-                        "Equipped Fire Axe" or "Equipped Shotgun" or "Shotgun Muzzle Flash")) continue;
+                        "Equipped Fire Axe" or "Equipped Shotgun" or "Shotgun Muzzle Flash" or
+                        "Weapon Grip Near" or "Weapon Grip Far")) continue;
                 bool regularEnemy = false;
                 for (Transform parent = sprite.transform; parent != null && parent != game.transform; parent = parent.parent)
                     if (parent.parent != null && parent.parent.name == "Enemies")
@@ -3248,6 +3339,18 @@ namespace Bloom
                 if (sprite.enabled && sprite.sprite == expected && sprite.transform.parent?.name == "Equipment case")
                     return true;
             return false;
+        }
+
+        private int VisibleWeaponGrips()
+        {
+            var player = game.transform.Find("Bloom World/Player");
+            int count = 0;
+            foreach (string name in new[] { "Weapon Grip Near", "Weapon Grip Far" })
+            {
+                var shape = player?.Find(name)?.GetComponentInChildren<Renderer>();
+                if (shape != null && shape.enabled && shape.gameObject.activeInHierarchy) count++;
+            }
+            return count;
         }
 
         private Transform EquipmentCaseAt(Vector2 position)
