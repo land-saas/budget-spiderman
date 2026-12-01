@@ -3193,17 +3193,31 @@ namespace Bloom
         private void CheckUnifiedSpriteArt()
         {
             bool identifiable = true;
+            bool restoredWeapons = true;
+            var weaponSprites = new HashSet<Sprite>();
             foreach (BloomItem item in Enum.GetValues(typeof(BloomItem)))
             {
                 Sprite sprite = BloomItemArt.SpriteFor(item, game.Theme);
                 RectInt shape = OpaquePixelBounds(sprite);
                 bool inFrame = Mathf.Max(shape.width, shape.height) >= 15 && Mathf.Min(shape.width, shape.height) >= 4;
-                identifiable &= UsesUnifiedSpriteGrid(sprite) && inFrame &&
-                    BloomItemArt.ContentRect(sprite) == new Rect(shape.position, shape.size);
-                if (item is BloomItem.Shotgun or BloomItem.Crowbar or BloomItem.FireAxe)
-                    identifiable &= shape.width > shape.height;
+                bool fitsInventory = inFrame && BloomItemArt.ContentRect(sprite) == new Rect(shape.position, shape.size);
+                Vector2 weaponSize = item switch
+                {
+                    BloomItem.Hammer => new Vector2(32f, 22f),
+                    BloomItem.Shotgun => new Vector2(48f, 10f),
+                    BloomItem.Crowbar => new Vector2(41f, 9f),
+                    BloomItem.FireAxe => new Vector2(36f, 19f),
+                    _ => Vector2.zero
+                };
+                if (weaponSize == Vector2.zero)
+                    identifiable &= UsesUnifiedSpriteGrid(sprite) && fitsInventory;
+                else
+                    restoredWeapons &= fitsInventory && sprite.rect.size == weaponSize && sprite.texture.filterMode == FilterMode.Point &&
+                        sprite.texture.mipmapCount == 1 && weaponSprites.Add(sprite);
             }
-            Check(identifiable, "Equipment shares the pixel grid and uses visible proportions for the inventory");
+            Check(identifiable, "Utility items and gear share the pixel grid and fit the inventory by visible proportions");
+            Check(restoredWeapons && weaponSprites.Count == 4,
+                "The four original weapons retain their original pixel dimensions and distinct readable point-filtered sprites");
 
             Sprite closed = game.Theme.GetStyle(BloomVisualKind.ClosedCase).Sprite;
             Sprite opened = game.Theme.GetStyle(BloomVisualKind.OpenCase).Sprite;
@@ -3286,11 +3300,12 @@ namespace Bloom
 
         private static bool MuzzleAlignedToBarrel(SpriteRenderer shotgun, Vector2 muzzle)
         {
-            if (!UsesUnifiedSpriteGrid(shotgun.sprite)) return false;
-            RectInt pixels = OpaquePixelBounds(shotgun.sprite);
+            Sprite sprite = shotgun.sprite;
+            RectInt pixels = OpaquePixelBounds(sprite);
+            if (pixels.width == 0) return false;
             Vector3 localMuzzle = shotgun.transform.InverseTransformPoint(muzzle);
-            float barrelTip = (pixels.xMax - shotgun.sprite.pivot.x) / shotgun.sprite.pixelsPerUnit;
-            return pixels.width > 0 && Mathf.Abs(barrelTip - localMuzzle.x) * Mathf.Abs(shotgun.transform.lossyScale.x) < .09f;
+            float barrelTip = (pixels.xMax - sprite.pivot.x) / sprite.pixelsPerUnit;
+            return Mathf.Abs(barrelTip - localMuzzle.x) * Mathf.Abs(shotgun.transform.lossyScale.x) < .09f;
         }
 
         private static Rect VisibleSpriteBounds(SpriteRenderer renderer)
@@ -3313,16 +3328,19 @@ namespace Bloom
 
         private static RectInt OpaquePixelBounds(Sprite sprite)
         {
-            if (!UsesUnifiedSpriteGrid(sprite) || sprite.packed || !sprite.texture.isReadable ||
-                sprite.texture.width != 32 || sprite.texture.height != 32)
+            if (sprite == null || sprite.packed || sprite.texture == null || !sprite.texture.isReadable)
                 return default;
 
-            Color32[] colors = sprite.texture.GetPixels32();
-            int left = 32, bottom = 32, right = 0, top = 0;
+            Texture2D texture = sprite.texture;
+            int width = texture.width, height = texture.height;
+            if (sprite.rect.position != Vector2.zero || sprite.rect.size != new Vector2(width, height)) return default;
+
+            Color32[] colors = texture.GetPixels32();
+            int left = width, bottom = height, right = 0, top = 0;
             for (int i = 0; i < colors.Length; i++)
             {
                 if (colors[i].a < 128) continue;
-                int x = i % 32, y = i / 32;
+                int x = i % width, y = i / width;
                 left = Mathf.Min(left, x);
                 bottom = Mathf.Min(bottom, y);
                 right = Mathf.Max(right, x + 1);

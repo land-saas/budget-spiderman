@@ -71,7 +71,7 @@ Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**.
 
 Regular Risers and Skimmers use Bloom’s overhead zombie sprites. To try optional local art, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). Use a local theme copy with the Riser and Skimmer prefab fields cleared to preview the imported sprites. The importer saves the art in Git-ignored folders.
 
-The shipped item, chest, enemy and combat effect sprites share a 32×32 canvas and point filtering. The HUD meters use the supplied Health & Stamina 1.2 artwork. Edit those sprites and the new drone fire and zombie collapse frames under **Bloom → Edit Theme**. [Sprite credits](Assets/StreamingAssets/Bloom%20Item%20Sprite%20Credits.txt)
+Utility items, chests, enemies and combat effects use point-filtered 32×32 artwork. The Hammer, Crowbar, Fire Axe and Shotgun use their original sprites. The HUD meters use the supplied Health & Stamina 1.2 artwork. Edit the sprites and animation frames under **Bloom → Edit Theme**. [Sprite credits](Assets/StreamingAssets/Bloom%20Item%20Sprite%20Credits.txt)
 
 Choose **Bloom → Import Local UI Buttons…** and select `Freebuttons.zip` to use ToffeeCraft’s retro button skin. The importer saves the sheet in a Git-ignored folder, and the repository ships with Bloom’s built-in button style. [ToffeeCraft UI pack and license](https://toffeecraft.itch.io/ui)
 
