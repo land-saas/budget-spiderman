@@ -7,9 +7,14 @@ namespace Bloom
     internal sealed class BloomInterface
     {
         private const int BackpackModules = BloomGame.InventoryModuleCount;
-        private const float ToolbarSlotWidth = 128f;
-        private const float ToolbarSlotGap = 6f;
-        private const float ToolbarWidth = 5f * ToolbarSlotWidth + 4f * ToolbarSlotGap;
+        private const int ToolbarCellCount = 8;
+        private const int ToolbarCellPixels = 18;
+        private const int ToolbarGapPixels = 2;
+        private const int ToolbarPaddingPixels = 8;
+        private const int ToolbarFramePixelsWide = 2 * ToolbarPaddingPixels +
+            ToolbarCellCount * ToolbarCellPixels + (ToolbarCellCount - 1) * ToolbarGapPixels;
+        private const int ToolbarFramePixelsHigh = 35;
+        private const float ToolbarPixelScale = 3.5f;
         private static readonly BloomToolbarAction[] ToolbarOrder =
         {
             BloomToolbarAction.Repair, BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap,
@@ -24,6 +29,7 @@ namespace Bloom
         private readonly BloomBackpackArt backpackArt = new();
         private readonly Texture2D disc;
         private readonly Texture2D ring;
+        private readonly Texture2D toolbarTray;
         private readonly Font fallbackFont;
         private readonly Font menuFont;
         private readonly Font hudFont;
@@ -46,6 +52,7 @@ namespace Bloom
             hudFont = game.Theme.HudFont ? game.Theme.HudFont : menuFont;
             disc = MakeCircle(false);
             ring = MakeCircle(true);
+            toolbarTray = MakeToolbarTray();
         }
 
         internal void Draw()
@@ -118,6 +125,8 @@ namespace Bloom
         internal Rect ToolbarSlotBounds(BloomToolbarAction action) =>
             ToolbarSlotBounds(action, ScreenToolbarFrame());
 
+        internal Rect ToolbarCellBounds(int index) => ToolbarCellBounds(index, ScreenToolbarFrame());
+
         internal Rect ToolbarVitalsBounds() => VitalsBounds(ScreenToolbarFrame());
 
         private static Rect ScreenToolbarFrame()
@@ -126,15 +135,26 @@ namespace Bloom
             return scale > 0f ? ToolbarFrame(Screen.width / scale, Screen.height / scale) : default;
         }
 
-        private static Rect ToolbarSlotBounds(BloomToolbarAction action, Rect bar)
+        private static Rect ToolbarSlotBounds(BloomToolbarAction action, Rect bar) =>
+            ToolbarCellBounds(System.Array.IndexOf(ToolbarOrder, action), bar);
+
+        private static Rect ToolbarCellBounds(int index, Rect bar)
         {
-            int slot = System.Array.IndexOf(ToolbarOrder, action);
-            if (slot < 0 || bar.width <= 0f) return default;
-            return new Rect(bar.x + slot * (ToolbarSlotWidth + ToolbarSlotGap), bar.y, ToolbarSlotWidth, bar.height);
+            if (index < 0 || index >= ToolbarCellCount || bar.width <= 0f) return default;
+            float cellSize = ToolbarCellPixels * ToolbarPixelScale;
+            return new Rect(bar.x + ToolbarCellPixelX(index) * ToolbarPixelScale,
+                bar.y + ToolbarPaddingPixels * ToolbarPixelScale, cellSize, cellSize);
         }
 
-        private static Rect ToolbarFrame(float screenWidth, float screenHeight) =>
-            new Rect((screenWidth - ToolbarWidth) * .5f, screenHeight - 58f, ToolbarWidth, 39f);
+        private static int ToolbarCellPixelX(int index) =>
+            ToolbarPaddingPixels + index * (ToolbarCellPixels + ToolbarGapPixels);
+
+        private static Rect ToolbarFrame(float screenWidth, float screenHeight)
+        {
+            const float frameWidth = ToolbarFramePixelsWide * ToolbarPixelScale;
+            const float frameHeight = ToolbarFramePixelsHigh * ToolbarPixelScale;
+            return new Rect((screenWidth - frameWidth) * .5f, screenHeight - 19f - frameHeight, frameWidth, frameHeight);
+        }
 
         private static Rect VitalsBounds(Rect bar) =>
             new Rect(bar.x, bar.y - 42f, bar.width, 35f);
@@ -332,50 +352,110 @@ namespace Bloom
         {
             Rect bar = ToolbarFrame(width, height);
             DrawToolbarVitals(VitalsBounds(bar));
+            Texture(toolbarTray, bar, Color.white);
             foreach (BloomToolbarAction action in ToolbarOrder)
             {
                 Rect button = ToolbarSlotBounds(action, bar);
 
-                (string key, string label, BloomItem? item) = action switch
+                (string key, BloomItem? item) = action switch
                 {
-                    BloomToolbarAction.Repair =>
-                        (controller ? "D-DN" : "1", "Repair", BloomItem.Repair),
-                    BloomToolbarAction.MiniMap => (controller ? "D-UP" : "2", "Minimap", BloomItem.MiniMap),
-                    BloomToolbarAction.AreaMap => (controller ? "LB" : "3", "Area Map", BloomItem.AreaMap),
-                    BloomToolbarAction.Pouch => (controller ? "D-RT" : "4", "Bag Patch", BloomItem.Pouch),
-                    _ => (controller ? "R3" : "5", "Inventory", (BloomItem?)null)
+                    BloomToolbarAction.Repair => (controller ? "D-DN" : "1", BloomItem.Repair),
+                    BloomToolbarAction.MiniMap => (controller ? "D-UP" : "2", BloomItem.MiniMap),
+                    BloomToolbarAction.AreaMap => (controller ? "LB" : "3", BloomItem.AreaMap),
+                    BloomToolbarAction.Pouch => (controller ? "D-RT" : "4", BloomItem.Pouch),
+                    _ => (controller ? "R3" : "5", (BloomItem?)null)
                 };
                 bool enabled = ToolbarAvailable(action) && (action != BloomToolbarAction.Repair || game.Gear.CanUseRepair);
                 bool active = enabled && action == BloomToolbarAction.MiniMap && game.MinimapVisible;
-                Color accent = item.HasValue ? game.Gear.ColorFor(item.Value) : game.Theme.Accent;
-                bool hover = enabled && button.Contains(Event.current.mousePosition);
-                ButtonSurface(button, enabled ? accent : Dim, active, hover);
+                if (active || enabled && button.Contains(Event.current.mousePosition))
+                    Rule(button.x + ToolbarPixelScale, button.y + ToolbarPixelScale,
+                        button.width - 2f * ToolbarPixelScale, button.height - 2f * ToolbarPixelScale,
+                        new Color32(255, 229, 185, 76));
 
-                float keyWidth = key.Length > 2 ? 34f : 23f;
-                Rect keycap = new Rect(button.x + 7f, button.y + 8f, keyWidth, 22f);
-                Rule(keycap.x, keycap.y, keycap.width, keycap.height,
-                    Color.Lerp(game.Theme.Background, enabled ? accent : Dim, .20f));
-                Text(key, keycap.x + 1f, keycap.y, keycap.width - 2f, keycap.height, 11,
-                    enabled ? accent : Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
-
-                Color text = enabled ? game.Theme.Text : Dim;
-                float labelX = keycap.xMax + 5f;
+                Color keyColor = enabled ? ToolbarColor(0x432815) : ToolbarColor(0x765331);
+                Text(key, button.x + 7f, button.y + 3f, button.width - 14f, 18f, 11, keyColor, FontStyle.Bold);
+                Vector2 icon = new Vector2(button.center.x, button.center.y + 6f);
                 if (item is BloomItem utility)
-                {
-                    var icon = new Vector2(labelX + 7f, button.center.y);
-                    if (!DrawItemSprite(utility, icon, 15f, enabled ? 1f : .40f))
-                        Circle(icon.x, icon.y, 10f, enabled ? accent : Dim, true);
-                    labelX += 18f;
-                }
+                    InventoryGlyph(utility, icon, keyColor, enabled ? 1f : .48f, 29f);
+                else
+                    DrawToolbarInventoryIcon(icon);
 
-                bool repairCount = action == BloomToolbarAction.Repair && game.Gear.RepairKits > 0;
-                float right = button.xMax - (repairCount ? 19f : 6f);
-                Text(label, labelX, button.y, right - labelX, button.height, 13, text, FontStyle.Bold);
-                if (repairCount)
-                    Text(game.Gear.RepairKits.ToString(), right + 2f, button.y, 13f, button.height, 12,
-                        enabled ? accent : Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
+                if (action == BloomToolbarAction.Repair && game.Gear.RepairKits > 0)
+                    Text(game.Gear.RepairKits.ToString(), button.xMax - 27f, button.yMax - 20f, 20f, 16f, 11,
+                        keyColor, FontStyle.Bold, TextAnchor.MiddleRight);
             }
         }
+
+        private static void DrawToolbarInventoryIcon(Vector2 center)
+        {
+            const float pixel = 3f;
+            float x = center.x - 4 * pixel;
+            float y = center.y - 4 * pixel;
+            Rule(x + 2 * pixel, y, 4 * pixel, 2 * pixel, ToolbarColor(0x4D3020));
+            Rule(x, y + pixel, 8 * pixel, 7 * pixel, ToolbarColor(0x4D3020));
+            Rule(x + pixel, y + 2 * pixel, 6 * pixel, 5 * pixel, ToolbarColor(0x83604A));
+            Rule(x + pixel, y + 3 * pixel, 6 * pixel, pixel, ToolbarColor(0xC79B69));
+            Rule(x + 3 * pixel, y + 4 * pixel, 2 * pixel, pixel, ToolbarColor(0xF4C584));
+        }
+
+        private static Texture2D MakeToolbarTray()
+        {
+            var pixels = new Color32[ToolbarFramePixelsWide * ToolbarFramePixelsHigh];
+            PaintToolbarBand(pixels, 0, 5, ToolbarColor(0x542B0B));
+            PaintToolbarBand(pixels, 1, 4, ToolbarColor(0x964D0D));
+            PaintToolbarBand(pixels, 2, 3, ToolbarColor(0xB66B1C));
+            PaintToolbarBand(pixels, 3, 2, ToolbarColor(0xD78C2F));
+            PaintToolbarBand(pixels, 4, 2, ToolbarColor(0xB86E1B));
+            PaintToolbarBand(pixels, 5, 1, ToolbarColor(0x9F5A12));
+            PaintToolbarBand(pixels, 6, 1, ToolbarColor(0xAF7E4A));
+            PaintToolbarBand(pixels, 7, 1, ToolbarColor(0xCEA16C));
+
+            Color32 light = ToolbarColor(0xF6C996);
+            Color32 shade = ToolbarColor(0xAB7C46);
+            for (int cell = 0; cell < ToolbarCellCount; cell++)
+            {
+                int left = ToolbarCellPixelX(cell);
+                int top = ToolbarPaddingPixels;
+                int right = left + ToolbarCellPixels - 1;
+                int bottom = top + ToolbarCellPixels - 1;
+                for (int offset = 1; offset < ToolbarCellPixels - 1; offset++)
+                {
+                    SetToolbarPixel(pixels, left + offset, top, shade);
+                    SetToolbarPixel(pixels, right, top + offset, shade);
+                    SetToolbarPixel(pixels, left + offset, bottom, light);
+                    SetToolbarPixel(pixels, left, top + offset, light);
+                }
+                SetToolbarPixel(pixels, left, bottom, light);
+            }
+
+            var texture = new Texture2D(ToolbarFramePixelsWide, ToolbarFramePixelsHigh, TextureFormat.RGBA32, false)
+            {
+                name = "Bloom Wooden Toolbar",
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        private static void PaintToolbarBand(Color32[] pixels, int inset, int corner, Color32 color)
+        {
+            for (int y = inset; y < ToolbarFramePixelsHigh - inset; y++)
+            {
+                int distance = Mathf.Min(y - inset, ToolbarFramePixelsHigh - 1 - inset - y);
+                int left = inset + Mathf.Max(0, corner - distance);
+                for (int x = left; x < ToolbarFramePixelsWide - left; x++)
+                    SetToolbarPixel(pixels, x, y, color);
+            }
+        }
+
+        private static void SetToolbarPixel(Color32[] pixels, int x, int y, Color32 color) =>
+            pixels[(ToolbarFramePixelsHigh - 1 - y) * ToolbarFramePixelsWide + x] = color;
+
+        private static Color32 ToolbarColor(int hex) =>
+            new Color32((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex, 255);
 
         private void DrawToolbarVitals(Rect panel)
         {
@@ -1231,7 +1311,9 @@ namespace Bloom
         private void Status(string value, Color color)
         {
             float x = width * .5f - 175;
-            float y = height - 145;
+            float y = game.State == BloomGame.Phase.Playing
+                ? VitalsBounds(ToolbarFrame(width, height)).yMin - 35f
+                : height - 145f;
             Rule(x + 84, y + 28, 182, 1, color);
             Text(value, x, y, 350, 24, 15, color, FontStyle.Bold, TextAnchor.MiddleCenter);
         }
@@ -1412,6 +1494,7 @@ namespace Bloom
             backpackArt.Dispose();
             Object.Destroy(disc);
             Object.Destroy(ring);
+            Object.Destroy(toolbarTray);
         }
     }
 }

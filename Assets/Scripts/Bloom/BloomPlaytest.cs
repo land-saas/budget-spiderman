@@ -2821,6 +2821,7 @@ namespace Bloom
             CheckToolbarTargets("The five collected shortcuts occupy their clickable bottom toolbar slots",
                 BloomToolbarAction.Repair, BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap,
                 BloomToolbarAction.Pouch, BloomToolbarAction.Inventory);
+            CheckToolbarLayout();
 
             bool repairAtFullHealth = game.ActivateToolbar(BloomToolbarAction.Repair);
             Check(!repairAtFullHealth && gear.RepairKits == 2 && player.Health == player.MaxHealth,
@@ -2883,27 +2884,60 @@ namespace Bloom
         {
             var hud = game.InterfaceForTest;
             float scale = Mathf.Min(Screen.width / 1280f, Screen.height / 780f);
-            Rect vitals = hud.ToolbarVitalsBounds();
-            Rect previousSlot = default;
             bool matches = hud.ToolbarActionAt(Vector2.zero) == BloomToolbarAction.None &&
-                !hud.IsToolbarPointer(Vector2.zero) && vitals.width > 0f && vitals.height > 0f;
-            foreach (var action in new[] { BloomToolbarAction.Repair, BloomToolbarAction.MiniMap,
-                BloomToolbarAction.AreaMap, BloomToolbarAction.Pouch, BloomToolbarAction.Inventory })
+                !hud.IsToolbarPointer(Vector2.zero);
+            var shortcuts = new[] { BloomToolbarAction.Repair, BloomToolbarAction.MiniMap,
+                BloomToolbarAction.AreaMap, BloomToolbarAction.Pouch, BloomToolbarAction.Inventory };
+            for (int index = 0; index < shortcuts.Length; index++)
             {
+                BloomToolbarAction action = shortcuts[index];
                 Rect slot = hud.ToolbarSlotBounds(action);
                 Rect bounds = hud.ToolbarBounds(action);
-                var pointer = new Vector2(slot.center.x * scale, Screen.height - slot.center.y * scale);
+                Vector2 pointer = ToolbarPointer(slot.center, scale);
                 bool available = Array.IndexOf(visible, action) >= 0;
-                matches &= slot.width > 0f && slot.yMax * scale <= Screen.height &&
-                    Screen.height / scale - slot.yMin < 75f && vitals.yMax < slot.yMin && hud.IsToolbarPointer(pointer) &&
+                matches &= slot.width > 0f && slot == hud.ToolbarCellBounds(index) && hud.IsToolbarPointer(pointer) &&
                     (available ? bounds == slot && hud.ToolbarActionAt(pointer) == action :
                         bounds.width == 0f && hud.ToolbarActionAt(pointer) == BloomToolbarAction.None);
-                matches &= previousSlot.width == 0f ? Mathf.Abs(vitals.xMin - slot.xMin) < .1f :
-                    previousSlot.xMax <= slot.xMin && Mathf.Abs(previousSlot.yMin - slot.yMin) < .1f;
-                previousSlot = slot;
             }
-            Check(matches && Mathf.Abs(vitals.xMax - previousSlot.xMax) < .1f, description);
+            Check(matches, description);
         }
+
+        private void CheckToolbarLayout()
+        {
+            var hud = game.InterfaceForTest;
+            float scale = Mathf.Min(Screen.width / 1280f, Screen.height / 780f);
+            Rect first = hud.ToolbarCellBounds(0);
+            Rect last = hud.ToolbarCellBounds(7);
+            Rect vitals = hud.ToolbarVitalsBounds();
+            float step = hud.ToolbarCellBounds(1).xMin - first.xMin;
+            float center = (first.xMin + last.xMax) * .5f;
+            bool layout = first.width > 0f && Mathf.Approximately(first.width, first.height) && step > first.width &&
+                first.xMin >= 0f && last.xMax * scale <= Screen.width && last.yMax * scale <= Screen.height &&
+                Mathf.Abs(center - Screen.width / (2f * scale)) <= 1f &&
+                vitals.width > 0f && vitals.height > 0f && vitals.yMax < first.yMin &&
+                Mathf.Abs(vitals.center.x - center) <= 1f &&
+                hud.ToolbarCellBounds(-1) == default && hud.ToolbarCellBounds(8) == default;
+            bool emptySlotsCapture = true;
+            for (int index = 0; index < 8; index++)
+            {
+                Rect slot = hud.ToolbarCellBounds(index);
+                layout &= Mathf.Approximately(slot.xMin, first.xMin + index * step) &&
+                    Mathf.Approximately(slot.yMin, first.yMin) && slot.size == first.size;
+                if (index < 5) continue;
+
+                Vector2 pointer = ToolbarPointer(slot.center, scale);
+                emptySlotsCapture &= hud.IsToolbarPointer(pointer) && hud.ToolbarActionAt(pointer) == BloomToolbarAction.None;
+            }
+            Check(layout, "The toolbar has eight evenly spaced square cells centered below the meters");
+            Check(emptySlotsCapture, "The three empty toolbar slots capture clicks without activating a shortcut");
+
+            Vector2 rim = ToolbarPointer(new Vector2(first.center.x, first.yMin - 4f), scale);
+            Check(hud.IsToolbarPointer(rim) && hud.ToolbarActionAt(rim) == BloomToolbarAction.None,
+                "The toolbar frame captures clicks without activating a shortcut");
+        }
+
+        private static Vector2 ToolbarPointer(Vector2 guiPosition, float scale) =>
+            new Vector2(guiPosition.x * scale, Screen.height - guiPosition.y * scale);
 
         private IEnumerator CheckOwnedStash(int seed)
         {
