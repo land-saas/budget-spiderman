@@ -7,7 +7,10 @@ namespace Bloom
     internal sealed class BloomInterface
     {
         private const int BackpackModules = BloomGame.InventoryModuleCount;
-        private const int PouchRow = BackpackModules;
+        private static readonly BloomToolbarAction[] ToolbarOrder =
+        {
+            BloomToolbarAction.Inventory, BloomToolbarAction.AreaMap, BloomToolbarAction.MiniMap, BloomToolbarAction.Repair
+        };
         private Color Dim => game.Theme.Muted;
         private Color Guide => game.Theme.Guide;
         private Color Alarm => game.Theme.Warning;
@@ -84,13 +87,47 @@ namespace Bloom
         internal bool MousePressOnPause() =>
             PointerPress(out Vector2 pointer, out Vector2 view) && PauseBounds(view.x).Contains(pointer);
 
-        internal bool MousePressOnMap() =>
-            game.Gear.HasAreaMap && PointerPress(out Vector2 pointer, out Vector2 view) &&
-            MapButtonBounds(view.x, view.y).Contains(pointer);
+        internal BloomToolbarAction ToolbarActionAt(Vector2 inputPointer)
+        {
+            if (game.State != BloomGame.Phase.Playing) return BloomToolbarAction.None;
+            float scale = InterfaceScale();
+            if (scale <= 0f) return BloomToolbarAction.None;
 
-        internal bool MousePressOnInventory() =>
-            PointerPress(out Vector2 pointer, out Vector2 view) &&
-            InventoryButtonBounds(view.x, view.y).Contains(pointer);
+            var pointer = new Vector2(inputPointer.x, Screen.height - inputPointer.y) / scale;
+            float screenWidth = Screen.width / scale;
+            float screenHeight = Screen.height / scale;
+            foreach (BloomToolbarAction action in ToolbarOrder)
+                if (ToolbarBounds(action, screenWidth, screenHeight).Contains(pointer)) return action;
+            return BloomToolbarAction.None;
+        }
+
+        internal Rect ToolbarBounds(BloomToolbarAction action)
+        {
+            float scale = InterfaceScale();
+            return scale > 0 ? ToolbarBounds(action, Screen.width / scale, Screen.height / scale) : default;
+        }
+
+        private Rect ToolbarBounds(BloomToolbarAction action, float screenWidth, float screenHeight)
+        {
+            float nextRight = screenWidth - 44f;
+            foreach (BloomToolbarAction slot in ToolbarOrder)
+            {
+                float slotWidth = slot switch
+                {
+                    BloomToolbarAction.Inventory => 149f,
+                    BloomToolbarAction.AreaMap when game.Gear.HasAreaMap => 131f,
+                    BloomToolbarAction.MiniMap when game.Gear.HasMiniMap && game.Arena.IsStreetMap => 131f,
+                    BloomToolbarAction.Repair when game.Gear.RepairKits > 0 => 137f,
+                    _ => 0f
+                };
+                if (slotWidth == 0f) continue;
+                float left = nextRight - slotWidth;
+                if (slot == action)
+                    return new Rect(left, screenHeight - 57f, slotWidth, 38f);
+                nextRight = left - 5f;
+            }
+            return default;
+        }
 
         private static bool PointerPress(out Vector2 pointer, out Vector2 view)
         {
@@ -106,10 +143,6 @@ namespace Bloom
 
         private static float InterfaceScale() => Mathf.Min(Screen.width / 1280f, Screen.height / 780f);
         private static Rect PauseBounds(float screenWidth) => new Rect(screenWidth - 82f, 26f, 42f, 42f);
-        private static Rect MapButtonBounds(float screenWidth, float screenHeight) =>
-            new Rect(screenWidth - 326f, screenHeight - 48f, 111f, 29f);
-        private static Rect InventoryButtonBounds(float screenWidth, float screenHeight) =>
-            new Rect(screenWidth - 205f, screenHeight - 48f, 161f, 29f);
 
         private void Title()
         {
@@ -173,7 +206,7 @@ namespace Bloom
             Text("DASH", dashX + 16, 33, 62, 21, 13, Dim, FontStyle.Bold);
 
             DrawExperienceProgress(left, combat.Experience, combat.ExperienceToNext);
-            Text("LV " + combat.Level, left, 76, 70, 24, 17, game.Theme.Accent, FontStyle.Bold);
+            Text("LV " + combat.Level, left, 76, 53, 24, 17, game.Theme.Accent, FontStyle.Bold);
             DrawThreatProgress(left + 154, combat);
             if (hasPassives) InstalledGear(left, 111f);
             DrawWeaponHud(left, handY);
@@ -217,12 +250,9 @@ namespace Bloom
                     color, FontStyle.Bold, TextAnchor.MiddleCenter);
             }
 
-            if (street && game.Gear.HasMiniMap)
+            if (street && game.Gear.HasMiniMap && game.MinimapVisible)
                 MiniMap();
-            if (game.Gear.HasAreaMap)
-                HudTab(MapButtonBounds(width, height), player.ControllerActive ? "LB" : "M", "MAP");
-            string backpackTab = game.Gear.Pouches > 0 ? $"BAG PATCH ×{game.Gear.Pouches}" : "INVENTORY";
-            HudTab(InventoryButtonBounds(width, height), player.ControllerActive ? "R3" : "I", backpackTab);
+            DrawToolbar(player.ControllerActive);
 
             if (game.State != BloomGame.Phase.Playing) return;
             if (game.NearExit && combat.StopCleared)
@@ -292,30 +322,67 @@ namespace Bloom
             }
         }
 
-        private void MiniMap() => DrawStreetMap(new Rect(width - 154, height - 148, 107, 91), false);
+        private void MiniMap() => DrawStreetMap(new Rect(width - 151, height - 164, 107, 91), false);
 
-        private void HudTab(Rect button, string key, string label)
+        private void DrawToolbar(bool controller)
         {
-            bool hover = button.Contains(Event.current.mousePosition);
-            var color = ButtonSurface(button, game.Theme.Accent, false, hover);
-            Text(key + "   " + label, button.x + 6, button.y, button.width - 12, button.height, 13,
-                color, FontStyle.Bold, TextAnchor.MiddleCenter);
+            foreach (BloomToolbarAction action in ToolbarOrder)
+            {
+                Rect button = ToolbarBounds(action);
+                if (button.width == 0f) continue;
+
+                (string key, string label, BloomItem? item) = action switch
+                {
+                    BloomToolbarAction.Repair =>
+                        (controller ? "D-DN" : "1", $"Repair ×{game.Gear.RepairKits}", BloomItem.Repair),
+                    BloomToolbarAction.MiniMap => (controller ? "D-UP" : "2", "Minimap", BloomItem.MiniMap),
+                    BloomToolbarAction.AreaMap => (controller ? "LB" : "3", "Area map", BloomItem.AreaMap),
+                    _ => (controller ? "R3" : "I", "Inventory", (BloomItem?)null)
+                };
+                bool enabled = action != BloomToolbarAction.Repair || game.Gear.CanUseRepair;
+                bool active = action == BloomToolbarAction.MiniMap && game.MinimapVisible;
+                Color accent = item.HasValue ? game.Gear.ColorFor(item.Value) : game.Theme.Accent;
+                bool hover = enabled && button.Contains(Event.current.mousePosition);
+                ButtonSurface(button, enabled ? accent : Dim, active, hover);
+
+                float keyWidth = key.Length > 2 ? 34f : 23f;
+                Rect keycap = new Rect(button.x + 7f, button.y + 8f, keyWidth, 22f);
+                Rule(keycap.x, keycap.y, keycap.width, keycap.height,
+                    Color.Lerp(game.Theme.Background, enabled ? accent : Dim, .20f));
+                Text(key, keycap.x + 1f, keycap.y, keycap.width - 2f, keycap.height, 11,
+                    enabled ? accent : Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
+
+                Color text = enabled ? game.Theme.Text : Dim;
+                float labelX = keycap.xMax + 7f;
+                if (item is BloomItem utility)
+                {
+                    var icon = new Vector2(labelX + 8f, button.center.y);
+                    if (!DrawItemSprite(utility, icon, 16f, enabled ? 1f : .42f))
+                        Circle(icon.x, icon.y, 10f, enabled ? accent : Dim, true);
+                    labelX += 20f;
+                }
+
+                bool patchPending = action == BloomToolbarAction.Inventory && game.Gear.Pouches > 0;
+                float right = patchPending ? button.xMax - 33f : button.xMax - 7f;
+                Text(label, labelX, button.y, right - labelX, button.height, 14, text, FontStyle.Bold);
+                if (patchPending)
+                {
+                    var badge = new Vector2(button.xMax - 18f, button.center.y);
+                    Circle(badge.x, badge.y, 20, game.Theme.Reward);
+                    Text(game.Gear.Pouches.ToString(), badge.x - 9f, badge.y - 9f, 18, 18, 11,
+                        game.Theme.Background, FontStyle.Bold, TextAnchor.MiddleCenter);
+                }
+            }
         }
 
         private void DrawExperienceProgress(float left, int experience, int nextLevel)
         {
-            int count = Mathf.Clamp(nextLevel, 1, 12);
-            float filled = count * Mathf.Clamp01(experience / (float)Mathf.Max(nextLevel, 1));
-            const float spacing = 11f;
-            Color empty = ExperienceColor;
-            empty.a *= .24f;
-            for (int i = 0; i < count; i++)
-            {
-                float x = left + 4f + i * spacing;
-                Circle(x, 67f, 6f, empty, true);
-                if (filled > i)
-                    Circle(x, 67f, 6f * Mathf.Sqrt(Mathf.Clamp01(filled - i)), ExperienceColor);
-            }
+            const float gaugeWidth = 125f;
+            float fraction = Mathf.Clamp01(experience / (float)Mathf.Max(nextLevel, 1));
+            Rule(left, 65f, gaugeWidth, 4f, Color.Lerp(game.Theme.Background, ExperienceColor, .25f));
+            Rule(left, 65f, gaugeWidth * fraction, 4f, ExperienceColor);
+            Text($"{experience}/{nextLevel} XP", left + 55f, 76, gaugeWidth - 55f, 24, 13, ExperienceColor,
+                FontStyle.Bold, TextAnchor.MiddleRight);
         }
 
         private void DrawThreatProgress(float left, BloomCombat combat)
@@ -454,14 +521,13 @@ namespace Bloom
                 BloomItem? item = onGrid ? PackedItemAt(target) : null;
                 if (item == null && stash.Contains(position))
                 {
-                    for (int row = 0; row <= PouchRow; row++)
+                    int count = game.StashCount;
+                    for (int row = 0; row < count; row++)
                     {
-                        if (!StashRow(stash, row).Contains(position)) continue;
-                        int index = row == PouchRow ? BloomGame.InventoryPouchIndex : row;
+                        if (!StashRow(stash, row, count).Contains(position)) continue;
+                        int index = game.StashIndexAt(row);
                         game.InspectInventory(index);
-                        BloomItem stashed = BloomGame.InventoryItemAt(index);
-                        if (stashed == BloomItem.Pouch || !game.Gear.TryGetPlacement(stashed, out _, out _))
-                            item = stashed;
+                        item = BloomGame.InventoryItemAt(index);
                         break;
                     }
                 }
@@ -693,9 +759,9 @@ namespace Bloom
                 cell - 2 * inset, cell - 2 * inset);
         }
 
-        private static Rect StashRow(Rect stash, int index)
+        private static Rect StashRow(Rect stash, int index, int count)
         {
-            float step = (stash.height - 16f) / (PouchRow + 1);
+            float step = Mathf.Min(41f, (stash.height - 16f) / count);
             return new Rect(stash.x + 9f, stash.y + 8f + index * step, stash.width - 18f, step - 3f);
         }
 
@@ -708,35 +774,26 @@ namespace Bloom
                 15, target ? game.Theme.Accent : Dim, FontStyle.Bold);
             ButtonSurface(stash, game.Theme.Accent, target, false);
 
-            for (int i = 0; i < BackpackModules; i++)
+            int count = game.StashCount;
+            if (count == 0 && !holding)
+                Text("Stash empty", stash.x + 12f, stash.y + 8f, stash.width - 24f, 36f, 15, Dim);
+
+            for (int i = 0; i < count; i++)
             {
-                BloomItem item = BloomGame.InventoryItemAt(i);
-                Rect row = StashRow(stash, i);
-                int rank = gear.OwnedRank(item);
-                bool packed = gear.TryGetPlacement(item, out _, out _);
-                string status = rank == 0 ? "Missing" : RankLabel(rank) +
-                    (game.HeldInventoryItem == item ? "  •  Held" : packed ? "  •  Packed" : "");
-                Color color = rank > 0 ? gear.ColorFor(item) : Dim;
-                bool selected = !game.InventoryOnGrid && game.InventorySelection == i;
+                int index = game.StashIndexAt(i);
+                BloomItem item = BloomGame.InventoryItemAt(index);
+                Rect row = StashRow(stash, i, count);
+                string status = item == BloomItem.Pouch ? $"×{gear.Pouches}" : RankLabel(gear.OwnedRank(item));
+                if (game.HeldInventoryItem == item) status += "  •  Held";
+                Color color = gear.ColorFor(item);
+                bool selected = !game.InventoryOnGrid && game.InventorySelection == index;
                 ButtonSurface(row, color, selected, row.Contains(Event.current.mousePosition));
-                InventoryGlyph(item, new Vector2(row.x + 23, row.center.y), color, rank > 0 ? 1f : .36f, 23f);
+                InventoryGlyph(item, new Vector2(row.x + 23, row.center.y), color, 1f, 23f);
                 Text(BloomGear.Name(item), row.x + 47, row.y, row.width - 188, row.height,
                     16, color, FontStyle.Bold);
                 Text(status, row.xMax - 136, row.y, 126, row.height, 13, color,
                     FontStyle.Normal, TextAnchor.MiddleRight);
             }
-
-            Rect patch = StashRow(stash, PouchRow);
-            bool patchHeld = game.HeldInventoryItem == BloomItem.Pouch;
-            bool patchSelected = !game.InventoryOnGrid && game.InventorySelection == BloomGame.InventoryPouchIndex;
-            Color patchColor = gear.Pouches > 0 ? gear.ColorFor(BloomItem.Pouch) : Dim;
-            ButtonSurface(patch, patchColor, patchSelected || patchHeld, patch.Contains(Event.current.mousePosition));
-            InventoryGlyph(BloomItem.Pouch, new Vector2(patch.x + 23, patch.center.y), patchColor,
-                gear.Pouches > 0 ? 1f : .36f, 23f);
-            Text(BloomGear.Name(BloomItem.Pouch), patch.x + 47, patch.y, patch.width - 188, patch.height,
-                16, patchColor, FontStyle.Bold);
-            Text(patchHeld ? "Held" : $"×{gear.Pouches}", patch.xMax - 136, patch.y, 126, patch.height, 13,
-                patchColor, FontStyle.Normal, TextAnchor.MiddleRight);
         }
 
         private void DrawUtilities(Rect bounds)
@@ -774,12 +831,11 @@ namespace Bloom
 
         private void InventoryDetail(float x, float y, float contentWidth, bool controller)
         {
-            BloomItem? focused = game.InventoryOnGrid ? PackedItemAt(game.InventoryCell)
-                : BloomGame.InventoryItemAt(game.InventorySelection);
+            BloomItem? focused = game.InventoryOnGrid ? PackedItemAt(game.InventoryCell) : game.InventoryFocusedItem;
             BloomItem? held = game.HeldInventoryItem;
             if ((held ?? focused) is not BloomItem item)
             {
-                if (game.Gear.IsBackpackCell(game.InventoryCell))
+                if (game.InventoryOnGrid && game.Gear.IsBackpackCell(game.InventoryCell))
                     Text("Empty slot", x, y + 5, contentWidth, 58, 17, Dim);
                 return;
             }
@@ -809,6 +865,8 @@ namespace Bloom
             }
             else if (item == BloomItem.AreaMap && gear.HasAreaMap)
                 action = "Open map";
+            else if (item == BloomItem.MiniMap && gear.HasMiniMap && game.Arena.IsStreetMap)
+                action = game.MinimapVisible ? "Hide minimap" : "Show minimap";
             else if (item == BloomItem.Pouch && gear.Pouches > 0)
             {
                 if (gear.TryFindPouchPlacement(out _, out _)) action = "Lift patch";

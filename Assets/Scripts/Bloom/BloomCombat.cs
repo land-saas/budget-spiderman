@@ -606,7 +606,7 @@ namespace Bloom
         private float TownWaveGrowth => Mathf.Pow(Tuning.TownWaveGrowthPerThreat, Threat - 1);
 
         private int ActiveEnemyLimit => stop == BloomStopKind.Town
-            ? Mathf.FloorToInt(Mathf.Min(Tuning.TownMaximumEnemies, (5 + Threat * 2) * TownWaveGrowth))
+            ? Mathf.FloorToInt(Mathf.Min(Tuning.TownMaximumEnemies, (6 + Threat * 2) * TownWaveGrowth))
             : Mathf.Min(Tuning.MaximumEnemies, boss != null ? 4 : 4 + Threat * 2);
 
         private float NextSpawnInterval

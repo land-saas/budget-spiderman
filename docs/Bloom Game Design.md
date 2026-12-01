@@ -45,7 +45,9 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Lift or place a part in inventory | Space or mouse | A |
 | Rotate a held part in inventory | R or right mouse button | Y |
 | Switch between backpack and stash | Tab | X |
-| Area map after unlock | M | LB |
+| Use a carried repair kit | 1 | D-pad down |
+| Show or hide the unlocked Minimap | 2 | D-pad up |
+| Open or close the unlocked Area Map | 3 or M | LB |
 | Pause or back out | Esc | Start or B, depending on screen |
 | Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
@@ -64,8 +66,8 @@ Use these numbers to reproduce the current default balance. Update the table whe
 | Crowbar | One hand, 2 damage, 2.92 units reach, 84° sweep, and 0.26 seconds base recovery. Rank II adds 1 damage. |
 | Fire Axe | Two hands, 4 damage, 3.05 units reach, 200° sweep, and 0.70 seconds base recovery. Rank II adds 1 damage. |
 | Shotgun | Two-handed 2×1 weapon. Five pellets across a 28° spread with a range of 6.2 world units. The center pellet deals 2 damage and each outer pellet deals 1. The default magazine holds two shells. Rank I fires every 0.75 seconds and reloads in 1.70 seconds. Rank II fires every 0.62 seconds, reloads in 1.40 seconds, and adds 1 damage per enemy hit. |
-| Experience | Kills grant XP immediately and show yellow points. Riser 1, skimmer 2, elite 3. Level thresholds start at 18 XP and grow by 50% per level, rounded up to whole points and capped at 240 XP per level. Each level after the first adds 5.5 percentage points of swing power. |
-| Threat | Every 12 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. The default cap is 18 active enemies, with a minimum 0.55-second spawn interval. Each additional tier adds 5% of base body size, 18% of base incoming damage, and 10% of base attack recovery rate. Windup and fuse durations stay fixed. Elites enter at tier 3. |
+| Experience | Kills grant XP immediately and show yellow points. The HUD bar shows earned and required XP. Riser 1, skimmer 2, elite 3. Level thresholds start at 18 XP and grow by 60% per level, rounded up to whole points and capped at 1,200 XP per level. Each level after the first adds 5.5 percentage points of swing power. |
+| Threat | Every 8 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. Default active limits are 8, 12, 17, then 22 enemies from tier 4 onward, with a minimum 0.55-second spawn interval. Each additional tier adds 5% of base body size, 18% of base incoming damage, and 10% of base attack recovery rate. Windup and fuse durations stay fixed. Elites enter at tier 3. |
 | Drones | Ranged drones spot the player within 16 world units and telegraph fire within 13. A hit deals 6–14 HP from threat 1 to 8. Explosive drones rush, telegraph for 0.62 seconds, and deal 16–36 HP within a 2.6-unit blast radius. Houses block attacks. Player kills can drop fuel. |
 | Equipment chests | Up to four per run. The common chest has a 15% base chance for gear and the supply chest has a 45% base chance. The remaining outcomes are repair kits. |
 | Supply drops | A level-up calls a parachute drop onto nearby walkable ground if no earlier drop is unclaimed. The base gear chance is 25%. Opening and collecting are separate interactions. |
@@ -73,7 +75,7 @@ Use these numbers to reproduce the current default balance. Update the table whe
 
 ### Backpack and equipment
 
-The starting 3×3 copper grid holds shaped parts. The player has two hands. The starter Hammer uses one hand and zero grid cells. Passive modules pack into the first fit or wait in the stash. Found weapons go straight to the stash. Lift, rotate, and pack a weapon to equip it. A second copy upgrades an item to Rank II. Only packed gear grants its effect. A passive link applies when parts share an edge, including an edge with a packed weapon. Repair kits and navigation tools have separate utility slots.
+The starting 3×3 copper grid holds shaped parts. The player has two hands. The starter Hammer uses one hand and zero grid cells. Passive modules pack into the first fit or wait in the stash. Found weapons go straight to the stash. The stash shows owned, unpacked gear and any pending patch. Lift, rotate, and pack a weapon to equip it. A second copy upgrades an item to Rank II. Only packed gear grants its effect. A passive link applies when parts share an edge, including an edge with a packed weapon. Repair kits and navigation tools have separate utility slots and quick-access buttons on the bottom toolbar when available.
 
 | Item | Default footprint | Effect |
 | --- | --- | --- |

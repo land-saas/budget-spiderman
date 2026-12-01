@@ -405,6 +405,9 @@ namespace Bloom
 
         internal bool IsEquipped(BloomItem item) => TryGetPlacement(item, out _, out _);
 
+        internal bool IsStashed(BloomItem item) => item == BloomItem.Pouch ? Pouches > 0 :
+            OwnedRank(item) > 0 && !IsEquipped(item);
+
         internal int HandCost(BloomItem item) => item switch
         {
             BloomItem.Hammer or BloomItem.Crowbar => 1,

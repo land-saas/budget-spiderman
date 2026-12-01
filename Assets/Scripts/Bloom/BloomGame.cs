@@ -2,6 +2,8 @@ using UnityEngine;
 
 namespace Bloom
 {
+    internal enum BloomToolbarAction { None, Repair, MiniMap, AreaMap, Inventory }
+
     [DisallowMultipleComponent]
     public sealed class BloomGame : MonoBehaviour
     {
@@ -49,6 +51,7 @@ namespace Bloom
         private Phase mapReturnState;
         private Phase inventoryReturnState;
         private bool muted;
+        private bool toolbarMouseCaptured;
         private readonly System.Random seeds = new System.Random();
 
         internal BloomTheme Theme { get; private set; }
@@ -61,6 +64,19 @@ namespace Bloom
         internal Phase State { get; private set; }
         internal int InventorySelection { get; private set; }
         internal bool InventoryOnGrid { get; private set; }
+        internal BloomItem? InventoryFocusedItem => !InventoryOnGrid && IsVisibleInventoryIndex(InventorySelection)
+            ? InventoryItems[InventorySelection] : null;
+        internal int StashCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (BloomItem item in InventoryItems)
+                    if (Gear.IsStashed(item)) count++;
+                return count;
+            }
+        }
+        internal bool MinimapVisible { get; private set; } = true;
         internal Vector2Int InventoryCell { get; private set; }
         internal BloomItem? HeldInventoryItem { get; private set; }
         internal int InventoryRotation { get; private set; }
@@ -78,7 +94,6 @@ namespace Bloom
                     bounds.width + 2 * horizontalRoom, bounds.height + 2 * verticalRoom);
             }
         }
-        internal static int InventoryItemCount => InventoryItems.Length;
         internal static int InventoryPouchIndex => InventoryItems.Length - 1;
         internal static BloomItem InventoryItemAt(int index) => InventoryItems[index];
         internal static int InventoryIndexOf(BloomItem item) => System.Array.IndexOf(InventoryItems, item);
@@ -96,6 +111,9 @@ namespace Bloom
         internal bool AirdropAnnounced { get; private set; }
         internal float AnnouncementOpacity => Mathf.Clamp01(announcementTime * 2.5f);
         internal bool DriveTest { get; set; }
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+        internal BloomInterface InterfaceForTest => ui;
+#endif
 
         private void Awake()
         {
@@ -147,19 +165,20 @@ namespace Bloom
         private void Update()
         {
             if (DriveTest) return;
-            Player.ReadInput(view, State == Phase.Inventory);
+            BloomToolbarAction toolbar = BloomToolbarAction.None;
+            if (State == Phase.Playing && Input.GetMouseButtonDown(0))
+            {
+                toolbar = ui.ToolbarActionAt(Input.mousePosition);
+                toolbarMouseCaptured = toolbar != BloomToolbarAction.None;
+            }
+            else if (toolbarMouseCaptured && !Input.GetMouseButton(0))
+                toolbarMouseCaptured = false;
+            Player.ReadInput(view, State == Phase.Inventory, suppressMouseGrapple: toolbarMouseCaptured);
             if (State == Phase.Playing)
             {
-                if (Player.InventoryPressed || ui.MousePressOnInventory())
-                {
-                    OpenInventory();
-                    return;
-                }
-                if (Gear.HasAreaMap && (Player.MapPressed || ui.MousePressOnMap()))
-                {
-                    OpenMap();
-                    return;
-                }
+                if (toolbar == BloomToolbarAction.None) toolbar = ToolbarShortcut();
+                ActivateToolbar(toolbar);
+                if (State != Phase.Playing) return;
                 if (Player.PausePressed || ui.MousePressOnPause())
                 {
                     Pause();
@@ -223,7 +242,7 @@ namespace Bloom
             Elapsed = 0f;
             UnlockedThisRun = false;
             Gear.ResetRun();
-            InventorySelection = 0;
+            InventorySelection = -1;
             InventoryCell = Vector2Int.zero;
             CancelPacking();
         }
@@ -300,6 +319,8 @@ namespace Bloom
             inventoryReturnState = State;
             Pause();
             InventoryOnGrid = Gear.EquipmentCount > 0;
+            if (!InventoryOnGrid && !IsVisibleInventoryIndex(InventorySelection))
+                InventorySelection = StashIndexAt(0);
             State = Phase.Inventory;
         }
 
@@ -313,12 +334,49 @@ namespace Bloom
 
         internal void InspectInventory(int index)
         {
-            if (State == Phase.Inventory && index >= 0 && index < InventoryItemCount)
+            if (State == Phase.Inventory && IsVisibleInventoryIndex(index))
             {
                 InventorySelection = index;
                 InventoryOnGrid = false;
             }
         }
+
+        internal int StashIndexAt(int row)
+        {
+            if (row < 0) return -1;
+            for (int i = 0; i < InventoryItems.Length; i++)
+                if (Gear.IsStashed(InventoryItems[i]) && row-- == 0) return i;
+            return -1;
+        }
+
+        private bool IsVisibleInventoryIndex(int index) => index >= 0 && index < InventoryItems.Length &&
+            (index >= InventoryModuleCount && index < InventoryPouchIndex || Gear.IsStashed(InventoryItems[index]));
+
+        internal void ToggleInventorySection()
+        {
+            if (State != Phase.Inventory) return;
+            InventoryOnGrid = !InventoryOnGrid;
+            if (!InventoryOnGrid && !IsVisibleInventoryIndex(InventorySelection))
+            {
+                int firstStashed = StashIndexAt(0);
+                InventorySelection = firstStashed >= 0 ? firstStashed : InventoryModuleCount;
+            }
+        }
+
+        internal void MoveInventorySelection(int direction)
+        {
+            if (State != Phase.Inventory || InventoryOnGrid || direction == 0) return;
+            int stashCount = StashCount;
+            int count = stashCount + InventoryPouchIndex - InventoryModuleCount;
+            int row = 0;
+            while (row < count && SideIndexAt(row, stashCount) != InventorySelection) row++;
+            int next = row == count ? (direction > 0 ? 0 : count - 1) :
+                (row + (direction > 0 ? 1 : -1) + count) % count;
+            InspectInventory(SideIndexAt(next, stashCount));
+        }
+
+        private int SideIndexAt(int row, int stashCount) => row < stashCount
+            ? StashIndexAt(row) : InventoryModuleCount + row - stashCount;
 
         internal void ActivateInventoryItem()
         {
@@ -344,13 +402,13 @@ namespace Bloom
                 return;
             }
 
-            BloomItem item = InventoryItemAt(InventorySelection);
+            if (InventoryFocusedItem is not BloomItem item) return;
             if (item == BloomItem.AreaMap)
                 OpenMap();
+            else if (item == BloomItem.MiniMap)
+                ToggleMinimap();
             else if (item == BloomItem.Repair)
-            {
-                if (Gear.UseRepair()) sound.Play(BloomCue.Fuel);
-            }
+                UseRepair();
             else BeginPacking(item);
         }
 
@@ -442,15 +500,54 @@ namespace Bloom
                 return;
             }
 
-            if (Player.InventorySectionPressed) InventoryOnGrid = !InventoryOnGrid;
+            if (Player.InventorySectionPressed) ToggleInventorySection();
             if (Player.InventoryRotatePressed) RotateInventoryPlacement();
             var move = new Vector2Int(Player.MenuDirection, Player.InventoryVertical);
             if (move != Vector2Int.zero)
             {
                 if (InventoryOnGrid) MoveInventoryFocus(move);
-                else InspectInventory((InventorySelection + (move.y != 0 ? move.y : move.x) + InventoryItemCount) % InventoryItemCount);
+                else MoveInventorySelection(move.y != 0 ? move.y : move.x);
             }
             if (Player.ConfirmPressed) ActivateInventoryItem();
+        }
+
+        private BloomToolbarAction ToolbarShortcut()
+        {
+            if (Player.InventoryPressed) return BloomToolbarAction.Inventory;
+            if (Player.MapPressed) return BloomToolbarAction.AreaMap;
+            if (Player.MinimapPressed) return BloomToolbarAction.MiniMap;
+            return Player.RepairPressed ? BloomToolbarAction.Repair : BloomToolbarAction.None;
+        }
+
+        internal bool ActivateToolbar(BloomToolbarAction action)
+        {
+            if (State != Phase.Playing) return false;
+            switch (action)
+            {
+                case BloomToolbarAction.Repair: return UseRepair();
+                case BloomToolbarAction.MiniMap: return ToggleMinimap();
+                case BloomToolbarAction.AreaMap when Gear.HasAreaMap:
+                    OpenMap();
+                    return true;
+                case BloomToolbarAction.Inventory:
+                    OpenInventory();
+                    return true;
+                default: return false;
+            }
+        }
+
+        private bool ToggleMinimap()
+        {
+            if (!Gear.HasMiniMap || !Arena.IsStreetMap) return false;
+            MinimapVisible = !MinimapVisible;
+            return true;
+        }
+
+        private bool UseRepair()
+        {
+            if (!Gear.UseRepair()) return false;
+            sound.Play(BloomCue.Fuel);
+            return true;
         }
 
         private void MoveInventoryFocus(Vector2Int move)

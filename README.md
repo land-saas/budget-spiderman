@@ -21,7 +21,9 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Move a held module or bag patch | WASD, arrows, or mouse | Left stick or D-pad |
 | Rotate a held module or bag patch in inventory | R or right click | Y |
 | Switch backpack and stash focus | Tab | X |
-| Open or close the area map after unlocking it | M | LB |
+| Use a carried repair kit | 1 | D-pad down |
+| Show or hide the unlocked Minimap | 2 | D-pad up |
+| Open or close the unlocked Area Map | 3 or M | LB |
 | Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
 Aim and press grapple to fire the hook in that direction. In Crosswind, the hook catches wherever it reaches a house edge. It deals 1 damage to the first enemy it hits and can still latch on the same throw. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
@@ -30,15 +32,15 @@ Crosswind keeps its streets and landmarks between runs. Building frontages, acti
 
 Build speed on the rope and swing through enemies. A fast impact defeats regular enemies and damages tougher ones. The starting Hammer swings automatically when an enemy comes within reach. An equipped Shotgun aims at nearby enemies with a clear shot and reloads automatically after two shots by default. While holding the rope or carrying its momentum, attacks require a clear target in range. An aimed dash can also hit on contact. Enemy kills award XP immediately and show it as yellow dots.
 
-Ranged drones spot the player from a distance, hang back, and telegraph their shots. Explosive drones rush in and flash before detonating. Every 12 kills raises threat. Higher tiers bring more enemies, larger bodies, harder hits, and shorter recovery between attacks. Regular hits start at 8 HP, tracking drone shots at 6 HP, and explosive blasts at 16 HP. Player levels follow a separate XP curve that starts at 18 XP and grows by 50% per level up to 240 XP per level. A level-up can call a parachute drop nearby when the previous one has been collected. Once it lands, press **E** to open it and **E** again to collect the loot.
+Ranged drones spot the player from a distance, hang back, and telegraph their shots. Explosive drones rush in and flash before detonating. Every 8 kills raises threat. Waves grow from 8 active enemies at threat 1 to 22 at threat 4. Higher tiers also bring larger bodies, harder hits, and shorter recovery between attacks. Regular hits start at 8 HP, tracking drone shots at 6 HP, and explosive blasts at 16 HP. The yellow XP bar tracks a separate player level. It starts at 18 XP and grows by 60% per level up to 1,200 XP per level. A level-up can call a parachute drop nearby when the previous one has been collected. Once it lands, press **E** to open it and **E** again to collect the loot.
 
 Each enemy kill has a **5%** chance to drop **one fuel**. Move through the gold marker to collect it. Collect **10 fuel**, reach the Depot, and press **E** or **X** inside the extraction ring to win. Enemies enter from off-screen and keep coming until you board.
 
 Crosswind contains up to four seeded chests. Press **E** beside a chest to reveal its item, then press **E** again to take it. New modules pack into the backpack if they fit, and overflow goes to the stash. Matching parts upgrade to rank II.
 
-Carry up to three Repair Kits. Open **Inventory → Utilities → Repair Kit** and select **Use Repair** to restore up to 40 HP. Each level-up restores up to 20 HP. Healing stops at 100 HP.
+Carry up to three Repair Kits. Click **Repair** on the bottom toolbar or press **1** to restore up to 40 HP while playing. Each level-up restores up to 20 HP. At full health, the kit stays in your inventory.
 
-Open **Inventory** from the HUD or pause menu, or press **I**. Drag modules between the grid and stash, or use **Space / A** to lift and place them. Only packed modules grant bonuses. Modules that share an edge gain a link bonus for swing power, melee speed, or dash recharge. Repair kits and maps have their own utility slots. The backpack, ranks, and repair kits reset on a new run. The first successful extraction unlocks Heavy Strike for future runs.
+Open **Inventory** from the toolbar or pause menu, or press **I**. The stash shows collected, unpacked gear and pending bag patches. Drag modules between the grid and stash, or use **Space / A** to lift and place them. Only packed modules grant bonuses. Modules that share an edge gain a link bonus for swing power, melee speed, or dash recharge. Repair kits and maps have their own utility slots. The backpack, ranks, and repair kits reset on a new run. The first successful extraction unlocks Heavy Strike for future runs.
 
 Bag patches are rare gear drops. They wait in the stash one at a time. Lift one, rotate it, and attach it along an empty edge. The default backpack starts with nine slots, and each L-shaped patch adds three usable slots for the run.
 

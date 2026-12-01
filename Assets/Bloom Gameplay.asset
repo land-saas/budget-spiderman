@@ -61,11 +61,11 @@ MonoBehaviour:
     eliteHealth: 6
     wardenHealth: 38
     startingLevelExperience: 18
-    levelExperienceGrowth: 1.5
-    maximumLevelExperience: 240
-    killsPerThreat: 12
+    levelExperienceGrowth: 1.6
+    maximumLevelExperience: 1200
+    killsPerThreat: 8
     townSpawnIntervalMultiplier: 0.78
-    townExtraEnemies: 4
+    townExtraEnemies: 8
     townWaveGrowthPerThreat: 1.2
     enemySizePerThreat: 0.05
     enemyDamagePerThreat: 0.18

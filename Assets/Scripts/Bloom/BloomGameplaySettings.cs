@@ -149,14 +149,14 @@ namespace Bloom
 
             [Header("Player Level")]
             [SerializeField, Range(4, 60)] private int startingLevelExperience = 18;
-            [SerializeField, Range(1.1f, 2f)] private float levelExperienceGrowth = 1.5f;
-            [SerializeField, Range(60, 500)] private int maximumLevelExperience = 240;
+            [SerializeField, Range(1.1f, 2f)] private float levelExperienceGrowth = 1.6f;
+            [SerializeField, Range(60, 5000)] private int maximumLevelExperience = 1200;
 
             [Header("Threat and Crosswind Waves")]
             [SerializeField, Range(4, 40), Tooltip("Enemy kills required for each new threat tier.")]
-            private int killsPerThreat = 12;
+            private int killsPerThreat = 8;
             [SerializeField, Range(.25f, 2f)] private float townSpawnIntervalMultiplier = .78f;
-            [SerializeField, Range(0, 12)] private int townExtraEnemies = 4;
+            [SerializeField, Range(0, 12)] private int townExtraEnemies = 8;
             [FormerlySerializedAs("townWaveGrowthPerLevel"), SerializeField, Range(1f, 1.65f)]
             private float townWaveGrowthPerThreat = 1.20f;
             [SerializeField, Range(0f, .10f)] private float enemySizePerThreat = .05f;
@@ -230,7 +230,7 @@ namespace Bloom
             {
                 int start = Mathf.Clamp(startingLevelExperience, 4, 60);
                 float growth = Bounded(levelExperienceGrowth, 1.1f, 2f);
-                int cap = Mathf.Clamp(maximumLevelExperience, 60, 500);
+                int cap = Mathf.Clamp(maximumLevelExperience, 60, 5000);
                 return Mathf.CeilToInt(Mathf.Min(cap, start * Mathf.Pow(growth, Mathf.Max(0, level - 1))));
             }
             internal int KillsPerThreat => Mathf.Clamp(killsPerThreat, 4, 40);

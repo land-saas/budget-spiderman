@@ -310,6 +310,8 @@ namespace Bloom
             yield return CheckScavengedMeleeWeapons(swingSeed);
 
             yield return CheckMapTools(swingSeed);
+            yield return CheckUtilityToolbar(swingSeed);
+            yield return CheckOwnedStash(swingSeed);
 
             Debug.Log(failures == 0 ? "BLOOM_PLAYTEST_OK" : $"BLOOM_PLAYTEST_FAILED ({failures} checks)");
             AudioListener.pause = false;
@@ -538,7 +540,7 @@ namespace Bloom
                 "Enemy XP below the level threshold calls no airdrop");
             DefeatRisersForExperience(1);
             Vector2? landing = gear.LatestAirdropPosition;
-            Check(combat.Level == 2 && combat.ExperienceToNext == 27 && gear.AirdropCount == 1 && landing.HasValue &&
+            Check(combat.Level == 2 && combat.ExperienceToNext == 29 && gear.AirdropCount == 1 && landing.HasValue &&
                 !gear.LatestAirdropLanded && gear.Count == authoredCases,
                 "Earned level two calls exactly one descending crate without replacing any authored cases");
             if (landing is not Vector2 site) yield break;
@@ -594,7 +596,7 @@ namespace Bloom
                 "The revealed loot is visibly separated above the open crate");
             yield return Capture("Bloom-airdrop-open.png", playerZoom: 4.4f);
             DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
-            Check(combat.Level == 3 && combat.ExperienceToNext == 41 && gear.AirdropCount == 1 &&
+            Check(combat.Level == 3 && combat.ExperienceToNext == 47 && gear.AirdropCount == 1 &&
                 gear.LatestAirdropLanded && gear.LatestAirdropPosition == landing,
                 "Leveling again keeps only the unclaimed crate and rounds the next XP threshold up");
             StepStreet(Vector2.zero, site, interact: true);
@@ -605,6 +607,18 @@ namespace Bloom
             DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
             Check(combat.Level == 4 && gear.AirdropCount == 2 && !gear.LatestAirdropLanded,
                 "A later level calls a new crate after the first is claimed");
+            for (int level = 4; level < 8; level++)
+                DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
+            int previousXpThreshold = combat.ExperienceToNext;
+            Check(combat.Level == 8 && previousXpThreshold == 484,
+                "The exponential XP requirement grows past 240 by player level eight");
+            DefeatRisersForExperience(previousXpThreshold / 2);
+            Check(combat.Experience == 242 && combat.Level == 8,
+                "Partial progress toward a late level remains proportional to its larger XP threshold");
+            yield return Capture("Bloom-late-xp-bar.png");
+            DefeatRisersForExperience(previousXpThreshold - combat.Experience);
+            Check(combat.Level == 9 && combat.ExperienceToNext == 774,
+                "The next XP threshold continues to compound after a late level-up");
             game.StartRun(seed);
             Check(gear.AirdropCount == 0 && !gear.LatestAirdropPosition.HasValue && !gear.LatestAirdropLanded &&
                 AirdropSprite("Airdrop Crate") == null,
@@ -635,31 +649,34 @@ namespace Bloom
             var combat = game.Combat;
             int threatOneLimit = combat.ActiveEnemyLimitForTest;
             float threatOneInterval = combat.NextSpawnIntervalForTest;
-            DefeatRisersForExperience(11);
-            Check(combat.Threat == 1, "Eleven kills leave Crosswind at the starting threat");
+            DefeatRisersForExperience(7);
+            Check(combat.Threat == 1, "Seven kills leave Crosswind at the starting threat");
             DefeatRisersForExperience(1);
             int threatTwoLimit = combat.ActiveEnemyLimitForTest;
             float threatTwoInterval = combat.NextSpawnIntervalForTest;
-            Check(combat.Kills == 12 && combat.Level == 1 && combat.Threat == 2,
-                "Twelve kills advance threat independently of XP level");
+            Check(combat.Kills == 8 && combat.Level == 1 && combat.Threat == 2,
+                "Eight kills advance threat independently of XP level");
             yield return Capture("Bloom-threat-two.png");
-            DefeatRisersForExperience(6);
-            Check(combat.Level == 2 && combat.Threat == 2,
-                "An XP level-up between kill milestones does not raise threat");
-            DefeatRisersForExperience(6);
+            DefeatRisersForExperience(8);
             int threatThreeLimit = combat.ActiveEnemyLimitForTest;
             float threatThreeInterval = combat.NextSpawnIntervalForTest;
             // Divide out the base threat interval to isolate the additional per-tier multiplier.
             float normalizedOne = threatOneInterval / (3.23f - .24f);
             float normalizedTwo = threatTwoInterval / (3.23f - .48f);
             float normalizedThree = threatThreeInterval / (3.23f - .72f);
-            Check(combat.Kills == 24 && combat.Threat == 3 && threatOneLimit == 7 && threatTwoLimit == 10 && threatThreeLimit == 15 &&
+            Check(combat.Kills == 16 && combat.Threat == 3 && threatOneLimit == 8 && threatTwoLimit == 12 && threatThreeLimit == 17 &&
                 Mathf.Abs(normalizedOne / normalizedTwo - 1.2f) < .002f &&
                 Mathf.Abs(normalizedTwo / normalizedThree - 1.2f) < .002f,
                 "Crosswind waves compound the 20 percent per-threat growth in cadence and active count");
+            DefeatRisersForExperience(2);
+            Check(combat.Level == 2 && combat.Threat == 3,
+                "An XP level-up between kill milestones leaves threat at its current tier");
 
-            DefeatRisersForExperience(84 - combat.Kills);
-            Check(combat.Threat == 8 && combat.ActiveEnemyLimitForTest == 18 && Mathf.Abs(combat.NextSpawnIntervalForTest - .55f) < .001f,
+            DefeatRisersForExperience(24 - combat.Kills);
+            Check(combat.Threat == 4 && combat.ActiveEnemyLimitForTest == 22,
+                "Crosswind can reach its larger twenty-two-enemy cap by the fourth threat tier");
+            DefeatRisersForExperience(56 - combat.Kills);
+            Check(combat.Threat == 8 && combat.ActiveEnemyLimitForTest == 22 && Mathf.Abs(combat.NextSpawnIntervalForTest - .55f) < .001f,
                 "High-threat waves respect the tier and active-enemy caps and minimum spawn interval");
 
             game.StartRun(seed);
@@ -675,7 +692,7 @@ namespace Bloom
                 "Exploring another district and waiting 48 seconds without kills leaves threat unchanged");
 
             var first = MeasureFirstWaveInterval(seed, 0);
-            var third = MeasureFirstWaveInterval(seed, 24);
+            var third = MeasureFirstWaveInterval(seed, 16);
             Check(Mathf.Abs(first.Interval - threatOneInterval) < .05f && Mathf.Abs(third.Interval - threatThreeInterval) < .05f &&
                 third.Interval < first.Interval,
                 "Actual offscreen spawns arrive faster at higher threat, matching the scheduled intervals");
@@ -734,7 +751,7 @@ namespace Bloom
             combat.Step(Tick, hidden, melee: null);
             Check(player.Health == player.MaxHealth, "At threat one a zombie cannot hit across the size comparison gap");
 
-            DefeatRisersForExperience(84);
+            DefeatRisersForExperience(56);
             player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
             combat.Step(Tick, hidden, melee: null);
             combat.Render();
@@ -759,7 +776,7 @@ namespace Bloom
             Check(player.Health == player.MaxHealth - 8, "A starting zombie contact deals 8 HP");
 
             var startingShot = MeasureTrackingDrone(seed, 0, hidden);
-            var lateShot = MeasureTrackingDrone(seed, 84, hidden);
+            var lateShot = MeasureTrackingDrone(seed, 56, hidden);
             Check(startingShot.Damage == 6 && lateShot.Damage == 14,
                 "Live tracking projectiles increase from 6 to 14 HP as threat rises");
             Check(startingShot.Interval > 0f && lateShot.Interval > 0f &&
@@ -767,7 +784,7 @@ namespace Bloom
                 "Tracking drones repeat their attacks sooner as threat rises");
 
             var startingBlast = MeasureRushDrone(seed, 0, hidden);
-            var lateBlast = MeasureRushDrone(seed, 84, hidden);
+            var lateBlast = MeasureRushDrone(seed, 56, hidden);
             Check(startingBlast.Damage == 16 && lateBlast.Damage == 36,
                 "Live rush drone blasts increase from 16 to 36 HP as threat rises");
             Check(startingBlast.Fuse > .5f && Mathf.Abs(startingBlast.Fuse - lateBlast.Fuse) < Tick * 1.5f,
@@ -2523,6 +2540,13 @@ namespace Bloom
             game.OpenMap();
             Check(!gear.HasMiniMap && !gear.HasAreaMap && game.State == BloomGame.Phase.Playing,
                 "A new pilot has neither map tool and cannot open the area map");
+            bool usedLockedMap = game.ActivateToolbar(BloomToolbarAction.AreaMap);
+            bool usedLockedMinimap = game.ActivateToolbar(BloomToolbarAction.MiniMap);
+            bool usedMissingRepair = game.ActivateToolbar(BloomToolbarAction.Repair);
+            Check(!usedLockedMap && !usedLockedMinimap && !usedMissingRepair && game.State == BloomGame.Phase.Playing,
+                "Toolbar shortcuts leave unavailable utilities inactive");
+            CheckToolbarTargets("Only the inventory button has a toolbar target before any utility is collected",
+                BloomToolbarAction.Inventory);
             if (game.State != BloomGame.Phase.Playing) yield break;
 
             for (int i = 0; i < 2; i++)
@@ -2598,6 +2622,114 @@ namespace Bloom
             game.CloseMap();
             Check(game.State == BloomGame.Phase.Inventory && game.InventorySelection == mapCard,
                 "Closing the area map returns to the selected inventory card");
+            game.CloseInventory();
+        }
+
+        private IEnumerator CheckUtilityToolbar(int seed)
+        {
+            game.StartRun(seed);
+            var gear = game.Gear;
+            var player = game.Player;
+            gear.BuildTestCases(BloomItem.Repair, BloomItem.Repair);
+            OpenGearCase(0);
+            OpenGearCase(1);
+            CheckToolbarTargets("Collected utilities and inventory all occupy clickable bottom toolbar slots",
+                BloomToolbarAction.Repair, BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap, BloomToolbarAction.Inventory);
+
+            bool repairAtFullHealth = game.ActivateToolbar(BloomToolbarAction.Repair);
+            Check(!repairAtFullHealth && gear.RepairKits == 2 && player.Health == player.MaxHealth,
+                "Using the repair shortcut at full health preserves both kits");
+
+            player.EnterStop(player.Position, 43, game.Arena.Floor, streetMap: true);
+            bool repaired = game.ActivateToolbar(BloomToolbarAction.Repair);
+            Check(repaired && gear.RepairKits == 1 && player.Health == 83 && game.State == BloomGame.Phase.Playing,
+                "A repair shortcut heals forty HP and uses one kit during active play");
+            yield return Capture("Bloom-utility-toolbar.png");
+
+            bool visibleBefore = game.MinimapVisible;
+            bool toggledOffOrOn = game.ActivateToolbar(BloomToolbarAction.MiniMap);
+            bool changed = game.MinimapVisible != visibleBefore;
+            bool restored = game.ActivateToolbar(BloomToolbarAction.MiniMap);
+            Check(toggledOffOrOn && changed && restored && game.MinimapVisible == visibleBefore &&
+                gear.HasMiniMap && game.State == BloomGame.Phase.Playing,
+                "The minimap shortcut toggles its HUD visibility and retains its permanent unlock");
+
+            bool openedAreaMap = game.ActivateToolbar(BloomToolbarAction.AreaMap);
+            Check(openedAreaMap && game.State == BloomGame.Phase.Map,
+                "The area map shortcut opens the unlocked map");
+            game.CloseMap();
+            player.EnterStop(player.Position, 55, game.Arena.Floor, streetMap: true);
+            bool usedLastKit = game.ActivateToolbar(BloomToolbarAction.Repair);
+            Check(usedLastKit && gear.RepairKits == 0 && player.Health == 95,
+                "Using the last stored repair kit clears the toolbar slot");
+            CheckToolbarTargets("The toolbar removes the depleted repair target and keeps the other utilities clickable",
+                BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap, BloomToolbarAction.Inventory);
+        }
+
+        private void CheckToolbarTargets(string description, params BloomToolbarAction[] visible)
+        {
+            var hud = game.InterfaceForTest;
+            float scale = Mathf.Min(Screen.width / 1280f, Screen.height / 780f);
+            bool matches = hud.ToolbarActionAt(Vector2.zero) == BloomToolbarAction.None;
+            foreach (var action in new[] { BloomToolbarAction.Repair, BloomToolbarAction.MiniMap,
+                BloomToolbarAction.AreaMap, BloomToolbarAction.Inventory })
+            {
+                Rect bounds = hud.ToolbarBounds(action);
+                if (Array.IndexOf(visible, action) < 0)
+                {
+                    matches &= bounds.width == 0f;
+                    continue;
+                }
+
+                var pointer = new Vector2(bounds.center.x * scale, Screen.height - bounds.center.y * scale);
+                matches &= bounds.width > 0f && bounds.yMax * scale <= Screen.height &&
+                    Screen.height / scale - bounds.yMin < 75f && hud.ToolbarActionAt(pointer) == action;
+            }
+            Check(matches, description);
+        }
+
+        private IEnumerator CheckOwnedStash(int seed)
+        {
+            game.StartRun(seed);
+            var gear = game.Gear;
+            bool openedInventory = game.ActivateToolbar(BloomToolbarAction.Inventory);
+            Check(openedInventory && game.State == BloomGame.Phase.Inventory && game.StashCount == 0 &&
+                game.InventoryFocusedItem == null, "A new backpack opens with an empty stash and no missing item selected");
+            yield return Capture("Bloom-empty-stash.png");
+            game.CloseInventory();
+
+            gear.BuildTestCases(BloomItem.Reel, BloomItem.Crowbar, BloomItem.Pouch);
+            for (int i = 0; i < gear.Count; i++) OpenGearCase(i);
+            Check(gear.IsEquipped(BloomItem.Reel) && !gear.IsStashed(BloomItem.Reel) &&
+                !gear.IsStashed(BloomItem.FireAxe) && gear.IsStashed(BloomItem.Crowbar) &&
+                gear.IsStashed(BloomItem.Pouch) && game.StashCount == 2 &&
+                BloomGame.InventoryItemAt(game.StashIndexAt(0)) == BloomItem.Crowbar &&
+                BloomGame.InventoryItemAt(game.StashIndexAt(1)) == BloomItem.Pouch,
+                "The stash shows only the carried Crowbar and unused bag patch while the packed Reel stays on the grid");
+            game.OpenInventory();
+            game.InspectInventory(BloomGame.InventoryIndexOf(BloomItem.Crowbar));
+            game.MoveInventorySelection(1);
+            bool movesToPatch = game.InventoryFocusedItem == BloomItem.Pouch;
+            game.MoveInventorySelection(-1);
+            Check(movesToPatch && game.InventoryFocusedItem == BloomItem.Crowbar,
+                "Keyboard and controller selection move directly between visible stash rows");
+            yield return Capture("Bloom-owned-stash.png");
+
+            bool packed = game.BeginPacking(BloomItem.Crowbar) && game.DropInventoryAt(new Vector2Int(0, 2));
+            game.ToggleInventorySection();
+            Check(packed && game.StashCount == 1 && game.InventoryFocusedItem == BloomItem.Pouch &&
+                !gear.IsStashed(BloomItem.Crowbar),
+                "Packing removes the weapon from the stash and pane focus skips its hidden row");
+
+            bool stashedAgain = game.BeginPacking(BloomItem.Crowbar) && game.StashHeldItem();
+            Check(stashedAgain && gear.IsStashed(BloomItem.Crowbar) && game.StashCount == 2 &&
+                game.InventoryFocusedItem == BloomItem.Crowbar,
+                "Putting a weapon back restores its visible stash row and focus");
+
+            bool attached = game.BeginPacking(BloomItem.Pouch) &&
+                gear.TryFindPouchPlacement(out Vector2Int patchCell, out _) && game.DropInventoryAt(patchCell);
+            Check(attached && gear.Pouches == 0 && game.StashCount == 1 && !gear.IsStashed(BloomItem.Pouch),
+                "Attaching a bag patch removes its row from the stash");
             game.CloseInventory();
         }
 
