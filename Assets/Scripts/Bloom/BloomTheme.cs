@@ -8,7 +8,8 @@ namespace Bloom
         Player, Grip, Riser, Skimmer, EliteRiser, EliteSkimmer, Warden,
         HostileShot, Melee, Telegraph, Impact, Fuel, ClosedCase, OpenCase,
         Repair, Reel, Coil, Capacitor, Transport, BoardingZone, Ground,
-        Boundary, Divider, Rope, AimMarker, MiniMap, AreaMap, BagPatch, Shotgun, Hammer
+        Boundary, Divider, Rope, AimMarker, MiniMap, AreaMap, BagPatch, Shotgun, Hammer,
+        RangedDrone, ExplosiveDrone
     }
 
     internal enum BloomPrimitive { Circle, Square, Ring, Capsule, Arc }
@@ -71,6 +72,24 @@ namespace Bloom
         [SerializeField, Tooltip("Use imported local art for repair kits when available.")]
         private bool useLocalRepairSprite = true;
 
+        [Header("Weapon effects")]
+        [SerializeField, Tooltip("Ordered Shotgun flash frames. Use a left-center pivot so each frame starts at the muzzle.")]
+        private Sprite[] shotgunMuzzleFrames = Array.Empty<Sprite>();
+
+        [Header("Drone animation")]
+        [SerializeField, Tooltip("Looping rotor frames shared by both Drone enemies.")]
+        private Sprite[] droneRotorFrames = Array.Empty<Sprite>();
+        [SerializeField, Tooltip("Drone breakup frames in playback order.")]
+        private Sprite[] droneDeathFrames = Array.Empty<Sprite>();
+
+        [Header("Airdrop animation")]
+        [SerializeField, Tooltip("Looping parachute frames. Set the pivot at the ends of the chute lines.")]
+        private Sprite[] airdropCanopyFrames = Array.Empty<Sprite>();
+        [SerializeField, Tooltip("Parachute collapse frames in playback order. Keep the same pivot as the canopy frames.")]
+        private Sprite[] airdropCollapseFrames = Array.Empty<Sprite>();
+        [SerializeField, Tooltip("Crate frames in closed-to-open playback order.")]
+        private Sprite[] airdropCrateFrames = Array.Empty<Sprite>();
+
         [Header("World placeholders")]
         [SerializeField] private BloomVisualStyle[] visuals = DefaultStyles();
 
@@ -88,6 +107,12 @@ namespace Bloom
         internal Color Overlay => overlay;
         internal BloomBackpackPalette BackpackPalette => backpackPalette;
         internal bool UseLocalRepairSprite => useLocalRepairSprite;
+        internal Sprite[] ShotgunMuzzleFrames => shotgunMuzzleFrames;
+        internal Sprite[] DroneRotorFrames => droneRotorFrames;
+        internal Sprite[] DroneDeathFrames => droneDeathFrames;
+        internal Sprite[] AirdropCanopyFrames => airdropCanopyFrames;
+        internal Sprite[] AirdropCollapseFrames => airdropCollapseFrames;
+        internal Sprite[] AirdropCrateFrames => airdropCrateFrames;
 
         internal Color GetColor(BloomVisualKind kind) => GetStyle(kind).Color;
 
@@ -145,7 +170,9 @@ namespace Bloom
                 Style(BloomVisualKind.AreaMap, BloomPrimitive.Square, 0xCFDF8B),
                 Style(BloomVisualKind.BagPatch, BloomPrimitive.Square, 0x80C9CA),
                 Style(BloomVisualKind.Shotgun, BloomPrimitive.Square, 0xE6B388),
-                Style(BloomVisualKind.Hammer, BloomPrimitive.Square, 0xCFDEF0)
+                Style(BloomVisualKind.Hammer, BloomPrimitive.Square, 0xCFDEF0),
+                Style(BloomVisualKind.RangedDrone, BloomPrimitive.Square, 0x73DFF1),
+                Style(BloomVisualKind.ExplosiveDrone, BloomPrimitive.Square, 0xFF9567)
             };
         }
 

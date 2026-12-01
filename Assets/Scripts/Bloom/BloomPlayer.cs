@@ -20,6 +20,8 @@ namespace Bloom
 
         private readonly Transform model;
         private readonly BloomShape capsule, heldHammer, heldShotgun;
+        private readonly SpriteRenderer shotgunMuzzle;
+        private readonly Sprite[] shotgunMuzzleFrames;
         private readonly BloomShape rope;
         private readonly Transform ropeTip;
         private readonly BloomTheme theme;
@@ -49,6 +51,7 @@ namespace Bloom
         internal Vector2 PreviousPosition { get; private set; }
         internal Vector2 Velocity { get; private set; }
         internal Vector2 Aim { get; private set; } = Vector2.right;
+        internal Vector2? ShotgunMuzzlePosition { get; private set; }
         internal Vector2? CurrentAnchor { get; private set; }
         internal bool RopeInFlight { get; private set; }
         internal Vector2 RopeTipPosition { get; private set; }
@@ -114,6 +117,12 @@ namespace Bloom
                 Vector2.zero, Vector2.one * .93f, 44);
             heldShotgun = paint.Placeholder(model, "Equipped Shotgun", BloomVisualKind.Shotgun,
                 Vector2.zero, Vector2.one * 1.42f, 45);
+            shotgunMuzzleFrames = theme.ShotgunMuzzleFrames;
+            if (shotgunMuzzleFrames is { Length: > 0 })
+            {
+                shotgunMuzzle = paint.Group(model, "Shotgun Muzzle Flash").gameObject.AddComponent<SpriteRenderer>();
+                shotgunMuzzle.sortingOrder = 47;
+            }
             hammerScale = heldHammer.transform.localScale;
             shotgunScale = heldShotgun.transform.localScale;
             PresentWeapons(false, false);
@@ -1149,37 +1158,112 @@ namespace Bloom
             }
         }
 
-        internal void PresentWeapons(bool hammerEquipped, bool shotgunEquipped)
+        internal void PresentWeapons(bool hammerEquipped, bool shotgunEquipped,
+            (Vector2 Direction, float Progress, bool Heavy) strike = default,
+            (Vector2 Direction, float Recoil, float AimBlend, float Reload) shot = default)
         {
             heldHammer.enabled = hammerEquipped;
             heldShotgun.enabled = shotgunEquipped;
+            ShotgunMuzzlePosition = null;
+            if (shotgunMuzzle != null) shotgunMuzzle.enabled = shotgunEquipped && shot.Recoil > 0f;
             if (!hammerEquipped && !shotgunEquipped) return;
 
             // Vertical aiming keeps the last horizontal orientation to avoid flicker around the axis.
             if (Mathf.Abs(Aim.x) > .04f) weaponFacing = Mathf.Sign(Aim.x);
             Vector2 bodyCenter = capsule.transform.localPosition;
-            Vector2 above = new Vector2(-Aim.y, Aim.x) * weaponFacing;
+            Vector2 above = Perpendicular(Aim) * weaponFacing;
             if (hammerEquipped)
             {
-                Vector2 direction = shotgunEquipped ? (Aim + above * .59f).normalized : Aim;
-                Vector2 hand = bodyCenter + direction * .59f;
+                Vector2 idle = shotgunEquipped ? (Aim + above * .59f).normalized : Aim;
+                Vector2 direction = idle;
+                float extension = 0f;
+                float facing = weaponFacing;
+                if (strike.Direction != Vector2.zero && strike.Progress < 1f)
+                {
+                    facing = FacingForWeapon(strike.Direction);
+                    var (angle, reach, settle) = HammerStroke(strike.Progress, strike.Heavy);
+                    direction = TurnWeapon(strike.Direction, angle * facing);
+                    direction = TurnWeapon(direction, Vector2.SignedAngle(direction, idle) * settle);
+                    extension = reach;
+                }
+                Vector2 hand = bodyCenter + direction * (.59f + extension);
                 if (shotgunEquipped) hand += above * .22f;
-                PoseWeapon(heldHammer.transform, hammerScale, hand, direction, 1f);
+                PoseWeapon(heldHammer.transform, hammerScale, hand, direction, 1f, facing);
             }
             if (shotgunEquipped)
             {
-                Vector2 hand = bodyCenter + Aim * (hammerEquipped ? .96f : 1.05f);
-                if (hammerEquipped) hand -= above * .22f;
-                PoseWeapon(heldShotgun.transform, shotgunScale, hand, Aim, hammerEquipped ? .90f : 1f);
+                float recoil = Mathf.SmoothStep(0f, 1f, shot.Recoil);
+                float reload = Mathf.Max(0f, Mathf.Sin(shot.Reload * Mathf.PI)) * (1f - recoil);
+                float aimBlend = Mathf.SmoothStep(0f, 1f, shot.AimBlend);
+                Vector2 heading = TurnWeapon(Aim, Vector2.SignedAngle(Aim, shot.Direction) * aimBlend);
+                float facing = FacingForWeapon(heading);
+                Vector2 side = Perpendicular(heading) * facing;
+                Vector2 direction = (heading + side * (.29f * recoil - .72f * reload)).normalized;
+                float gripReach = (hammerEquipped ? .96f : 1.05f) - .39f * recoil - .24f * reload;
+                float gripHeight = (hammerEquipped ? -.22f : 0f) + .11f * recoil - .17f * reload;
+                Vector2 hand = bodyCenter + heading * gripReach + side * gripHeight;
+                float size = hammerEquipped ? .90f : 1f;
+                PoseWeapon(heldShotgun.transform, shotgunScale, hand, direction, size, facing);
+                Vector2 muzzle = hand + direction * (.70f * size) + Perpendicular(direction) * (.065f * size * facing);
+                ShotgunMuzzlePosition = model.TransformPoint(muzzle);
+                if (shotgunMuzzle != null && shotgunMuzzle.enabled)
+                {
+                    float progress = Mathf.Clamp01(1f - shot.Recoil);
+                    int frame = Mathf.Min(shotgunMuzzleFrames.Length - 1, (int)(progress * shotgunMuzzleFrames.Length));
+                    shotgunMuzzle.sprite = shotgunMuzzleFrames[frame];
+                    shotgunMuzzle.transform.localPosition = muzzle;
+                    shotgunMuzzle.transform.localRotation = heldShotgun.transform.localRotation;
+                }
             }
         }
 
-        private void PoseWeapon(Transform weapon, Vector3 scale, Vector2 hand, Vector2 direction, float size)
+        private static (float Angle, float Reach, float Settle) HammerStroke(float progress, bool heavy)
+        {
+            float windupEnd = heavy ? .21f : .16f;
+            float contact = heavy ? .43f : .38f;
+            float followThroughEnd = heavy ? .68f : .59f;
+            float windupAngle = heavy ? -94f : -62f;
+            float followThroughAngle = heavy ? 104f : 62f;
+            float drawBack = heavy ? -.16f : -.09f;
+            float contactReach = heavy ? .32f : .22f;
+            float followThroughReach = heavy ? .39f : .25f;
+
+            if (progress < windupEnd)
+            {
+                float windup = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, windupEnd, progress));
+                return (Mathf.Lerp(heavy ? -45f : -32f, windupAngle, windup), drawBack * windup, 0f);
+            }
+            if (progress < contact)
+            {
+                float swing = Mathf.InverseLerp(windupEnd, contact, progress);
+                swing = Mathf.Lerp(swing, swing * swing, .64f);
+                return (Mathf.Lerp(windupAngle, 0f, swing), Mathf.Lerp(drawBack, contactReach, swing), 0f);
+            }
+            if (progress < followThroughEnd)
+            {
+                float follow = Mathf.InverseLerp(contact, followThroughEnd, progress);
+                follow = 1f - (1f - follow) * (1f - follow);
+                return (followThroughAngle * follow, Mathf.Lerp(contactReach, followThroughReach, follow), 0f);
+            }
+            float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(followThroughEnd, 1f, progress));
+            return (followThroughAngle, followThroughReach * (1f - settle), settle);
+        }
+
+        private float FacingForWeapon(Vector2 heading) => Mathf.Abs(heading.x) > .04f ? Mathf.Sign(heading.x) : weaponFacing;
+
+        private static Vector2 TurnWeapon(Vector2 heading, float degrees)
+        {
+            float angle = degrees * Mathf.Deg2Rad;
+            return heading * Mathf.Cos(angle) + Perpendicular(heading) * Mathf.Sin(angle);
+        }
+
+        private static void PoseWeapon(Transform weapon, Vector3 scale, Vector2 hand, Vector2 direction, float size,
+            float facing)
         {
             weapon.localPosition = hand;
             weapon.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
             // The sprites point along local +X. Reflecting Y keeps them upright when aimed left.
-            weapon.localScale = new Vector3(scale.x * size, scale.y * size * weaponFacing, scale.z);
+            weapon.localScale = new Vector3(scale.x * size, scale.y * size * facing, scale.z);
         }
 
     }

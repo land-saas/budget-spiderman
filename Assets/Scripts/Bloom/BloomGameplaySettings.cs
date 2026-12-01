@@ -145,6 +145,20 @@ namespace Bloom
             [SerializeField, Range(1, 60)] private int eliteHealth = 6;
             [SerializeField, Range(1, 200)] private int wardenHealth = 38;
 
+            [Header("Crosswind Waves")]
+            [SerializeField, Range(.25f, 2f)] private float townSpawnIntervalMultiplier = .78f;
+            [SerializeField, Range(0, 12)] private int townExtraEnemies = 4;
+            [SerializeField, Range(1f, 1.65f)] private float townWaveGrowthPerLevel = 1.20f;
+
+            [Header("Drones")]
+            [SerializeField, Range(2f, 28f)] private float droneSightRange = 16f;
+            [SerializeField, Range(1f, 24f)] private float droneAttackRange = 13f;
+            [SerializeField, Range(1, MaxConfigurableHealth)] private int droneShotDamage = 12;
+            [SerializeField, Range(.5f, 5f)] private float droneShotRecovery = 2.25f;
+            [SerializeField, Range(.2f, 2f)] private float explosiveDroneFuse = .62f;
+            [SerializeField, Range(.8f, 5f)] private float explosiveDroneBlastRadius = 2.6f;
+            [SerializeField, Range(1, MaxConfigurableHealth)] private int explosiveDroneBlastDamage = 30;
+
             [Header("Grapple")]
             [SerializeField, Range(0, 30), Tooltip("Damage to the first enemy touched by a flying hook. Set to 0 to disable.")]
             private int hookDamage = 1;
@@ -173,6 +187,13 @@ namespace Bloom
             [SerializeField, Range(.08f, 3f)] private float heavyRecovery = .56f;
             [SerializeField, Range(10f, 125f)] private float meleeHalfArcDegrees = 75f;
 
+            [Header("Shotgun")]
+            [SerializeField, Range(1, 12)] private int shotgunCapacity = 2;
+            [SerializeField, Range(.15f, 3f)] private float shotgunInterval = .75f;
+            [SerializeField, Range(.15f, 3f)] private float shotgunRankTwoInterval = .62f;
+            [SerializeField, Range(.25f, 6f)] private float shotgunReload = 1.7f;
+            [SerializeField, Range(.25f, 6f)] private float shotgunRankTwoReload = 1.4f;
+
             internal float SpawnIntervalMultiplier => Bounded(spawnIntervalMultiplier, .25f, 4f);
             internal float TownOpeningDelay => Bounded(townOpeningDelay, 0f, 30f);
             internal float WardenArrivalDelay => Bounded(wardenArrivalDelay, 0f, 30f);
@@ -180,6 +201,16 @@ namespace Bloom
             internal int RegularHealth => Mathf.Clamp(regularHealth, 1, 30);
             internal int EliteHealth => Mathf.Clamp(eliteHealth, 1, 60);
             internal int WardenHealth => Mathf.Clamp(wardenHealth, 1, 200);
+            internal float TownSpawnIntervalMultiplier => Bounded(townSpawnIntervalMultiplier, .25f, 2f);
+            internal int TownMaximumEnemies => Mathf.Min(24, MaximumEnemies + Mathf.Clamp(townExtraEnemies, 0, 12));
+            internal float TownWaveGrowthPerLevel => Bounded(townWaveGrowthPerLevel, 1f, 1.65f);
+            internal float DroneSightRange => Bounded(droneSightRange, 2f, 28f);
+            internal float DroneAttackRange => Mathf.Min(DroneSightRange, Bounded(droneAttackRange, 1f, 24f));
+            internal int DroneShotDamage => Mathf.Clamp(droneShotDamage, 1, MaxConfigurableHealth);
+            internal float DroneShotRecovery => Bounded(droneShotRecovery, .5f, 5f);
+            internal float ExplosiveDroneFuse => Bounded(explosiveDroneFuse, .2f, 2f);
+            internal float ExplosiveDroneBlastRadius => Bounded(explosiveDroneBlastRadius, .8f, 5f);
+            internal int ExplosiveDroneBlastDamage => Mathf.Clamp(explosiveDroneBlastDamage, 1, MaxConfigurableHealth);
             internal int HookDamage => Mathf.Clamp(hookDamage, 0, 30);
             internal int MaximumHealth => Mathf.Clamp(maximumHealth, 1, MaxConfigurableHealth);
             internal int ContactDamage => Mathf.Clamp(contactDamage, 0, MaxConfigurableHealth);
@@ -195,6 +226,9 @@ namespace Bloom
             internal float LightRecovery => Bounded(lightRecovery, .08f, 3f);
             internal float HeavyRecovery => Bounded(heavyRecovery, .08f, 3f);
             internal float MeleeArcCosine => Mathf.Cos(Bounded(meleeHalfArcDegrees, 10f, 125f) * Mathf.Deg2Rad);
+            internal int ShotgunCapacity => Mathf.Clamp(shotgunCapacity, 1, 12);
+            internal float ShotgunInterval(int rank) => Bounded(rank > 1 ? shotgunRankTwoInterval : shotgunInterval, .15f, 3f);
+            internal float ShotgunReload(int rank) => Bounded(rank > 1 ? shotgunRankTwoReload : shotgunReload, .25f, 6f);
 
             public void OnBeforeSerialize() { }
 

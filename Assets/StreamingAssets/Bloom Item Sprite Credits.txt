@@ -29,3 +29,25 @@ https://ipixl.itch.io/pixel-art-items-part-1
 When the supplied sheet is imported locally, Bloom crops one red medical item
 from items_7.png for the repair kit. Its original colors are preserved. The
 creator's page describes the terms for using that pack.
+
+Pixel Art Drone by RUOK (2025)
+https://opengameart.org/content/pixel-art-drone
+Creative Commons Zero 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Bloom uses the rotor and death frames from drone.png and droneexplode.png.
+The two enemy variants use different tints and attack poses.
+
+pixel parachute anim by knik1985 (2022)
+https://opengameart.org/content/pixel-parachute-anim
+Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+
+Bloom slices the animation and uses its descent and collapse poses for supply drops.
+
+16x16 boxes, crates, chests by Kutejnikov (2020)
+https://opengameart.org/content/16x16-boxes-crates-chests
+Creative Commons Zero 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Bloom slices the blue chest sprite and adapts it into opening and open poses.

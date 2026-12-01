@@ -136,7 +136,7 @@ namespace Bloom
             Hint(controller ? "STICKS" : "WASD", controller ? "Move / Aim" : "Move", x, foot + 21, 145);
             Hint(controller ? "HOLD RT" : "HOLD LMB", "Grapple", x + 151, foot + 21, 160);
             Hint(controller ? "A" : "SPACE", "Dash", x + 319, foot + 21, 100);
-            Hint(controller ? "Y" : "F / RMB", "Attack", x + 424, foot + 21, 136);
+            Hint("AUTO", "Weapons", x + 424, foot + 21, 136);
         }
 
         private static void Stroke(Vector2 from, Vector2 to, float stroke, Color color)
@@ -177,7 +177,7 @@ namespace Bloom
             Text("THREAT " + combat.Threat, left + 95, 76, 168, 24, 15, combat.Threat >= 3 ? Alarm : Dim,
                 FontStyle.Bold, TextAnchor.MiddleRight);
             if (hasPassives) InstalledGear(left, 111f);
-            DrawWeaponHud(left, handY, player.ControllerActive);
+            DrawWeaponHud(left, handY);
 
             Rect pause = PauseBounds(width);
             bool pauseHover = pause.Contains(Event.current.mousePosition) && game.State == BloomGame.Phase.Playing;
@@ -210,7 +210,7 @@ namespace Bloom
                     BloomCue.Boss => "WARDEN INBOUND",
                     BloomCue.MiniMapUnlocked => "MINIMAP UNLOCKED",
                     BloomCue.AreaMapUnlocked => "AREA MAP UNLOCKED",
-                    _ => "WEAPON UPGRADED"
+                    _ => street ? "AIRDROP INBOUND" : "LEVEL UP"
                 };
                 var color = game.Announcement == BloomCue.Boss ? Alarm : game.Theme.Accent;
                 color.a = game.AnnouncementOpacity;
@@ -235,25 +235,31 @@ namespace Bloom
                 Status($"NEED {combat.FuelRequired - combat.Fuel} MORE FUEL", Dim);
         }
 
-        private void DrawWeaponHud(float x, float y, bool controller)
+        private void DrawWeaponHud(float x, float y)
         {
             bool hasHammer = game.Gear.HasHammer;
             if (hasHammer)
             {
                 var icon = new Vector2(x + 9f, y + 10f);
                 if (!DrawItemSprite(BloomItem.Hammer, icon, 18f, 1f)) Circle(icon.x, icon.y, 8.5f, Dim, true);
-                Text(controller ? "Y  Hammer" : "F  Hammer", x + 23f, y, 103, 20, 13, Dim, FontStyle.Bold);
+                Text("Hammer", x + 23f, y, 103, 20, 13, game.Theme.Text, FontStyle.Bold);
             }
             if (game.Gear.OffHand is not BloomItem item) return;
 
             var combat = game.Combat;
-            Color ready = combat.ShotgunReady ? game.Theme.Accent : Dim;
+            Color ready = combat.ShotgunReloading ? game.Theme.Reward : game.Theme.Accent;
             float shotgunX = hasHammer ? x + 133f : x;
-            string trigger = hasHammer ? (controller ? "LT" : "Q") : (controller ? "Y / LT" : "RMB / F / Q");
+            float labelX = shotgunX + 24f;
             DrawItemSprite(item, new Vector2(shotgunX + 9f, y + 10f), 19f, 1f);
-            Text($"{trigger}  Shotgun", shotgunX + 24f, y, hasHammer ? 103f : 215f, 20, 13, ready, FontStyle.Bold);
-            Rule(shotgunX + 24f, y + 22f, 103, 4, Guide);
-            Rule(shotgunX + 24f, y + 22f, 103 * combat.ShotgunCharge, 4, ready);
+            Text("Shotgun", labelX, y, 69f, 20, 13, game.Theme.Text, FontStyle.Bold);
+            Text($"{combat.ShotgunAmmo}/{combat.ShotgunCapacity}", labelX + 69f, y, 42f, 20, 12, ready,
+                FontStyle.Bold, TextAnchor.MiddleRight);
+            if (combat.ShotgunReloading)
+            {
+                Text("Reloading", labelX, y + 16f, 105f, 16f, 11, ready);
+                Rule(labelX, y + 33f, 111f, 3f, Guide);
+                Rule(labelX, y + 33f, 111f * combat.ShotgunReloadProgress, 3f, ready);
+            }
         }
 
         private void SuitHealth(float x, float y, float barWidth)
@@ -810,13 +816,12 @@ namespace Bloom
                 return $"Restores up to {game.Player.RepairHealing} HP";
             if (item == BloomItem.Shotgun)
             {
-                string trigger = game.Player.ControllerActive ? "LT" : "Q";
                 int shotgunRank = gear.OwnedRank(item);
                 string upgrade = shotgunRank == 2 ? "  •  +1 damage on hit" : "";
                 int hands = gear.HandCost(item);
                 string grip = hands == 1 ? "1 hand" : $"{hands} hands";
-                string use = !gear.HasShotgun && shotgunRank > 0 ? "Pack to equip" : $"{trigger} fire";
-                return $"{grip}  •  {use}  •  {BloomCombat.ShotgunRecovery(shotgunRank):0.00}s recovery{upgrade}";
+                string use = !gear.HasShotgun && shotgunRank > 0 ? "Pack to equip" : "Auto-fire";
+                return $"{grip}  •  {use}  •  {game.Combat.ShotgunCapacity} shells{upgrade}";
             }
             if (!IsModule(item)) return BloomGear.Description(item);
 
@@ -1037,6 +1042,13 @@ namespace Bloom
                     Vector2 pod = MapPoint(position, map);
                     Circle(pod.x, pod.y, detailed ? 10 : 5, game.Gear.MarkerAt(i), true);
                 }
+            foreach (Vector2 position in game.Gear.AirdropMarkers)
+            {
+                Vector2 point = MapPoint(position, map);
+                float half = detailed ? 6f : 3.5f;
+                Rule(point.x - half, point.y - half, half * 2f, half * 2f, game.Theme.Text);
+                Rule(point.x - half + 1f, point.y - half + 1f, half * 2f - 2f, half * 2f - 2f, game.Theme.Background);
+            }
             Vector2 player = MapPoint(game.Player.Position, map);
             if (detailed) Circle(player.x, player.y, 16, game.Theme.Background);
             Circle(player.x, player.y, detailed ? 11 : 7, game.Theme.Accent);

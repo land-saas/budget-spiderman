@@ -51,6 +51,7 @@ namespace Bloom
 
     internal sealed class BloomPaint
     {
+        private const int WipeSegments = 20;
         internal static readonly Color Mint = new Color32(124, 250, 198, 255);
         internal static readonly Color Gold = new Color32(255, 192, 96, 255);
         internal static readonly Color Ink = new Color32(15, 20, 34, 255);
@@ -65,6 +66,8 @@ namespace Bloom
         private readonly Mesh circle;
         private readonly Mesh outline;
         private readonly Mesh arc;
+        private readonly Vector3[] wipeVertices = new Vector3[(WipeSegments + 1) * 2];
+        private Mesh meleeWipe;
 
         internal BloomPaint(Transform root, BloomTheme theme)
         {
@@ -253,12 +256,55 @@ namespace Bloom
             transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(line.y, line.x) * Mathf.Rad2Deg);
         }
 
+        internal BloomShape MeleeWipe(Transform parent, string name, Color color, int order)
+        {
+            if (meleeWipe == null)
+            {
+                meleeWipe = new Mesh { name = "Melee wipe", hideFlags = HideFlags.HideAndDontSave };
+                meleeWipe.MarkDynamic();
+                UpdateMeleeWipe(10f, 1f);
+                var triangles = new int[WipeSegments * 6];
+                for (int i = 0; i < WipeSegments; i++)
+                {
+                    int vertex = i * 2;
+                    int triangle = i * 6;
+                    triangles[triangle] = vertex;
+                    triangles[triangle + 1] = vertex + 1;
+                    triangles[triangle + 2] = vertex + 2;
+                    triangles[triangle + 3] = vertex + 1;
+                    triangles[triangle + 4] = vertex + 3;
+                    triangles[triangle + 5] = vertex + 2;
+                }
+                meleeWipe.triangles = triangles;
+                meleeWipe.bounds = new Bounds(Vector3.zero, new Vector3(1f, 1f, .02f));
+            }
+            return Shape(meleeWipe, parent, name, Vector2.zero, Vector2.one, color, order, 0f);
+        }
+
+        internal void UpdateMeleeWipe(float degrees, float facing)
+        {
+            if (meleeWipe == null) return;
+            float sweep = degrees * Mathf.Deg2Rad * facing;
+            for (int i = 0; i <= WipeSegments; i++)
+            {
+                float t = (float)i / WipeSegments;
+                float angle = (t - 1f) * sweep;
+                var radial = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
+                float outer = Mathf.Lerp(.45f, .50f, t);
+                float thickness = .004f + .11f * Mathf.Sin(t * Mathf.PI) * Mathf.Lerp(.40f, 1f, t);
+                wipeVertices[i * 2] = radial * outer;
+                wipeVertices[i * 2 + 1] = radial * (outer - thickness);
+            }
+            meleeWipe.SetVertices(wipeVertices);
+        }
+
         internal void Dispose()
         {
             Object.Destroy(line);
             Object.Destroy(circle);
             Object.Destroy(outline);
             Object.Destroy(arc);
+            Object.Destroy(meleeWipe);
             Object.Destroy(flat);
             Object.Destroy(primitiveFlat);
         }

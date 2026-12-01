@@ -24,6 +24,29 @@ MonoBehaviour:
   overlay: {r: 0.024, g: 0.038, b: 0.07, a: 0.89}
   backpackPalette: 0
   useLocalRepairSprite: 1
+  shotgunMuzzleFrames:
+  - {fileID: 21300000, guid: 1a4b30acace14fc4830d289ea14912a7, type: 3}
+  - {fileID: 21300000, guid: a0306e2245bf4ab3915fa2bf3744902e, type: 3}
+  - {fileID: 21300000, guid: e114af33ec524d17b194f0a6f7f30b71, type: 3}
+  droneRotorFrames:
+  - {fileID: 21300000, guid: 54ba96b6a30b4eb0be3f0f76a55ab615, type: 3}
+  - {fileID: 21300000, guid: 0c2cb8cabc414d44b6628a640cc45d4c, type: 3}
+  droneDeathFrames:
+  - {fileID: 21300000, guid: 4ba96b0351584e61926fba3a68debb87, type: 3}
+  - {fileID: 21300000, guid: 4a223202092243e4b6ec6c292de0d609, type: 3}
+  airdropCanopyFrames:
+  - {fileID: 21300000, guid: 14b0a5c0cea945a181fbd3fc09eed733, type: 3}
+  - {fileID: 21300000, guid: e6f1a525fa77414bbc799cf5900ab85f, type: 3}
+  - {fileID: 21300000, guid: b02aa55381c34565ac8d07cc4efcaf3d, type: 3}
+  - {fileID: 21300000, guid: b5786bb9367c4d45b921b0c10748c87d, type: 3}
+  airdropCollapseFrames:
+  - {fileID: 21300000, guid: cef1ed4feae04b0da07d7b2aae79b111, type: 3}
+  - {fileID: 21300000, guid: 8d3e2ebbbb14439aa887b3ff6faa623d, type: 3}
+  - {fileID: 21300000, guid: af0cb476e1c140acb6a1849ea6e4e9a5, type: 3}
+  airdropCrateFrames:
+  - {fileID: 21300000, guid: 45a7085b652048c7b80e5801bdfe1ae8, type: 3}
+  - {fileID: 21300000, guid: 9e5d130b41884000b2c856ce6e3d7c71, type: 3}
+  - {fileID: 21300000, guid: 7d6257d8fb1845c0b43ca49d60539414, type: 3}
   visuals:
   - kind: 0
     shape: 3
@@ -183,4 +206,14 @@ MonoBehaviour:
     color: {r: 0.8117647, g: 0.87058824, b: 0.9411765, a: 1}
     prefab: {fileID: 0}
     sprite: {fileID: 21300000, guid: 16ec748b79b24c358954aeb415c775cf, type: 3}
+    prefabScale: {x: 1, y: 1}
+  - kind: 30
+    shape: 1
+    color: {r: 0.4509804, g: 0.8745098, b: 0.94509804, a: 1}
+    prefab: {fileID: 0}
+    prefabScale: {x: 1, y: 1}
+  - kind: 31
+    shape: 1
+    color: {r: 1, g: 0.58431375, b: 0.40392157, a: 1}
+    prefab: {fileID: 0}
     prefabScale: {x: 1, y: 1}

@@ -1,6 +1,7 @@
 #if UNITY_EDITOR || BLOOM_PLAYTEST
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -46,6 +47,7 @@ namespace Bloom
         {
             yield return null;
             Check(game.State == BloomGame.Phase.Title, "Title loads");
+            if (game.UseHeavy) game.SwitchLoadout();
             Check(game.GetComponentsInChildren<MeshFilter>().Length == 0, "The title opens on a plain background");
             Check(game.Theme.name == "Bloom Theme" && game.View.clearFlags == CameraClearFlags.SolidColor
                 && game.View.backgroundColor == game.Theme.Background,
@@ -89,50 +91,37 @@ namespace Bloom
 
             var firstHooks = (Vector2[])arena.Anchors.Clone();
             var firstSupplies = (Vector2[])arena.SupplySites.Clone();
+            var firstContents = ReadCaseContents();
             var mainRoad = arena.Street.Roads[0].Points;
             Vector2 firstExit = arena.Exit;
             game.StartRun(swingSeed + 1);
             Check(game.Stop == BloomStopKind.Town && SameLayout(mainRoad, arena.Street.Roads[0].Points)
                 && !SameLayout(firstSupplies, arena.SupplySites),
                 "A fresh seed changes case positions while preserving the street layout");
+            Check(!SameLayout(firstContents, ReadCaseContents()), "A fresh seed changes which items the chests contain");
             yield return null;
             game.StartRun(swingSeed);
             Check(SameLayout(firstSupplies, arena.SupplySites) && SameLayout(firstHooks, arena.Anchors) && firstExit == arena.Exit,
                 "The same seed recreates case positions, roof hooks and transport position");
+            Check(SameLayout(firstContents, ReadCaseContents()), "Repeating a seed reproduces the chest contents in each location");
             Check(arena.Anchors.Length > 0 && arena.Anchors.Length == arena.Street.Buildings.Length &&
                 arena.Street.Walkable(arena.Spawn, BloomPlayer.Radius),
                 "The opening town has a walkable spawn and an editor guide for each house");
             Check(game.transform.Find("Bloom World/Town airspace/Grapple points") == null,
                 "Crosswind house edges have no visible grapple dots during play");
 
-            game.StartRun(swingSeed);
-            bool attackedWithoutInput = false;
-            bool liveEnemyInReach = false;
-            for (int i = 0; i < 1460 && !liveEnemyInReach; i++)
-            {
-                Step(0, player.Position + Vector2.right);
-                attackedWithoutInput |= combat.PlayerSwung;
-                liveEnemyInReach |= combat.NearestEnemyPosition is Vector2 nearby
-                    && Vector2.Distance(player.Position, nearby) <= combat.MeleeReach;
-            }
-            Check(liveEnemyInReach && !attackedWithoutInput && combat.Kills == 0,
-                "Standing near enemies does not attack automatically");
-            for (int i = 0; i < 500 && combat.Kills == 0 && game.State == BloomGame.Phase.Playing; i++)
-            {
-                if (combat.NearestEnemyPosition is Vector2 target)
-                    NavigateTown(target);
-                if (combat.PlayerMeleeHit)
-                    yield return Capture("Bloom-melee.png");
-            }
-            Check(combat.Kills > 0, "An aimed melee strike kills an enemy through the normal input path");
+            yield return CheckAutomaticHammer(swingSeed);
             yield return CheckSwingCombat(swingSeed);
             yield return CheckRoofFlight(swingSeed);
             CheckStreetHooks(swingSeed);
             yield return CheckFreelyAimedRope(swingSeed);
             CheckHookDamage(swingSeed);
             CheckHiddenSpawns(swingSeed);
+            yield return CheckDrones(swingSeed);
             CheckStreetMomentum(swingSeed);
             yield return CheckFuelDrops(swingSeed);
+            yield return CheckLevelAirdrop(swingSeed);
+            CheckTownWaveScaling(swingSeed);
 
             bool navigable = true;
             foreach (BloomStopKind kind in Enum.GetValues(typeof(BloomStopKind)))
@@ -254,7 +243,11 @@ namespace Bloom
 
             game.StartRun(37185);
             Check(game.Fuel.Count == 0 && combat.Fuel == 0, "A different seed also starts with no fuel on the ground");
-            var loot = arena.SupplySites[0];
+            int lootCase = Array.FindIndex(ReadCaseContents(), item => item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor);
+            Check(lootCase >= 0, "Crosswind always offers a combat module among its randomized chest contents");
+            if (lootCase < 0) yield break;
+            BloomItem firstPart = game.Gear.ItemAt(lootCase);
+            var loot = arena.SupplySites[lootCase];
             player.EnterStop(loot, hitPoints, arena.Floor, streetMap: true);
             for (int i = 0; i < 52; i++) Step(0, loot);
             Check(game.Gear.NearbyAction == "OPEN CASE" && game.Gear.EquipmentCount == 0,
@@ -264,7 +257,7 @@ namespace Bloom
             for (int i = 0; i < 28; i++) Step(0, loot);
             Check(game.Gear.OpenedCount == 1 && game.Gear.UsedCount == 0 && game.Gear.EquipmentCount == 0
                 && game.Gear.NearbyAction != "OPEN CASE", "One interaction opens the case and reveals the equipment");
-            CheckItemSprites(game.Gear.ItemAt(0));
+            CheckItemSprites(firstPart);
             CheckMeshArt("Town equipment uses sprites while fuel and other placeholders retain their meshes");
             yield return Capture("Bloom-case-open.png", playerZoom: 2.35f);
             Step(0, loot, interact: true);
@@ -272,11 +265,11 @@ namespace Bloom
                 (game.Gear.SwingBonus > 0 || game.Gear.MeleeRateMultiplier > 1 || game.Gear.DashMultiplier < 1),
                 "A second interaction packs the item and applies its effect");
             game.UpdateCamera(0f);
-            Check(!VisibleItemSprite(game.Gear.ItemAt(0)), "Taking the case reward hides its sprite in the world");
+            Check(!VisibleItemSprite(firstPart), "Taking the case reward hides its sprite in the world");
             player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
             Step(0, arena.Exit, interact: true);
             Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
-            yield return CheckInventory(loot, BloomRoute.CrosswindSeed(game.RunSeed));
+            yield return CheckInventory(firstPart, BloomRoute.CrosswindSeed(game.RunSeed));
 
             int previousTripSeed = game.RunSeed;
             for (int i = 0; i < 7 && game.State == BloomGame.Phase.Playing; i++)
@@ -299,6 +292,8 @@ namespace Bloom
                 "Retry resets the backpack and clears installed patches, packed parts, stashed parts and repair kits");
 
             yield return CheckShotgun(swingSeed);
+            yield return CheckAutomaticShotgun(swingSeed);
+            yield return CheckHeavyHammer(swingSeed);
 
             yield return CheckMapTools(swingSeed);
 
@@ -309,6 +304,226 @@ namespace Bloom
 #else
             Application.Quit(failures == 0 ? 0 : 1);
 #endif
+        }
+
+        private IEnumerator CheckAutomaticHammer(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var combat = game.Combat;
+            Vector2 start = player.Position;
+            const float targetDistance = 2.2f;
+            bool openLane = FindEmptyShot(start, targetDistance, out Vector2 direction);
+            Check(openLane, "Crosswind provides an unobstructed test lane for the hammer");
+            if (!openLane) yield break;
+
+            Vector2 target = start + direction * targetDistance;
+            Vector2 aimAway = start - direction * targetDistance;
+            bool swungWithoutTarget = false;
+            for (int i = 0; i < 40; i++)
+            {
+                StepStreet(Vector2.zero, aimAway);
+                swungWithoutTarget |= combat.PlayerSwung;
+            }
+            Check(combat.EnemyCount == 0 && combat.MeleeReady && !swungWithoutTarget,
+                "The automatic hammer stays idle while no enemy is present");
+
+            combat.AddTestRiser(target);
+            StepStreet(Vector2.zero, aimAway);
+            Check(combat.PlayerSwung && combat.PlayerMeleeHit && combat.Kills == 1 &&
+                Vector2.Dot(combat.MeleeDirection, direction) > .99f && Vector2.Dot(player.Aim, direction) < -.99f,
+                "The hammer automatically aims and attacks a nearby enemy while the pilot aims away");
+            yield return Capture("Bloom-melee.png");
+
+            game.StartRun(seed);
+            combat.AddTestRiser(target);
+            int health = combat.TestEnemyHealth(0);
+            StepStreet(Vector2.zero, aimAway, melee: true);
+            Check(combat.PlayerSwung && !combat.PlayerMeleeHit && combat.EnemyCount == 1 &&
+                combat.TestEnemyHealth(0) == health && Vector2.Dot(combat.MeleeDirection, direction) < -.99f,
+                "A manual hammer press keeps the player's aim instead of selecting an automatic target");
+        }
+
+        private IEnumerator CheckHeavyHammer(int seed)
+        {
+            if (!game.HeavyUnlocked) yield break;
+
+            game.ShowTitle();
+            game.SwitchLoadout();
+            game.StartRun(seed);
+            var player = game.Player;
+            var combat = game.Combat;
+            Vector2 aim = player.Position + Vector2.right;
+            StepStreet(Vector2.zero, aim, melee: true);
+            game.UpdateCamera(0f);
+            var hammer = VisibleWeapon(BloomItem.Hammer);
+            Quaternion windup = hammer != null ? hammer.transform.localRotation : Quaternion.identity;
+            for (int i = 0; i < 20; i++) StepStreet(Vector2.zero, aim);
+            game.UpdateCamera(0f);
+            Check(game.UseHeavy && combat.MeleeActive && hammer != null &&
+                Quaternion.Angle(windup, hammer.transform.localRotation) > 90f && MeleeArcVisible(),
+                "Heavy Strike follows through in a visibly wider swing with a rendered arc");
+            yield return Capture("Bloom-hammer-heavy-strike.png", playerZoom: 3.7f);
+
+            for (int i = 0; i < 8; i++) StepStreet(Vector2.zero, aim);
+            game.UpdateCamera(0f);
+            Check(combat.MeleeActive && MeleeArcVisible(), "Heavy Strike remains visible after Quick Strike would settle");
+            for (int i = 0; i < 12; i++) StepStreet(Vector2.zero, aim);
+            game.UpdateCamera(0f);
+            Check(!combat.MeleeActive && !MeleeArcVisible() && hammer != null &&
+                Vector2.Dot(hammer.transform.right, player.Aim) > .99f,
+                "Heavy Strike ends with the hammer back in its idle pose and its arc hidden");
+
+            game.ShowTitle();
+            game.SwitchLoadout();
+        }
+
+        private IEnumerator CheckLevelAirdrop(int seed)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var player = game.Player;
+            var combat = game.Combat;
+            var gear = game.Gear;
+            Vector2 origin = player.Position;
+            int authoredCases = gear.Count;
+
+            DefeatRisersForExperience(2);
+            Check(combat.Level == 1 && gear.AirdropCount == 0 && !gear.LatestAirdropPosition.HasValue && !gear.LatestAirdropLanded,
+                "Enemy XP below the level threshold calls no airdrop");
+            DefeatRisersForExperience(1);
+            Vector2? landing = gear.LatestAirdropPosition;
+            Check(combat.Level == 2 && gear.AirdropCount == 1 && landing.HasValue &&
+                !gear.LatestAirdropLanded && gear.Count == authoredCases,
+                "Earned level two calls exactly one descending crate without replacing any authored cases");
+            if (landing is not Vector2 site) yield break;
+
+            Vector2 waypoint = arena.Street.NextWaypoint(origin, site, BloomPlayer.Radius);
+            Check(arena.Street.Walkable(site, BloomPlayer.Radius) && Vector2.Distance(origin, site) <= 12f &&
+                (arena.ClearPath(origin, site) || (waypoint - origin).sqrMagnitude > .04f),
+                "The supply crate targets walkable street within reach of the level-up position");
+
+            player.EnterStop(site, player.MaxHealth, arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, site, interact: true);
+            Check(gear.NearbyAction != "OPEN AIRDROP" && gear.AirdropCount == 1 && !gear.LatestAirdropLanded,
+                "An interact press at the marked spot cannot open a descending crate");
+            for (int i = 0; i < 46; i++) StepStreet(Vector2.zero, site);
+            game.UpdateCamera(0f);
+            var crate = AirdropSprite("Airdrop Crate");
+            var canopy = AirdropSprite("Airdrop Parachute");
+            Vector3 fallingPose = crate != null ? crate.transform.localPosition : Vector3.zero;
+            Check(crate != null && canopy != null && !gear.LatestAirdropLanded,
+                "The falling crate and animated canopy render before landing");
+            yield return Capture("Bloom-airdrop-descending.png", playerZoom: 5.2f);
+
+            float beforePause = game.Elapsed;
+            game.Pause();
+            for (int i = 0; i < 270; i++) game.StepRun(Tick);
+            game.UpdateCamera(0f);
+            Check(game.State == BloomGame.Phase.Paused && game.Elapsed == beforePause &&
+                !gear.LatestAirdropLanded && crate != null && crate.transform.localPosition == fallingPose,
+                "Pausing freezes both airdrop descent and the crate's visual pose");
+            game.Resume();
+
+            for (int i = 0; i < 240 && !gear.LatestAirdropLanded; i++) StepStreet(Vector2.zero, site);
+            game.UpdateCamera(0f);
+            Check(gear.LatestAirdropLanded && gear.AirdropCount == 1 && gear.NearbyAction == "OPEN AIRDROP" &&
+                crate != null && crate.transform.localPosition.y < fallingPose.y,
+                "After resuming the descending crate lands and becomes available to open");
+            yield return Capture("Bloom-airdrop-landed.png", playerZoom: 4.4f);
+
+            int openedBefore = gear.OpenedCount;
+            int usedBefore = gear.UsedCount;
+            int itemsBefore = gear.EquipmentCount + gear.RepairKits;
+            StepStreet(Vector2.zero, site, interact: true);
+            Check(gear.OpenedCount == openedBefore + 1 && gear.UsedCount == usedBefore &&
+                gear.EquipmentCount + gear.RepairKits == itemsBefore,
+                "The first interact opens the landed crate without equipping its contents");
+            for (int i = 0; i < 20; i++) StepStreet(Vector2.zero, site);
+            game.UpdateCamera(0f);
+            Check(crate != null && crate.sprite != null && crate.sprite.name.Contains("Open"),
+                "The landed crate shows its open frame before the reward is claimed");
+            StepStreet(Vector2.zero, site, interact: true);
+            game.UpdateCamera(0f);
+            Check(gear.UsedCount == usedBefore + 1 && gear.EquipmentCount + gear.RepairKits == itemsBefore + 1,
+                "The second interact claims the airdrop as ordinary equipment or a repair kit");
+
+            DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
+            Check(combat.Level == 3 && gear.AirdropCount == 2 && !gear.LatestAirdropLanded,
+                "Reaching the next level calls one additional crate");
+            game.StartRun(seed);
+            Check(gear.AirdropCount == 0 && !gear.LatestAirdropPosition.HasValue && !gear.LatestAirdropLanded &&
+                AirdropSprite("Airdrop Crate") == null,
+                "A fresh run removes both claimed and descending airdrops");
+        }
+
+        private void DefeatRisersForExperience(int count)
+        {
+            var combat = game.Combat;
+            for (int i = 0; i < count; i++)
+            {
+                combat.AddTestRiser(game.Player.Position);
+                combat.DefeatTestEnemy(combat.EnemyCount - 1);
+            }
+        }
+
+        private void CheckTownWaveScaling(int seed)
+        {
+            game.StartRun(seed);
+            var combat = game.Combat;
+            int levelOneLimit = combat.ActiveEnemyLimitForTest;
+            float levelOneInterval = combat.NextSpawnIntervalForTest;
+            DefeatRisersForExperience(combat.ExperienceToNext);
+            int levelTwoLimit = combat.ActiveEnemyLimitForTest;
+            float levelTwoInterval = combat.NextSpawnIntervalForTest;
+            DefeatRisersForExperience(combat.ExperienceToNext);
+            int levelThreeLimit = combat.ActiveEnemyLimitForTest;
+            float levelThreeInterval = combat.NextSpawnIntervalForTest;
+            // Divide out the base threat interval to isolate the additional per-level multiplier.
+            float normalizedOne = levelOneInterval / (3.23f - .24f);
+            float normalizedTwo = levelTwoInterval / (3.23f - .48f);
+            float normalizedThree = levelThreeInterval / (3.23f - .72f);
+            Check(levelOneLimit == 7 && levelTwoLimit == 10 && levelThreeLimit == 15 &&
+                Mathf.Abs(normalizedOne / normalizedTwo - 1.2f) < .002f &&
+                Mathf.Abs(normalizedTwo / normalizedThree - 1.2f) < .002f,
+                "Crosswind waves compound the 20 percent per-level growth in both cadence and active count");
+
+            for (int level = 3; level < 7; level++) DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
+            Check(combat.Level == 7 && combat.ActiveEnemyLimitForTest == 18 && Mathf.Abs(combat.NextSpawnIntervalForTest - .55f) < .001f,
+                "High-level Crosswind waves respect the configured enemy cap and minimum spawn interval");
+
+            float actualOne = MeasureFirstWaveInterval(seed, 1);
+            float actualThree = MeasureFirstWaveInterval(seed, 3);
+            Check(Mathf.Abs(actualOne - levelOneInterval) < .05f && Mathf.Abs(actualThree - levelThreeInterval) < .05f &&
+                actualThree < actualOne,
+                "Actual offscreen spawns arrive faster after leveling, matching the scheduled intervals");
+        }
+
+        private float MeasureFirstWaveInterval(int seed, int level)
+        {
+            game.StartRun(seed);
+            var combat = game.Combat;
+            var player = game.Player;
+            for (int reached = 1; reached < level; reached++) DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
+            float firstSpawn = -1f;
+            float interval = float.PositiveInfinity;
+            for (int i = 0; i < 1000; i++)
+            {
+                StepStreet(Vector2.zero, player.Position + Vector2.right);
+                if (firstSpawn < 0f && combat.EnemyCount == 1) firstSpawn = game.Elapsed;
+                if (firstSpawn < 0f || combat.EnemyCount < 2) continue;
+
+                interval = game.Elapsed - firstSpawn;
+                break;
+            }
+            return interval;
+        }
+
+        private SpriteRenderer AirdropSprite(string name)
+        {
+            foreach (var sprite in game.GetComponentsInChildren<SpriteRenderer>())
+                if (sprite.enabled && sprite.sprite != null && sprite.name == name) return sprite;
+            return null;
         }
 
         private IEnumerator CheckSwingCombat(int seed)
@@ -396,21 +611,28 @@ namespace Bloom
             Check(groundDashBlocked, "A ground dash still stops at the house facade");
 
             game.StartRun(seed);
+            combat.SuppressAutomaticAttacksForTest = true;
             combat.AddTestRiser(player.Position);
             int enemyHealth = combat.TestEnemyHealth(0);
             StepStreet(Vector2.zero, player.Position + Vector2.right);
+            combat.SuppressAutomaticAttacksForTest = false;
             Check(!player.SwingMomentumActive && player.Health < player.MaxHealth && combat.Kills == 0 &&
                 combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == enemyHealth && !combat.PlayerSwung,
-                "Ground contact hurts the player and leaves the enemy unharmed");
+                "Ground contact alone hurts the player and leaves the enemy unharmed");
 
             game.StartRun(seed);
             bool attackedOnEmptySwing = false;
+            bool pressedOnEmptySwing = false;
             for (int i = 0; i <= contactTick; i++)
             {
-                StepStreet(steer, hook, rope: true);
+                bool attack = i == contactTick - 12;
+                pressedOnEmptySwing |= attack && player.Attached;
+                StepStreet(steer, hook, rope: true, melee: attack);
                 attackedOnEmptySwing |= combat.PlayerSwung;
             }
-            Check(!attackedOnEmptySwing, "An empty street swing does not attack");
+            Check(pressedOnEmptySwing && !attackedOnEmptySwing && combat.MeleeReady,
+                "A hammer press during an empty rope swing does not attack");
+            combat.SuppressAutomaticAttacksForTest = true;
             bool movingOnRope = player.Attached && player.SwingMomentumActive;
             combat.AddTestRiser(player.Position);
             StepStreet(steer, hook, rope: true);
@@ -418,7 +640,7 @@ namespace Bloom
                 combat.Kills == 1 && combat.EnemyCount == 0 && combat.ExperiencePops.Count == 1,
                 "Fast rope contact takes down a regular enemy and awards XP");
             Check(!combat.PlayerSwung && !combat.PlayerMeleeHit && !combat.MeleeActive && !combat.ShotgunActive,
-                "A rope takedown leaves both manual weapons idle");
+                "A rope takedown leaves both weapons idle when automatic attacks are disabled for the contact fixture");
             yield return Capture("Bloom-swing-takedown.png");
 
             game.StartRun(seed);
@@ -430,48 +652,94 @@ namespace Bloom
                 combat.TestEnemyHealth(0) == eliteHealth - enemyHealth,
                 "One swing pass deals one impact to a surviving elite even across several simulation steps");
 
+            combat.SuppressAutomaticAttacksForTest = false;
             game.StartRun(seed);
             for (int i = 0; i <= contactTick - 24; i++) StepStreet(steer, hook, rope: true);
-            combat.AddTestRiser(target);
-            bool pressedHammer = false;
+            bool attackedFromRope = false;
             for (int i = contactTick - 23; i <= contactTick + 8; i++)
             {
-                Vector2 enemyPosition = combat.NearestEnemyPosition ?? target;
-                pressedHammer = player.Attached && Vector2.Distance(player.Position, enemyPosition) < combat.MeleeReach - .20f &&
-                    arena.ClearPath(player.Position, enemyPosition);
-                StepStreet(steer, pressedHammer ? enemyPosition : hook, rope: true, melee: pressedHammer);
-                if (pressedHammer) break;
+                float distance = Vector2.Distance(player.Position, target);
+                if (player.Attached && distance > 1.15f && distance < combat.MeleeReach - .20f &&
+                    arena.ClearPath(player.Position, target))
+                {
+                    combat.AddTestRiser(target);
+                    StepStreet(steer, hook, rope: true);
+                    attackedFromRope = combat.PlayerSwung && combat.PlayerMeleeHit;
+                    break;
+                }
+                StepStreet(steer, hook, rope: true);
             }
-            Check(pressedHammer && player.Attached && combat.PlayerMeleeHit && combat.MeleeActive && combat.Kills == 1,
-                "Pressing attack while attached strikes an aimed enemy with the hammer");
+            Check(attackedFromRope && player.Attached && combat.MeleeActive && combat.Kills == 1,
+                "The hammer automatically strikes an enemy beyond body contact while the player stays on the rope");
             game.UpdateCamera(0f);
-            bool hammerShown = Array.Exists(game.GetComponentsInChildren<SpriteRenderer>(), renderer =>
-                renderer.enabled && renderer.transform.parent?.name == "Hammer swing" &&
-                renderer.sprite == BloomItemArt.SpriteFor(BloomItem.Hammer, game.Theme));
-            Check(hammerShown, "The manual aerial strike shows the equipped hammer sprite");
+            var hammerArt = VisibleWeapon(BloomItem.Hammer);
+            Check(hammerArt != null && Vector2.Dot(hammerArt.transform.right, combat.MeleeDirection) < .94f,
+                "The carried hammer draws back before the automatic aerial strike");
+            Quaternion windup = hammerArt != null ? hammerArt.transform.localRotation : Quaternion.identity;
+            var arc = game.transform.Find("Bloom World/Combat effects/Melee range");
+            Quaternion arcWindup = arc != null ? arc.localRotation : Quaternion.identity;
+            float arcWindupSize = arc != null ? arc.localScale.x : 0f;
+            float windupSpan = MeleeWipeSpan(arc);
+            for (int i = 0; i < 14; i++) StepStreet(steer, hook, rope: true);
+            game.UpdateCamera(0f);
+            Check(player.Attached && combat.MeleeActive && combat.MeleeAttackProgress > .46f &&
+                combat.MeleeAttackProgress < .65f && hammerArt != null &&
+                Quaternion.Angle(windup, hammerArt.transform.localRotation) > 30f && MeleeArcVisible() &&
+                arc != null && Quaternion.Angle(arcWindup, arc.localRotation) > 9f && arc.localScale.x > arcWindupSize * 1.05f &&
+                windupSpan > 0f && MeleeWipeSpan(arc) > windupSpan + 25f,
+                "The quick hammer and its visible arc sweep forward while the player stays attached");
             yield return Capture("Bloom-street-swing.png");
+            yield return Capture("Bloom-hammer-quick-strike.png", playerZoom: 3.7f);
             bool repeatedAttack = false;
             for (int i = 0; i < 84; i++)
             {
                 StepStreet(steer, hook, rope: true);
                 repeatedAttack |= combat.PlayerSwung;
             }
-            Check(combat.MeleeReady && !repeatedAttack, "One attack press does not repeat after the hammer recovers");
+            game.UpdateCamera(0f);
+            Check(combat.MeleeReady && !repeatedAttack && !MeleeArcVisible() && hammerArt != null &&
+                Vector2.Dot(hammerArt.transform.right, player.Aim) > .99f,
+                "The aerial hammer settles to its idle pose and hides the arc after recovery");
 
             game.StartRun(seed);
             bool packedShotgun = PackTestShotgun();
             player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
-            for (int i = 0; i <= contactTick; i++) StepStreet(steer, hook, rope: true);
+            bool shotgunPressedOnEmptySwing = false;
+            bool shotgunFiredOnEmptySwing = false;
+            for (int i = 0; i <= contactTick; i++)
+            {
+                bool attack = i == contactTick - 12;
+                bool dedicated = i == contactTick - 11;
+                shotgunPressedOnEmptySwing |= (attack || dedicated) && player.Attached;
+                StepStreet(steer, hook, rope: true, melee: attack, shotgun: dedicated);
+                shotgunFiredOnEmptySwing |= combat.ShotgunActive;
+            }
+            Check(packedShotgun && shotgunPressedOnEmptySwing && !shotgunFiredOnEmptySwing &&
+                combat.ShotgunReady && combat.ShotgunAmmo == combat.ShotgunCapacity,
+                "Neither shotgun input fires or spends ammo during an empty rope swing");
+            const float outsideRange = BloomCombat.ShotgunRange + 1f;
+            bool clearFarLane = FindEmptyShot(player.Position, outsideRange, out Vector2 farDirection);
+            if (clearFarLane)
+            {
+                Vector2 farEnemy = player.Position + farDirection * outsideRange;
+                combat.AddTestRiser(farEnemy);
+                StepStreet(steer, farEnemy, rope: true, shotgun: true);
+            }
+            Check(clearFarLane && player.Attached && !combat.ShotgunActive && combat.ShotgunAmmo == combat.ShotgunCapacity,
+                "An exposed enemy beyond shotgun range cannot trigger a shot while swinging");
             Vector2 velocity = player.Velocity;
             Check(player.CurrentAnchor == pivot && RopeHookPresented(pivot),
                 "An attached town grapple keeps its visible hook at the facade endpoint");
+            combat.SuppressAutomaticAttacksForTest = true;
             combat.AddTestRiser(player.Position);
             StepStreet(steer, hook);
+            combat.SuppressAutomaticAttacksForTest = false;
             Check(!player.Attached && player.SwingMomentumActive && Vector2.Dot(velocity, player.Velocity) > velocity.sqrMagnitude * .7f,
                 "Releasing a town grapple carries swing momentum down the street");
             Check(packedShotgun && !game.Gear.HasHammer && combat.Kills == 1 && player.Health == player.MaxHealth &&
-                !combat.PlayerSwung && !combat.PlayerMeleeHit && !combat.MeleeActive && !combat.ShotgunActive,
-                "Released rope momentum takes down an enemy while the hammer is stowed and the shotgun is idle");
+                !combat.PlayerSwung && !combat.PlayerMeleeHit && !combat.MeleeActive && !combat.ShotgunActive &&
+                combat.ShotgunAmmo == combat.ShotgunCapacity,
+                "Released rope momentum takes down an enemy without using either weapon in isolation");
             Check(RopeHookPresented(null), "Releasing a town grapple hides the hook and rope");
             game.Pause();
             yield return Capture("Bloom-street-overview.png");
@@ -579,13 +847,14 @@ namespace Bloom
 
                     var combat = game.Combat;
                     combat.AddTestRiser(target);
-                    StepStreet(RoofTangent(player.Position, pivot, turn), target, rope: true, melee: true);
+                    StepStreet(RoofTangent(player.Position, pivot, turn), pivot, rope: true);
                     hitFromRoof = player.Attached && player.StreetAirborne && !street.Walkable(player.Position, 0f) &&
-                        combat.ShotgunActive && combat.Kills == 1 && !combat.MeleeActive;
+                        combat.ShotgunActive && combat.Kills == 1 && !combat.MeleeActive &&
+                        combat.ShotgunAmmo == combat.ShotgunCapacity - 1;
                     break;
                 }
             }
-            Check(hitFromRoof, "The equipped shotgun shoots from above an occupied roof into the open street");
+            Check(hitFromRoof, "The shotgun automatically shoots into the street while swinging above a roof");
             if (hitFromRoof) yield return Capture("Bloom-shotgun-rooftop-fire.png");
         }
 
@@ -766,6 +1035,7 @@ namespace Bloom
             var arena = game.Arena;
             Vector2 start = arena.Spawn;
             int hits = 0;
+            combat.SuppressAutomaticAttacksForTest = true;
             combat.Cue += CountHit;
 
             void CountHit(BloomCue cue)
@@ -826,6 +1096,7 @@ namespace Bloom
             Check(hits == 1 && combat.Kills == 0 && player.CurrentAnchor == anchor,
                 "An attached hook and the rope do not keep dealing damage");
             combat.Cue -= CountHit;
+            combat.SuppressAutomaticAttacksForTest = false;
         }
 
         private void CheckHiddenSpawns(int seed)
@@ -842,7 +1113,7 @@ namespace Bloom
             Check(combat.EnemyCount == 0, "Spawning waits while the entire town is on camera");
             view.orthographicSize = townZoom;
             for (int i = 0; i < 240 && combat.EnemyCount == 0; i++) StepStreet(Vector2.zero, player.Position);
-            Check(combat.EnemyCount == 1 && EnemyArtIsOffCamera(),
+            Check(combat.EnemyCount > 0 && EnemyArtIsOffCamera(),
                 "Town enemies spawn outside the ultrawide camera after a failed attempt");
 
             view.aspect = 16f / 9f;
@@ -863,6 +1134,239 @@ namespace Bloom
                     "The Warden returns outside the camera when it gets too far away");
             }
             view.ResetAspect();
+        }
+
+        private IEnumerator CheckDrones(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var combat = game.Combat;
+            combat.SuppressAutomaticAttacksForTest = true;
+            bool sawRanged = false, sawRush = false;
+            bool rangedOffscreen = false, rushOffscreen = false;
+            for (int i = 0; i < 3000 && !(sawRanged && sawRush) && game.State == BloomGame.Phase.Playing; i++)
+            {
+                StepStreet(Vector2.zero, player.Position + Vector2.right);
+                player.Restore(player.MaxHealth);
+                if (!sawRanged && combat.DroneCount > 0)
+                {
+                    game.UpdateCamera(0f);
+                    var ranged = DroneVisual("Ranged Drone");
+                    if (ranged != null)
+                    {
+                        sawRanged = true;
+                        rangedOffscreen = ArtIsOffCamera(ranged);
+                    }
+                }
+                if (!sawRush && combat.ExplosiveDroneCount > 0)
+                {
+                    game.UpdateCamera(0f);
+                    var rush = DroneVisual("Explosive Drone");
+                    if (rush != null)
+                    {
+                        sawRush = true;
+                        rushOffscreen = ArtIsOffCamera(rush);
+                    }
+                }
+            }
+            combat.SuppressAutomaticAttacksForTest = false;
+            Check(sawRanged && rangedOffscreen && sawRush && rushOffscreen,
+                "Both drone variants enter Crosswind naturally from outside the camera");
+
+            yield return CheckRangedDrone(seed);
+            yield return CheckRushDrone(seed);
+        }
+
+        private IEnumerator CheckRangedDrone(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var arena = game.Arena;
+            var combat = game.Combat;
+            bool hasCover = FindDroneCover(out Vector2 cover, out Vector2 acrossRoof);
+            Check(hasCover, "Crosswind provides opposing positions sheltered by a rooftop");
+            if (hasCover)
+            {
+                player.EnterStop(cover, player.MaxHealth, arena.Floor, streetMap: true);
+                combat.AddTestDrone(acrossRoof);
+                game.UpdateCamera(0f);
+                var idle = VisibleDroneSprite("Ranged Drone");
+                Sprite firstFrame = idle != null ? idle.sprite : null;
+                bool rotorMoved = false;
+                bool stayedCovered = true;
+                for (int i = 0; i < 18 && combat.DroneCount > 0; i++)
+                {
+                    StepStreet(Vector2.zero, acrossRoof);
+                    game.UpdateCamera(0f);
+                    stayedCovered &= !combat.TestDroneHasSight(0) && !combat.TestDroneWindingUp(0) &&
+                        combat.EnemyProjectileCount == 0;
+                    rotorMoved |= idle != null && idle.sprite != null && idle.sprite != firstFrame;
+                }
+                Check(stayedCovered && combat.DroneCount == 1 && player.Health == player.MaxHealth,
+                    "The tracking drone cannot acquire or shoot through the house roof");
+                Check(idle != null && firstFrame != null && rotorMoved, "The idle tracking drone visibly animates its rotors");
+                yield return Capture("Bloom-ranged-drone-idle.png");
+            }
+
+            game.StartRun(seed);
+            const float distance = 6.5f;
+            bool hasLane = FindDroneLane(distance, out Vector2 start, out Vector2 direction);
+            Check(hasLane, "Crosswind provides a clear lane for a tracking drone to attack from range");
+            if (!hasLane) yield break;
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestDrone(start + direction * distance);
+            for (int i = 0; i < 24 && !combat.TestDroneWindingUp(0); i++)
+                StepStreet(Vector2.zero, player.Position + Vector2.right);
+            bool windingUp = combat.TestDroneWindingUp(0);
+            Vector2 firstAim = combat.TestDroneDirection(0);
+            Vector2 lateral = new Vector2(-direction.y, direction.x);
+            if (!arena.Street.Walkable(player.Position + lateral, BloomPlayer.Radius)) lateral = -lateral;
+            for (int i = 0; i < 20; i++) StepStreet(lateral, start - direction);
+            Vector2 trackedAim = combat.TestDroneDirection(0);
+            Vector2 toPlayer = player.Position - combat.TestDronePosition(0);
+            Check(windingUp && combat.TestDroneWindingUp(0) && Vector2.Dot(firstAim, trackedAim) < .9998f &&
+                Vector2.Dot(trackedAim, toPlayer.normalized) > .98f && toPlayer.magnitude > combat.MeleeReach + 1f,
+                "The ranged drone tracks a moving player during windup while staying beyond hammer reach");
+            yield return Capture("Bloom-ranged-drone-warning.png");
+
+            for (int i = 0; i < 120 && combat.EnemyProjectileCount == 0; i++)
+                StepStreet(Vector2.zero, start - direction);
+            game.UpdateCamera(0f);
+            Check(combat.EnemyProjectileCount > 0 && DroneEffectVisible("Ranged Drone", "Drone Attack"),
+                "The tracking drone fires a ranged projectile and displays its attack animation");
+            yield return Capture("Bloom-ranged-drone-attack.png");
+        }
+
+        private IEnumerator CheckRushDrone(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var arena = game.Arena;
+            var combat = game.Combat;
+            bool hasLane = FindDroneLane(6.5f, out Vector2 droneSite, out Vector2 direction);
+            Check(hasLane, "Crosswind provides a street for testing the rush drone's blast and escape");
+            if (!hasLane) yield break;
+
+            Vector2 standingSite = droneSite + direction * 1.65f;
+            Vector2 escape = droneSite + direction * 6.5f;
+            player.EnterStop(standingSite, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.SuppressAutomaticAttacksForTest = true;
+            combat.AddTestDrone(droneSite, explosive: true);
+            for (int i = 0; i < 35 && !combat.TestDroneWindingUp(0); i++) StepStreet(Vector2.zero, droneSite);
+            game.UpdateCamera(0f);
+            Check(combat.TestDroneWindingUp(0) && player.Health == player.MaxHealth &&
+                DroneEffectVisible("Explosive Drone", "Drone Warning"),
+                "The rush drone visibly warns before detonating");
+            yield return Capture("Bloom-explosive-drone-warning.png", playerZoom: 4.5f);
+
+            float fuseStart = game.Elapsed;
+            for (int i = 0; i < 130 && combat.ExplosiveDroneCount > 0; i++) StepStreet(Vector2.zero, droneSite);
+            Check(combat.ExplosiveDroneCount == 0 && game.Elapsed - fuseStart > .45f && player.Health == player.MaxHealth - 30,
+                "A completed rush fuse deals area damage to the player standing near the drone");
+            Check(combat.Kills == 0 && combat.ExperiencePops.Count == 0 && game.Fuel.Count == 0,
+                "A self-detonating drone awards neither kills, XP, nor fuel");
+            yield return Capture("Bloom-explosive-drone-blast.png", playerZoom: 4.5f);
+
+            game.StartRun(seed);
+            player.EnterStop(standingSite, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestDrone(droneSite, explosive: true);
+            for (int i = 0; i < 35 && !combat.TestDroneWindingUp(0); i++) StepStreet(Vector2.zero, droneSite);
+            bool warnedBeforeEscape = combat.TestDroneWindingUp(0);
+            Vector2 lastDronePosition = combat.TestDronePosition(0);
+            StepStreet(direction, escape, dash: true);
+            for (int i = 0; i < 130 && combat.ExplosiveDroneCount > 0; i++)
+            {
+                lastDronePosition = combat.TestDronePosition(0);
+                StepStreet(direction, escape);
+            }
+            Check(warnedBeforeEscape && combat.ExplosiveDroneCount == 0 && player.Health == player.MaxHealth &&
+                Vector2.Distance(player.Position, lastDronePosition) > 2.6f,
+                "Dashing away during the warning clears the blast radius without damage");
+            combat.SuppressAutomaticAttacksForTest = false;
+
+            game.StartRun(seed);
+            bool packed = PackTestShotgun();
+            Check(packed, "The player can equip a shotgun to defeat a rush drone before detonation");
+            if (!packed) yield break;
+            player.EnterStop(standingSite, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestDrone(droneSite, explosive: true);
+            StepStreet(Vector2.zero, droneSite, shotgun: true);
+            game.UpdateCamera(0f);
+            var wreck = VisibleDroneSprite("Explosive Drone");
+            Sprite firstDeath = wreck != null ? wreck.sprite : null;
+            Check(combat.Kills == 1 && combat.ExplosiveDroneCount == 0 && combat.ExperiencePops.Count == 1 &&
+                combat.TestDroneDeathCount == 1 && firstDeath != null && firstDeath.name.Contains("Death"),
+                "A player-defeated drone awards XP and presents its first death frame");
+            yield return Capture("Bloom-explosive-drone-death.png", playerZoom: 4.5f);
+
+            for (int i = 0; i < 24; i++) StepStreet(Vector2.zero, droneSite);
+            game.UpdateCamera(0f);
+            bool secondFrame = wreck != null && wreck.enabled && wreck.sprite != null &&
+                wreck.sprite != firstDeath && wreck.sprite.name.Contains("Death");
+            for (int i = 0; i < 25; i++) StepStreet(Vector2.zero, droneSite);
+            game.UpdateCamera(0f);
+            Check(secondFrame && combat.TestDroneDeathCount == 0 && VisibleDroneSprite("Explosive Drone") == null,
+                "The drone death animation advances and then clears its sprite");
+        }
+
+        private bool FindDroneLane(float distance, out Vector2 start, out Vector2 direction)
+        {
+            var arena = game.Arena;
+            var starts = new List<Vector2> { arena.Spawn };
+            starts.AddRange(arena.SupplySites);
+            foreach (var candidate in starts)
+            {
+                if (!FindEmptyShot(candidate, distance, out direction) ||
+                    !arena.Street.Walkable(candidate + direction * 1.65f, BloomPlayer.Radius) ||
+                    !arena.Street.Walkable(candidate + direction * distance, .5f)) continue;
+                Vector2 side = new Vector2(-direction.y, direction.x);
+                if (!arena.Street.Walkable(candidate + side, BloomPlayer.Radius) &&
+                    !arena.Street.Walkable(candidate - side, BloomPlayer.Radius)) continue;
+
+                start = candidate;
+                return true;
+            }
+            start = direction = default;
+            return false;
+        }
+
+        private bool FindDroneCover(out Vector2 player, out Vector2 drone)
+        {
+            var street = game.Arena.Street;
+            foreach (var roof in street.Buildings)
+            {
+                Vector2 edge = roof.Outline[1] - roof.Outline[0];
+                Vector2 outside = new Vector2(-edge.y, edge.x).normalized;
+                Vector2 face = roof.Outline[0] + edge * .5f;
+                Vector2 near = face + outside * 1.3f;
+                if (!street.Walkable(near, BloomPlayer.Radius)) continue;
+                for (float depth = 2f; depth <= 6f; depth += .25f)
+                {
+                    Vector2 far = face - outside * depth;
+                    if (!street.Walkable(far, .85f) || street.ClearPath(near, far)) continue;
+                    player = near;
+                    drone = far;
+                    return true;
+                }
+            }
+            player = drone = default;
+            return false;
+        }
+
+        private Transform DroneVisual(string kind) => VisibleDroneSprite(kind)?.transform.parent;
+
+        private bool DroneEffectVisible(string kind, string effect)
+        {
+            var renderer = DroneVisual(kind)?.Find(effect)?.GetComponent<Renderer>();
+            return renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy;
+        }
+
+        private SpriteRenderer VisibleDroneSprite(string kind)
+        {
+            foreach (var sprite in game.GetComponentsInChildren<SpriteRenderer>())
+                if (sprite.enabled && sprite.sprite != null && sprite.name == "Drone Sprite" &&
+                    sprite.transform.parent?.name == kind) return sprite;
+            return null;
         }
 
         private IEnumerator CheckShotgun(int seed)
@@ -939,15 +1443,19 @@ namespace Bloom
             Check(combat.TestEnemyHealth(victim) == priorHealth,
                 "A second primary attack press cannot shoot during shotgun recovery");
 
+            combat.DefeatTestEnemy(victim);
+            int waitingAmmo = combat.ShotgunAmmo;
             for (int i = 0; i < 180 && !combat.ShotgunReady; i++) StepStreet(Vector2.zero, target);
             for (int i = 0; i < 8; i++) StepStreet(Vector2.zero, target);
-            Check(combat.ShotgunReady && !combat.ShotgunActive && combat.Kills == kills + 1,
-                "Shotgun recovery ends without an automatic follow-up shot");
-            StepStreet(Vector2.zero, combat.NearestEnemyPosition ?? target, shotgun: true);
+            Check(combat.ShotgunReady && !combat.ShotgunActive && combat.ShotgunAmmo == waitingAmmo,
+                "Shotgun recovery ends without a follow-up shot when there is no target");
+            StepStreet(Vector2.zero, target, shotgun: true);
             Check(combat.ShotgunActive && !combat.ShotgunReady && !combat.MeleeActive && !combat.PlayerSwung,
-                "A fresh dedicated shotgun press fires after recovery");
+                "The dedicated manual shotgun press can fire without a target after recovery");
 
             combat.BeginStop(arena.Seed, 0, arena.Kind);
+            for (int i = 0; i < 240 && !combat.ShotgunReady; i++) StepStreet(Vector2.zero, target);
+            int ammoBeforeCover = combat.ShotgunAmmo;
             bool checkedCover = false;
             foreach (var building in arena.Street.Buildings)
             {
@@ -969,8 +1477,13 @@ namespace Bloom
                 combat.AddTestRiser(behind);
                 int screened = combat.EnemyCount - 1;
                 int screenedHealth = combat.TestEnemyHealth(screened);
+                StepStreet(Vector2.zero, behind);
+                Check(combat.ShotgunReady && !combat.ShotgunActive && combat.ShotgunAmmo == ammoBeforeCover &&
+                    combat.TestEnemyHealth(screened) == screenedHealth,
+                    "The automatic shotgun skips an enemy protected by a house");
                 StepStreet(Vector2.zero, behind, shotgun: true);
-                checkedCover = combat.ShotgunActive && combat.TestEnemyHealth(screened) == screenedHealth;
+                checkedCover = combat.ShotgunActive && combat.ShotgunAmmo == ammoBeforeCover - 1 &&
+                    combat.TestEnemyHealth(screened) == screenedHealth;
                 break;
             }
             Check(checkedCover, "Buildings block shotgun pellets and protect a target in cover");
@@ -987,7 +1500,7 @@ namespace Bloom
                 "Stashing the shotgun restores the visible hammer on the player");
             StepStreet(Vector2.zero, target, melee: true);
             Check(combat.MeleeActive, "The hammer can attack again after the shotgun is stashed");
-            int upgrade = FindGearCase(BloomItem.Shotgun, index + 1);
+            int upgrade = FindGearCase(BloomItem.Shotgun, excluded: index);
             Check(upgrade >= 0, "Crosswind has a separate case for the shotgun upgrade");
             if (upgrade < 0) yield break;
 
@@ -998,10 +1511,151 @@ namespace Bloom
                 "Scavenging a second shotgun upgrades the stashed weapon to Rank II");
         }
 
+        private IEnumerator CheckAutomaticShotgun(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var arena = game.Arena;
+            var combat = game.Combat;
+            const float targetDistance = 4.8f;
+            bool packed = PackTestShotgun();
+            bool openLane = FindEmptyShot(arena.Spawn, targetDistance, out Vector2 direction);
+            Check(packed && openLane, "Crosswind provides an equipped shotgun and a clear test lane");
+            if (!packed || !openLane) yield break;
+
+            Vector2 start = arena.Spawn;
+            Vector2 target = start + direction * targetDistance;
+            Vector2 aimAway = start - direction * targetDistance;
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            float previousZoom = game.View.orthographicSize;
+            game.View.orthographicSize = 100f; // Keep off-screen spawns out of the magazine fixture.
+            for (int i = 0; i < 35; i++) StepStreet(Vector2.zero, aimAway);
+            Check(combat.ShotgunCapacity == 2 && combat.ShotgunAmmo == 2 && combat.ShotgunReady &&
+                !combat.ShotgunActive && !combat.ShotgunReloading,
+                "The automatic shotgun starts full and saves every shell when there is no target");
+
+            game.UpdateCamera(0f);
+            SpriteRenderer shotgun = VisibleWeapon(BloomItem.Shotgun);
+            SpriteRenderer muzzle = game.transform.Find("Bloom World/Player/Shotgun Muzzle Flash")?.GetComponent<SpriteRenderer>();
+            Sprite[] flash = game.Theme.ShotgunMuzzleFrames;
+            bool assignedFlash = flash is { Length: 3 } && Array.TrueForAll(flash,
+                frame => frame != null && frame.texture.filterMode == FilterMode.Point);
+            Check(assignedFlash && muzzle != null && !muzzle.enabled,
+                "The themed muzzle flash starts hidden and uses three point-filtered sprites");
+            float idleReach = shotgun != null ? shotgun.transform.localPosition.magnitude : 0f;
+            bool countedRounds = true;
+            bool respectedCooldown = true;
+            float previousShot = 0f;
+            for (int round = 0; round < combat.ShotgunCapacity; round++)
+            {
+                for (int i = 0; i < 110 && !combat.ShotgunReady; i++) StepStreet(Vector2.zero, aimAway);
+                if (!combat.ShotgunReady)
+                {
+                    countedRounds = false;
+                    break;
+                }
+
+                combat.AddTestRiser(target);
+                StepStreet(Vector2.zero, aimAway);
+                countedRounds &= combat.ShotgunActive && combat.ShotgunAmmo == combat.ShotgunCapacity - round - 1 &&
+                    combat.Kills == round + 1 && Vector2.Dot(combat.ShotgunDirection, direction) > .99f;
+                if (round > 0)
+                    respectedCooldown &= game.Elapsed - previousShot >= .75f && game.Elapsed - previousShot < .80f;
+                previousShot = game.Elapsed;
+                if (round == 0)
+                {
+                    game.UpdateCamera(0f);
+                    Check(Vector2.Dot(player.Aim, direction) < -.99f && !combat.MeleeActive && combat.ShotgunRecoil > .8f &&
+                        shotgun != null && shotgun.transform.localPosition.magnitude < idleReach - .20f,
+                        "The shotgun aims beyond hammer range and visually recoils without an attack press");
+                    Check(assignedFlash && muzzle != null && shotgun != null && muzzle.enabled && muzzle.sprite == flash[0] &&
+                        muzzle.sortingOrder > shotgun.sortingOrder,
+                        "The themed muzzle flash appears over the carried shotgun when it fires");
+                    Vector2? firingMuzzle = player.ShotgunMuzzlePosition;
+                    Check(firingMuzzle.HasValue && combat.ShotgunPelletOriginForTest == firingMuzzle &&
+                        muzzle != null && Vector2.Distance(muzzle.transform.position, firingMuzzle.Value) < .01f,
+                        "Shotgun pellets and the flash originate at the visible barrel");
+                    yield return Capture("Bloom-shotgun-auto-fire.png", playerZoom: 2.3f);
+                    for (int i = 0; i < 8; i++) StepStreet(Vector2.zero, aimAway);
+                    game.UpdateCamera(0f);
+                    Check(assignedFlash && muzzle != null && muzzle.enabled && muzzle.sprite != flash[0] &&
+                        Array.IndexOf(flash, muzzle.sprite) > 0,
+                        "The muzzle flash advances through its themed sprite frames during recoil");
+                    Check(shotgun != null && muzzle != null && Vector2.Dot(shotgun.transform.right, combat.ShotgunDirection) > .96f &&
+                        Vector2.Dot(muzzle.transform.right, shotgun.transform.right) > .99f,
+                        "The shotgun and flash keep facing the shot throughout the flash animation");
+                    Check(combat.ShotgunPelletOriginForTest == firingMuzzle && firingMuzzle.HasValue &&
+                        HasVisibleShotgunSpread(firingMuzzle.Value, combat.ShotgunDirection),
+                        "Short separate pellets spread away from the fixed firing point as the gun moves");
+                    yield return Capture("Bloom-shotgun-pellet-spread.png", playerZoom: 4.5f);
+                }
+            }
+
+            Check(countedRounds && respectedCooldown && combat.ShotgunAmmo == 0 && combat.ShotgunReloading,
+                "Two automatic shots each spend one shell, respect the interval, and then start reload");
+
+            float reloadStart = game.Elapsed;
+            bool checkedReloadPose = false;
+            for (int i = 0; i < 240 && combat.ShotgunReloading; i++)
+            {
+                StepStreet(Vector2.zero, aimAway);
+                if (!checkedReloadPose && combat.ShotgunReloadProgress >= .5f && combat.ShotgunReloading)
+                {
+                    checkedReloadPose = true;
+                    game.UpdateCamera(0f);
+                    Check(combat.ShotgunAmmo == 0 && !combat.ShotgunReady && !combat.ShotgunActive &&
+                        shotgun != null && shotgun.transform.localPosition.magnitude < idleReach - .12f,
+                        "The empty shotgun lowers during reload and stays unable to fire");
+                    Check(muzzle != null && !muzzle.enabled, "The muzzle flash stays hidden during reload");
+                    yield return Capture("Bloom-shotgun-reload.png", playerZoom: 2.3f);
+                }
+            }
+
+            game.UpdateCamera(0f);
+            float reloadDuration = game.Elapsed - reloadStart;
+            Check(checkedReloadPose && reloadDuration >= 1.69f && reloadDuration <= 1.73f &&
+                combat.ShotgunAmmo == combat.ShotgunCapacity && combat.ShotgunReady && !combat.ShotgunReloading &&
+                shotgun != null && Vector2.Dot(shotgun.transform.right, player.Aim) > .99f,
+                "The shotgun automatically refills and returns to its idle aim after reloading");
+            int kills = combat.Kills;
+            combat.AddTestRiser(target);
+            StepStreet(Vector2.zero, aimAway);
+            Check(combat.Kills == kills + 1 && combat.ShotgunAmmo == combat.ShotgunCapacity - 1 && combat.ShotgunActive,
+                "Another nearby enemy triggers a new automatic shot after refill");
+            game.View.orthographicSize = previousZoom;
+        }
+
+        private bool HasVisibleShotgunSpread(Vector2 origin, Vector2 direction)
+        {
+            var effects = game.transform.Find("Bloom World/Combat effects");
+            int visible = 0;
+            float minAngle = float.PositiveInfinity, maxAngle = float.NegativeInfinity;
+            for (int i = 1; i <= 5; i++)
+            {
+                var pellet = effects?.Find("Shotgun pellet " + i);
+                var renderer = pellet?.GetComponent<MeshRenderer>();
+                if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                if (pellet.localScale.x < .02f || pellet.localScale.x > .29f ||
+                    Vector2.Dot((Vector2)pellet.position - origin, direction) <= .05f) return false;
+
+                visible++;
+                float angle = Vector2.SignedAngle(direction, pellet.right);
+                minAngle = Mathf.Min(minAngle, angle);
+                maxAngle = Mathf.Max(maxAngle, angle);
+            }
+            return visible >= 3 && maxAngle - minAngle >= 10f;
+        }
+
         private bool EnemyArtIsOffCamera()
         {
             game.Combat.Render();
-            var active = game.transform.Find("Bloom World/Enemies").GetComponentsInChildren<Renderer>();
+            return ArtIsOffCamera(game.transform.Find("Bloom World/Enemies"));
+        }
+
+        private bool ArtIsOffCamera(Transform root)
+        {
+            if (root == null) return false;
+            var active = root.GetComponentsInChildren<Renderer>();
             bool found = false;
             foreach (var renderer in active)
             {
@@ -1334,24 +1988,22 @@ namespace Bloom
                 "Drops from kills over a roof move to walkable ground");
         }
 
-        private IEnumerator CheckInventory(Vector2 loot, int lootSeed)
+        private IEnumerator CheckInventory(BloomItem firstPart, int lootSeed)
         {
             var arena = game.Arena;
             var gear = game.Gear;
             var player = game.Player;
             var parts = new[] { BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor };
             var partSeeds = new int[parts.Length];
-            BloomItem firstPart = gear.ItemAt(0);
             Check(gear.BackpackWidth == 3 && gear.BackpackHeight == 3 &&
                 gear.TryGetPlacement(firstPart, out _, out _), "A new backpack has a three-by-three gear grid");
 
-            player.EnterStop(loot, player.MaxHealth, arena.Floor, streetMap: true);
             gear.BeginStop(lootSeed);
-            OpenAndUse(loot);
+            OpenGearCase(FindGearCase(firstPart));
             Check(gear.EquipmentCount == 1 && gear.OwnedRank(firstPart) == 2 &&
                 gear.TryGetPlacement(firstPart, out _, out _), "A duplicate upgrades a packed part without occupying more cells");
             gear.BeginStop(lootSeed);
-            OpenAndUse(loot);
+            OpenGearCase(FindGearCase(firstPart));
             Check(gear.OwnedRank(firstPart) == 2 && gear.UsedCount == 0,
                 "A rank II part leaves further duplicates in their cases");
 
@@ -1359,11 +2011,13 @@ namespace Bloom
             for (int i = 1; i <= 25 && !Array.TrueForAll(parts, item => gear.OwnedRank(item) > 0); i++)
             {
                 gear.BeginStop(lootSeed + i);
-                BloomItem item = gear.ItemAt(0);
-                if (gear.OwnedRank(item) > 0) continue;
-                OpenAndUse(loot);
-                int index = Array.IndexOf(parts, item);
-                if (index >= 0 && gear.OwnedRank(item) > 0) partSeeds[index] = lootSeed + i;
+                for (int part = 0; part < parts.Length; part++)
+                {
+                    BloomItem item = parts[part];
+                    if (gear.OwnedRank(item) > 0) continue;
+                    OpenGearCase(FindGearCase(item));
+                    if (gear.OwnedRank(item) > 0) partSeeds[part] = lootSeed + i;
+                }
             }
             int stashedIndex = Array.FindIndex(parts, item => gear.OwnedRank(item) > 0 && !gear.IsEquipped(item));
             Check(Array.TrueForAll(parts, item => gear.OwnedRank(item) > 0) && stashedIndex >= 0 &&
@@ -1374,7 +2028,7 @@ namespace Bloom
 
             BloomItem stashedPart = parts[stashedIndex];
             gear.BeginStop(partSeeds[stashedIndex]);
-            OpenAndUse(loot);
+            OpenGearCase(FindGearCase(stashedPart));
             Check(gear.OwnedRank(stashedPart) == 2 && !gear.IsEquipped(stashedPart),
                 "A duplicate merges into a stashed part and preserves its status");
 
@@ -1383,9 +2037,7 @@ namespace Bloom
                 gear.BeginStop(lootSeed);
                 int repair = FindGearCase(BloomItem.Repair);
                 if (repair < 0) break;
-                Vector2 position = arena.SupplySites[repair];
-                player.EnterStop(position, player.MaxHealth, arena.Floor, streetMap: true);
-                OpenAndUse(position);
+                OpenGearCase(repair);
                 if (i == 1)
                     Check(gear.RepairKits == 1 && player.Health == player.MaxHealth && !gear.CanUseRepair,
                         "A repair case adds a kit even when the suit is full");
@@ -1475,7 +2127,7 @@ namespace Bloom
             var player = game.Player;
             var gear = game.Gear;
             int pouch = FindGearCase(BloomItem.Pouch);
-            Check(pouch == 1 && arena.IsStreetMap, "A case near the Crosswind spawn offers the first bag patch");
+            Check(pouch >= 0 && arena.IsStreetMap, "A randomized Crosswind chest offers the first bag patch");
             if (pouch < 0 || !arena.IsStreetMap) yield break;
 
             Vector2 position = arena.SupplySites[pouch];
@@ -1539,7 +2191,7 @@ namespace Bloom
                 carried == new Vector2Int(1, 2) && carriedRotation == 0,
                 "Reopening inventory preserves patch cells, gear positions, links and repair kits");
             game.CloseInventory();
-            int second = FindGearCase(BloomItem.Pouch, pouch + 1);
+            int second = FindGearCase(BloomItem.Pouch, excluded: pouch);
             Check(second >= 0, "Crosswind has a second bag patch case");
             if (second < 0) yield break;
 
@@ -1572,10 +2224,10 @@ namespace Bloom
 
             int miniMapCase = FindGearCase(BloomItem.MiniMap);
             int areaMapCase = FindGearCase(BloomItem.AreaMap);
-            Check(miniMapCase > 0 && areaMapCase > 0 && miniMapCase != areaMapCase,
+            Check(miniMapCase >= 0 && areaMapCase >= 0 && miniMapCase != areaMapCase,
                 "Crosswind has separate cases for both map tools");
-            Check(gear.Count > 0 && gear.ItemAt(0) is (BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor) &&
-                FindGearCase(BloomItem.Repair) >= 0, "Map tools leave the first combat part and a repair in Crosswind");
+            Check(Array.Exists(ReadCaseContents(), item => item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor) &&
+                FindGearCase(BloomItem.Repair) >= 0, "The randomized map tools still leave a combat part and repair in Crosswind");
             if (miniMapCase < 0 || areaMapCase < 0) yield break;
 
             var caseIndices = new[] { miniMapCase, areaMapCase };
@@ -1648,11 +2300,36 @@ namespace Bloom
             game.CloseInventory();
         }
 
-        private int FindGearCase(BloomItem item, int start = 0)
+        private BloomItem[] ReadCaseContents()
         {
-            for (int i = start; i < game.Gear.Count; i++)
-                if (game.Gear.ItemAt(i) == item) return i;
-            return -1;
+            var contents = new BloomItem[game.Gear.Count];
+            for (int i = 0; i < contents.Length; i++) contents[i] = game.Gear.ItemAt(i);
+            return contents;
+        }
+
+        private int FindGearCase(BloomItem item, int excluded = -1)
+        {
+            int nearest = -1;
+            float bestDistance = float.PositiveInfinity;
+            Vector2 spawn = game.Arena.Spawn;
+            for (int i = 0; i < game.Gear.Count; i++)
+            {
+                if (i == excluded || game.Gear.ItemAt(i) != item) continue;
+                float distance = (game.Arena.SupplySites[i] - spawn).sqrMagnitude;
+                if (distance >= bestDistance) continue;
+
+                nearest = i;
+                bestDistance = distance;
+            }
+            return nearest;
+        }
+
+        private void OpenGearCase(int index)
+        {
+            if (index < 0) return;
+            Vector2 site = game.Arena.SupplySites[index];
+            game.Player.EnterStop(site, game.Player.MaxHealth, game.Arena.Floor, streetMap: true);
+            OpenAndUse(site);
         }
 
         private bool PackTestShotgun()
@@ -1722,8 +2399,11 @@ namespace Bloom
             foreach (var sprite in game.GetComponentsInChildren<SpriteRenderer>(true))
             {
                 if (sprite.name == "Crosswind pixel map" ||
-                    sprite.transform.parent?.name is "Equipment case" or "Hammer swing" ||
-                    (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Shotgun")) continue;
+                    sprite.transform.parent?.name == "Equipment case" ||
+                    (sprite.transform.parent?.name == "Airdrop" && sprite.transform.parent.parent?.name == "Airdrops" &&
+                        sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or "Repair Kit") ||
+                    (sprite.name == "Drone Sprite" && sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone") ||
+                    (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Shotgun" or "Shotgun Muzzle Flash")) continue;
                 bool regularEnemy = false;
                 for (Transform parent = sprite.transform; parent != null && parent != game.transform; parent = parent.parent)
                     if (parent.parent != null && parent.parent.name == "Enemies")
@@ -1736,7 +2416,7 @@ namespace Bloom
             foreach (var filter in filters)
             {
                 string shape = filter.sharedMesh == null ? "" : filter.sharedMesh.name;
-                correct &= shape == "Line" || shape == "Disc" || shape == "Ring" || shape == "Arc"
+                correct &= shape == "Line" || shape == "Disc" || shape == "Ring" || shape == "Arc" || shape == "Melee wipe"
                     || (filter.name == "Capsule" && filter.sharedMesh == capsule);
             }
             Check(correct, description);
@@ -1798,6 +2478,21 @@ namespace Bloom
             var renderer = node?.GetComponent<SpriteRenderer>();
             return renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy && renderer.sprite != null &&
                 renderer.sprite == BloomItemArt.SpriteFor(item, game.Theme) ? renderer : null;
+        }
+
+        private bool MeleeArcVisible()
+        {
+            var arc = game.transform.Find("Bloom World/Combat effects/Melee range");
+            var renderer = arc?.GetComponentInChildren<Renderer>();
+            return renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy;
+        }
+
+        private static float MeleeWipeSpan(Transform arc)
+        {
+            var mesh = arc?.GetComponent<MeshFilter>()?.sharedMesh;
+            if (mesh == null || mesh.name != "Melee wipe" || mesh.vertexCount < 4) return 0f;
+            Vector3[] vertices = mesh.vertices;
+            return Vector2.Angle(vertices[0], vertices[vertices.Length - 2]);
         }
 
         private void CheckThemeFonts()
@@ -1880,11 +2575,11 @@ namespace Bloom
             return upperProng && lowerProng;
         }
 
-        private static bool SameLayout(Vector2[] first, Vector2[] second)
+        private static bool SameLayout<T>(T[] first, T[] second)
         {
             if (first.Length != second.Length) return false;
             for (int i = 0; i < first.Length; i++)
-                if (first[i] != second[i]) return false;
+                if (!EqualityComparer<T>.Default.Equals(first[i], second[i])) return false;
             return true;
         }
 

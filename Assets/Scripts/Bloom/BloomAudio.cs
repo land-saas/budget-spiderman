@@ -7,7 +7,7 @@ namespace Bloom
     internal enum BloomCue
     {
         Melee, Hit, Hurt, Kill, Fuel, Level, Boss, Dock, Win, Start, Grab, Release, Dash, Case, MiniMapUnlocked, AreaMapUnlocked,
-        Shotgun
+        Shotgun, Reload, DroneFire, DroneBlast, AirdropLand
     }
 
     internal sealed class BloomAudio
@@ -49,6 +49,10 @@ namespace Bloom
             Set(BloomCue.MiniMapUnlocked, .42f, 420, 780, .02f, .32f, 3);
             Set(BloomCue.AreaMapUnlocked, .52f, 440, 880, .02f, .32f, 4);
             Set(BloomCue.Shotgun, .21f, 142, 54, .78f, .60f);
+            Set(BloomCue.Reload, .27f, 360, 235, .58f, .27f, 3);
+            Set(BloomCue.DroneFire, .18f, 530, 260, .24f, .30f);
+            Set(BloomCue.DroneBlast, .34f, 122, 43, .77f, .54f);
+            Set(BloomCue.AirdropLand, .33f, 172, 72, .43f, .33f);
             ambient.Play();
         }
 

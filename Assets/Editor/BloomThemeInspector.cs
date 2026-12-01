@@ -19,6 +19,21 @@ internal sealed class BloomThemeInspector : Editor
             palette.Add(new PropertyField(serializedObject.FindProperty(name)));
         root.Add(palette);
 
+        var weaponEffects = new Foldout { text = "Weapon effects", value = false };
+        weaponEffects.Add(new PropertyField(serializedObject.FindProperty("shotgunMuzzleFrames"), "Shotgun muzzle frames"));
+        root.Add(weaponEffects);
+
+        var drones = new Foldout { text = "Drone animation", value = false };
+        drones.Add(new PropertyField(serializedObject.FindProperty("droneRotorFrames"), "Rotor frames"));
+        drones.Add(new PropertyField(serializedObject.FindProperty("droneDeathFrames"), "Death frames"));
+        root.Add(drones);
+
+        var airdrop = new Foldout { text = "Airdrop animation", value = false };
+        airdrop.Add(new PropertyField(serializedObject.FindProperty("airdropCanopyFrames"), "Canopy frames"));
+        airdrop.Add(new PropertyField(serializedObject.FindProperty("airdropCollapseFrames"), "Collapse frames"));
+        airdrop.Add(new PropertyField(serializedObject.FindProperty("airdropCrateFrames"), "Crate opening frames"));
+        root.Add(airdrop);
+
         root.Add(new HelpBox("Choose a primitive and tint, or assign a sprite or visual prefab. Enter Play mode to preview.",
             HelpBoxMessageType.Info));
 

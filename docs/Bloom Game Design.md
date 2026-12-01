@@ -15,7 +15,7 @@ Crosswind is the playable map. It is a top-down pixel-art town with fixed street
 
 ### Map and extraction
 
-Crosswind has a fixed street skeleton, central junction, lake, and landmarks. Seeded building frontages and case offsets add variation. House edges accept grapples, and the player can cross roofs while airborne. The first module, first bag patch, and shotgun are in separate cases near spawn. Fountain has a second bag patch, and Cedar has a second shotgun for Rank II. Crosswind also offers both navigation tools and a repair kit by default.
+Crosswind has a fixed street skeleton, central junction, lake, and landmarks. The seed varies building frontages, chest positions, and chest contents. House edges accept grapples, and the player can cross roofs while airborne. Separate chests near spawn hold the first module, first bag patch, and Shotgun. Chests around town hold a second patch, a Rank II Shotgun upgrade, a Repair Kit, and any navigation tools the player still needs.
 
 ### Crosswind layout
 
@@ -38,8 +38,8 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Dash toward aim | Space | A |
 | Fire the grappling hook and build momentum after latching | Hold left mouse button | Hold RT or RB |
 | Release the rope and carry tangential speed | Release grapple | Release grapple |
-| Attack with the main-hand weapon | Tap F or right-click | Tap Y |
-| Fire the equipped Shotgun directly | Tap Q | Tap LT |
+| Aim and attack manually with the main-hand weapon | Tap F or right-click | Tap Y |
+| Aim and fire the equipped Shotgun manually | Tap Q | Tap LT |
 | Open a case, take revealed gear, or board | E | X |
 | Inventory | I | Right stick click |
 | Lift or place a part in inventory | Space or mouse | A |
@@ -49,7 +49,7 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Pause or back out | Esc | Start or B, depending on screen |
 | Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
-Fast contact from rope momentum defeats regular enemies and damages tougher ones. The Hammer needs a fresh press for each strike, including during a swing or after releasing the rope. The Shotgun uses the main attack button when packed into both hands. It also has a dedicated trigger and a recovery timer. Stash it to bring the Hammer back. The player can aim a dash to hit on contact or fire the hook to hit the first enemy along its flight path. A hook can still attach after hitting an enemy. Houses provide cover. From above a roof, the Shotgun can fire out over the edge.
+Fast contact from rope momentum defeats regular enemies and damages tougher ones. Equipped weapons automatically aim at the nearest exposed enemy in reach, including while the player holds the rope. The Hammer swings at melee distance. The Shotgun fires from farther away and reloads when empty, then resumes firing when it has a clear target. Manual aim applies outside a rope swing and its release carry. Stash the Shotgun to bring the Hammer back. The player can aim a dash to hit on contact or fire the hook to hit the first enemy along its flight path. A hook can still attach after hitting an enemy. Houses provide cover. From above a roof, the Shotgun can fire out over the edge.
 
 ## Balance baseline
 
@@ -57,13 +57,15 @@ Use these numbers to reproduce the current default balance. Update the table whe
 
 | System | Current settings |
 | --- | --- |
-| Suit | Starts at 100 HP, shown with a continuous bar. Enemy contact and hostile bolts deal 20 HP. Hit protection lasts 1 second. |
+| Suit | Starts at 100 HP, shown with a continuous bar. Standard enemy contact and bolts deal 20 HP. Hit protection lasts 1 second. |
 | Recovery | A level-up restores up to 20 HP. A repair kit restores up to 40 HP. Carry up to three kits. |
 | Enemy health | Regular 2, elite 6. Enemy health uses its own damage scale. |
 | Hammer and hook | The starting Hammer’s light strike deals 2 damage with 0.38 seconds base recovery. Its Heavy Strike deals 4 with 0.56 seconds after unlock. A hook hit deals 1. Hammer strikes add 1 damage from level 4. |
-| Shotgun | Two-handed 2×1 rotatable weapon at default settings. Five pellets across a 28° spread, 6.2 world units of range, and 1 damage per pellet. Rank I recovery is 1.35 seconds. Rank II recovery is 1.10 seconds and it adds 1 damage per enemy hit. |
+| Shotgun | Two-handed 2×1 weapon. Five pellets across a 28° spread with a range of 6.2 world units. The center pellet deals 2 damage and each outer pellet deals 1. The default magazine holds two shells. Rank I fires every 0.75 seconds and reloads in 1.70 seconds. Rank II fires every 0.62 seconds, reloads in 1.40 seconds, and adds 1 damage per enemy hit. |
 | Experience | Kills grant XP immediately and show yellow points. Riser 1, skimmer 2, elite 3. The first level takes 3 XP, then the threshold rises by 2 per level. Each level after the first adds 5.5 percentage points of swing power. |
-| Threat | Rises with level, town progress, and every 45 seconds. Enemies spawn outside the current view. |
+| Threat | Rises with level, town progress, and every 45 seconds. Crosswind spawns outside the view and scales enemy pressure by `1.20^(level - 1)`. The default cap is 18 active enemies, with a minimum 0.55-second spawn interval. |
+| Drones | Ranged drones spot the player within 16 world units, telegraph fire within 13 units, and deal 12 HP per hit. Explosive drones rush, telegraph for 0.62 seconds, and deal 30 HP within a 2.6-unit blast radius. Houses block attacks. Player kills can drop fuel. |
+| Supply drops | Each level-up calls one parachute drop onto nearby walkable ground. Opening and collecting are separate interactions. Drops supply equipment or repairs. |
 | Fuel | Each enemy kill has a 5% chance to drop one unit. Pick it up on the ground. Extraction takes ten units, averaging about 200 kills if every drop is recovered. |
 
 ### Backpack and equipment
@@ -75,7 +77,7 @@ The starting 3×3 copper grid holds shaped parts. The player has two hands. The 
 | Reel | 2×2 | +12% swing power per rank, +6 percentage points when linked |
 | Coil | Three-cell L | +15% melee rate per rank, +7 percentage points when linked |
 | Capacitor | 3×1 | −12% dash cooldown per rank, a further −6 percentage points when linked |
-| Shotgun | 2×1 | Occupies both hands while packed by default. The Cedar case provides its duplicate for Rank II. Changing the hand cost to one in Unity allows it to share the loadout with the Hammer. |
+| Shotgun | 2×1 | Occupies both hands while packed by default. A chest farther into town provides its duplicate for Rank II. Changing the hand cost to one in Unity allows it to share the loadout with the Hammer. |
 | Bag patch | Three-cell L | Lift from the stash, rotate and attach to an empty edge. Each adds three usable slots. Attached patches stay in place for the trip. |
 
 The default expansion limit is two patches. You can carry one pending patch at a time. Patches can attach above, below, or beside the current grid. The default bounds can reach 5×5 while the number of usable cells depends on the actual attached shapes. Empty corners of the grid are unavailable for packing.
@@ -98,11 +100,11 @@ The current build uses cases for item progression and enemy drops for extraction
 | What to edit | Entry point | What to verify after editing |
 | --- | --- | --- |
 | Playable scene | **Bloom → Open Game Scene**, then **Play** | Start screen, spawn, case prompts, navigation, and end screen |
-| Crosswind | **Bloom → Edit Town Layout** | Move case positions in Scene view. Run **Bloom → Validate Town Layout** after edits. The sixth case is the shotgun, the seventh the extra bag patch, and the eighth the shotgun upgrade. |
+| Crosswind | **Bloom → Edit Town Layout** | Move chest positions in Scene view. The starting loot pool shuffles among the first, second, and sixth authored sites. Run **Bloom → Validate Town Layout** after edits. |
 | Movement and combat balance | **Bloom → Edit Gameplay Settings** | Grapple reach, swing release, dash cooldown, enemy HP, incoming damage, and recovery |
 | Fuel economy | **Bloom → Edit Gameplay Settings → Fuel** | Enemy drop chance and extraction quota |
 | Backpack | **Bloom → Edit Gameplay Settings → Backpack** | Starter grid, module dimensions, Shotgun hand cost, patch limits, rotated placement, overlap, and edge links |
-| Art and UI | **Bloom → Edit Theme** | Backpack palette, Hammer and Shotgun visuals, item sprites, existing fuel markers, fonts, enemy sprites, and legible feedback at the game’s window sizes |
+| Art and UI | **Bloom → Edit Theme** | Backpack palette, weapon sprites, Shotgun muzzle frames, item sprites, fuel markers, fonts, and enemy sprites |
 | Desktop builds | **Bloom → Build → macOS** or **Windows x64** | Run the exported build from a clean start. Record the Unity version, revision, platform, and any remaining issues. |
 
 For repeatable map changes, select the **Bloom** scene object, enable **Start At Town In Editor**, and reuse the same seed in the town editor. Duplicate the Town, Gameplay, or Theme asset before a larger experiment and assign the copy on the scene’s Bloom object. See the project README for scene setup and the asset credits for third-party art. [Project README](../README.md)
@@ -115,7 +117,8 @@ Use this table at each balance pass. Keep the acceptance checks visible, then re
 | --- | --- | --- |
 | Core run | Implemented | Start in Crosswind, kill enemies, collect their drops, verify the transport stays locked at nine, then extract at ten and retry from a loss. |
 | Rope impacts | Implemented | Swing through a regular enemy at speed, then verify a tougher enemy takes damage. Check that slow contact does not trigger a rope impact. |
-| Weapon inputs | Implemented | Check a grounded Hammer strike and a mid-swing strike. Hold each attack input through recovery and confirm a single attack before a fresh press. Check that Y rotates in inventory and dash and hook contact still deal damage. |
+| Weapon attacks | Implemented | Verify close Hammer hits, clear Shotgun hits at range, cover, and an automatic reload followed by resumed fire. Check the Hammer wipe, muzzle flash, individual pellets, and the ammo display. |
+| Drones and supply drops | Implemented | Verify off-screen spawns, ranged aim, explosive warnings, cover, and both death sequences. Check a parachute descent and loot collection after leveling up. |
 | Gear and progression | Implemented | Earn and rotate a bag patch, pack all four gear types across test layouts, verify rank and links, verify the Shotgun takes both hands, stash it to restore Hammer attacks, and verify that healing clamps at 100 HP. |
 | Readability and feel pass | Next | Check the first minute with a new player. Record where they miss the rope latch, fuel prompt, case interaction, stash, or extraction. Test mouse and controller separately. |
 | Balance pass | Planned | Test different seeds and loadouts. Record time to ten fuel, kills, drops collected, repairs spent, and cause of death. Change one tuning group per pass and play the same seeds again. |

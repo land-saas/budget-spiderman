@@ -16,6 +16,9 @@ namespace Bloom
         private const float RevealedSpriteSize = 1.50f;
         private const float RevealedPlaceholderSize = 1.30f;
         private const float ItemCaseGap = .10f;
+        private const float AirdropClearance = .68f;
+        private const float AirdropSpacing = UseRange + .20f;
+        private static readonly float[] AirdropSearchRadii = { 3.2f, 4.6f, 6.2f, 7.8f, 9.4f };
         private const int ModuleCount = 4;
         internal const int RepairCapacity = 3;
         internal const int HandCapacity = 2;
@@ -30,8 +33,9 @@ namespace Bloom
         private readonly Func<bool> isPlaytest;
         private readonly BloomBackpack backpack;
         private readonly int[] ownedRanks = new int[ModuleCount];
+        private readonly List<Pickup> airdrops = new List<Pickup>();
         private Pickup[] supplies = Array.Empty<Pickup>();
-        private Transform field;
+        private Transform field, airdropField;
         private Pickup nearby;
         private Maps? storedMaps;
         private Maps testMaps, deferredMaps;
@@ -44,9 +48,12 @@ namespace Bloom
             internal BloomShape OpenCase;
             internal BloomShape ItemVisual;
             internal BloomItem Item;
+            internal BloomAirdropView Airdrop;
+            internal float DescentElapsed, OpenElapsed;
             internal bool Discovered;
             internal bool Opened;
             internal bool Used;
+            internal bool Landed => Airdrop == null || DescentElapsed >= BloomAirdropView.DescentDuration;
         }
 
         internal int Slots => ModuleCount;
@@ -63,6 +70,19 @@ namespace Bloom
         internal int Count => supplies.Length;
         internal int UsedCount { get; private set; }
         internal int OpenedCount { get; private set; }
+        internal IEnumerable<Vector2> AirdropMarkers
+        {
+            get
+            {
+                foreach (var drop in airdrops)
+                    if (!drop.Used) yield return drop.Position;
+            }
+        }
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+        internal int AirdropCount => airdrops.Count;
+        internal Vector2? LatestAirdropPosition => airdrops.Count == 0 ? null : airdrops[airdrops.Count - 1].Position;
+        internal bool LatestAirdropLanded => airdrops.Count > 0 && airdrops[airdrops.Count - 1].Landed;
+#endif
         internal bool HasMiniMap => (UnlockedMaps & Maps.MiniMap) != 0;
         internal bool HasAreaMap => (UnlockedMaps & Maps.AreaMap) != 0;
         internal bool HasShotgun => ShotgunRank > 0;
@@ -105,18 +125,120 @@ namespace Bloom
                 field.gameObject.SetActive(false);
                 Object.Destroy(field.gameObject);
             }
+            if (airdropField != null)
+            {
+                airdropField.gameObject.SetActive(false);
+                Object.Destroy(airdropField.gameObject);
+            }
 
             field = paint.Group(paint.Root, "Equipment cases");
+            airdropField = paint.Group(paint.Root, "Airdrops");
+            airdrops.Clear();
             nearby = null;
             UsedCount = OpenedCount = 0;
             var random = new System.Random(seed ^ 0x2C383795);
-            supplies = new Pickup[arena.SupplySites.Length];
+            Vector2[] sites = arena.SupplySites;
+            BloomItem[] loot = GenerateCaseLoot(sites.Length, random);
+            supplies = new Pickup[sites.Length];
+            for (int i = 0; i < sites.Length; i++)
+            {
+                Transform root = paint.Group(field, "Equipment case");
+                root.localPosition = sites[i];
+                supplies[i] = BuildCase(root, sites[i], loot[i]);
+                root.gameObject.SetActive(false);
+            }
+            UpdateNearby();
+        }
+
+        internal void CallAirdrop(int level)
+        {
+            if (!arena.IsStreetMap || airdropField == null) return;
+
+            var random = new System.Random(unchecked(arena.Seed ^ (level * 16777619) ^ 0x51D04C57));
+            Vector2 position = ChooseAirdropSite(random);
+            Transform root = paint.Group(airdropField, "Airdrop");
+            root.localPosition = position;
+            var drop = BuildCase(root, position, ChooseAirdropItem(random), new BloomAirdropView(paint, root));
+            drop.ItemVisual.enabled = false;
+            airdrops.Add(drop);
+        }
+
+        internal bool Step(float dt)
+        {
+            bool landedThisStep = false;
+            foreach (var drop in airdrops)
+            {
+                bool wasLanded = drop.Landed;
+                drop.DescentElapsed += dt;
+                if (drop.Opened) drop.OpenElapsed += dt;
+                landedThisStep |= !wasLanded && drop.Landed;
+            }
+            UpdateNearby();
+            return landedThisStep;
+        }
+
+        private Vector2 ChooseAirdropSite(System.Random random)
+        {
+            BloomStreetLayout street = arena.Street;
+            float walkRadius = BloomPlayer.Radius;
+            Vector2 origin = street.RoofExit(player.Position, walkRadius);
+            if (!street.Walkable(origin, walkRadius))
+                origin = street.RoofExit(arena.Spawn, walkRadius);
+
+            Vector2 best = origin;
+            float bestSpacing = LandingSpacing(origin);
+            float startingAngle = (float)random.NextDouble() * Mathf.PI * 2f;
+            foreach (float radius in AirdropSearchRadii)
+            {
+                for (int step = 0; step < 16; step++)
+                {
+                    float angle = startingAngle + step * Mathf.PI / 8f;
+                    Vector2 offset = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+                    Vector2 candidate = origin + offset;
+                    if (!street.Walkable(candidate, walkRadius) || !street.ClearPath(origin, candidate) ||
+                        (street.Move(origin, offset, walkRadius) - candidate).sqrMagnitude > .0025f)
+                        continue;
+
+                    float spacing = LandingSpacing(candidate);
+                    if (spacing >= 1f && street.Walkable(candidate, AirdropClearance)) return candidate;
+                    if (spacing <= bestSpacing) continue;
+                    best = candidate;
+                    bestSpacing = spacing;
+                }
+            }
+            return best;
+        }
+
+        private float LandingSpacing(Vector2 position)
+        {
+            const float transportSpacing = BloomGame.ExitRange + .8f;
+            const float spacingSquared = AirdropSpacing * AirdropSpacing;
+            float spacing = (position - arena.Exit).sqrMagnitude / (transportSpacing * transportSpacing);
+            foreach (var pickup in supplies)
+                spacing = Mathf.Min(spacing, (pickup.Position - position).sqrMagnitude / spacingSquared);
+            foreach (var drop in airdrops)
+                spacing = Mathf.Min(spacing, (drop.Position - position).sqrMagnitude / spacingSquared);
+            return spacing;
+        }
+
+        private BloomItem ChooseAirdropItem(System.Random random)
+        {
+            var options = new List<BloomItem>(4);
+            for (int part = (int)BloomItem.Reel; part <= (int)BloomItem.Capacitor; part++)
+                if (CanUse((BloomItem)part)) options.Add((BloomItem)part);
+            if (CanUse(BloomItem.Repair) || options.Count == 0) options.Add(BloomItem.Repair);
+            return options[random.Next(options.Count)];
+        }
+
+        private BloomItem[] GenerateCaseLoot(int count, System.Random random)
+        {
+            var loot = new BloomItem[count];
             Maps mapsToPlace = (arena.IsStreetMap ? Maps.Both : deferredMaps) & ~UnlockedMaps;
             int mapsNeeded = mapsToPlace == Maps.Both ? 2 : mapsToPlace == Maps.None ? 0 : 1;
             int townSpecialCases = arena.IsStreetMap
-                ? Mathf.Clamp(supplies.Length - BloomTownDefinition.ShotgunSupplyIndex, 0, 3)
+                ? Mathf.Clamp(count - BloomTownDefinition.ShotgunSupplyIndex, 0, 3)
                 : 0;
-            int ordinaryCaseCount = supplies.Length - townSpecialCases;
+            int ordinaryCaseCount = count - townSpecialCases;
             bool offerRoadShotgun = !arena.IsStreetMap && OwnedRank(BloomItem.Shotgun) < 2;
             bool offerPouch = backpack.CanCollectPouch;
             bool reserveTownPatch = arena.IsStreetMap && offerPouch && ordinaryCaseCount >= mapsNeeded + 3;
@@ -125,7 +247,7 @@ namespace Bloom
             if (repairIndex >= BloomTownDefinition.ShotgunSupplyIndex) repairIndex += townSpecialCases;
             // A sparse authored town can defer tools. Use the later stop's repair slot only if needed.
             bool useRepairSlot = !arena.IsStreetMap && mapsNeeded > ordinaryCaseCount - 2;
-            for (int i = 0; i < supplies.Length; i++)
+            for (int i = 0; i < count; i++)
             {
                 BloomItem kind = i == repairIndex ? BloomItem.Repair : (BloomItem)random.Next(1, 4);
                 if (arena.IsStreetMap && (i == BloomTownDefinition.ShotgunSupplyIndex ||
@@ -153,15 +275,40 @@ namespace Bloom
                     kind = BloomItem.Shotgun;
                     offerRoadShotgun = false;
                 }
-                Vector2 position = arena.SupplySites[i];
-                Transform root = paint.Group(field, "Equipment case");
-                root.localPosition = position;
-                supplies[i] = BuildCase(root, position, kind);
-                root.gameObject.SetActive(false);
+                loot[i] = kind;
             }
             if (arena.IsStreetMap)
+            {
                 deferredMaps = mapsToPlace;
-            UpdateNearby();
+                ShuffleTownLoot(loot, random);
+            }
+            return loot;
+        }
+
+        private static void ShuffleTownLoot(BloomItem[] loot, System.Random random)
+        {
+            // Keep starting equipment close to the player when the full opening case group is available.
+            var opening = new List<int>(3);
+            var remaining = new List<int>(loot.Length);
+            bool hasOpeningShotgun = loot.Length > BloomTownDefinition.ShotgunSupplyIndex;
+            for (int i = 0; i < loot.Length; i++)
+            {
+                if (hasOpeningShotgun && (i == 0 || i == 1 || i == BloomTownDefinition.ShotgunSupplyIndex))
+                    opening.Add(i);
+                else
+                    remaining.Add(i);
+            }
+            ShuffleCases(loot, opening, random);
+            ShuffleCases(loot, remaining, random);
+        }
+
+        private static void ShuffleCases(BloomItem[] loot, List<int> cases, System.Random random)
+        {
+            for (int i = cases.Count - 1; i > 0; i--)
+            {
+                int j = random.Next(i + 1);
+                (loot[cases[i]], loot[cases[j]]) = (loot[cases[j]], loot[cases[i]]);
+            }
         }
 
         internal string NearbyAction
@@ -169,7 +316,7 @@ namespace Bloom
             get
             {
                 if (nearby == null) return null;
-                if (!nearby.Opened) return "OPEN CASE";
+                if (!nearby.Opened) return nearby.Airdrop != null ? "OPEN AIRDROP" : "OPEN CASE";
                 BloomItem item = nearby.Item;
                 if (MapFor(item) != Maps.None)
                     return (CanUse(item) ? "UNLOCK " : "UNLOCKED  •  ") + Name(item).ToUpperInvariant();
@@ -261,15 +408,20 @@ namespace Bloom
             nearby = null;
             float nearest = UseRange * UseRange;
             foreach (var pickup in supplies)
-            {
-                if (pickup.Used) continue;
-                float distance = (pickup.Position - player.Position).sqrMagnitude;
-                if (distance > RevealRange * RevealRange || !arena.ClearPath(player.Position, pickup.Position)) continue;
-                pickup.Discovered = true;
-                if (distance > nearest) continue;
-                nearest = distance;
-                nearby = pickup;
-            }
+                ConsiderPickup(pickup, ref nearest);
+            foreach (var drop in airdrops)
+                ConsiderPickup(drop, ref nearest);
+        }
+
+        private void ConsiderPickup(Pickup pickup, ref float nearest)
+        {
+            if (pickup.Used || !pickup.Landed) return;
+            float distance = (pickup.Position - player.Position).sqrMagnitude;
+            if (distance > RevealRange * RevealRange || !arena.ClearPath(player.Position, pickup.Position)) return;
+            pickup.Discovered = true;
+            if (distance > nearest) return;
+            nearest = distance;
+            nearby = pickup;
         }
 
         internal BloomCaseAction TryUse()
@@ -325,6 +477,11 @@ namespace Bloom
                 pickup.OpenCase.enabled = pickup.Opened;
                 pickup.ItemVisual.enabled = pickup.Opened && !pickup.Used;
                 if (!pickup.Root.gameObject.activeSelf) pickup.Root.gameObject.SetActive(true);
+            }
+            foreach (var drop in airdrops)
+            {
+                drop.Airdrop.Present(drop.DescentElapsed, drop.Opened, drop.OpenElapsed);
+                drop.ItemVisual.enabled = drop.Landed && drop.Opened && !drop.Used;
             }
         }
 
@@ -390,7 +547,7 @@ namespace Bloom
         private bool TryPack(BloomItem item) =>
             backpack.TryFindSpace(item, out Vector2Int position, out int rotation) && backpack.Place(item, position, rotation);
 
-        private Pickup BuildCase(Transform root, Vector2 position, BloomItem kind)
+        private Pickup BuildCase(Transform root, Vector2 position, BloomItem kind, BloomAirdropView airdrop = null)
         {
             Vector2 offset = position.y - arena.Floor < .55f
                 ? Vector2.up * (arena.Floor + CaseVisualSize.y * .5f - position.y)
@@ -408,9 +565,12 @@ namespace Bloom
                 Position = position,
                 Root = root,
                 Item = kind,
-                ClosedCase = paint.Placeholder(root, "Closed Case", BloomVisualKind.ClosedCase, offset, CaseVisualSize, 25),
-                OpenCase = paint.Placeholder(root, "Open Case", BloomVisualKind.OpenCase, offset, CaseVisualSize, 25),
-                ItemVisual = item
+                ClosedCase = airdrop == null
+                    ? paint.Placeholder(root, "Closed Case", BloomVisualKind.ClosedCase, offset, CaseVisualSize, 25) : null,
+                OpenCase = airdrop == null
+                    ? paint.Placeholder(root, "Open Case", BloomVisualKind.OpenCase, offset, CaseVisualSize, 25) : null,
+                ItemVisual = item,
+                Airdrop = airdrop
             };
         }
     }

@@ -60,6 +60,16 @@ MonoBehaviour:
     regularHealth: 2
     eliteHealth: 6
     wardenHealth: 38
+    townSpawnIntervalMultiplier: 0.78
+    townExtraEnemies: 4
+    townWaveGrowthPerLevel: 1.2
+    droneSightRange: 16
+    droneAttackRange: 13
+    droneShotDamage: 12
+    droneShotRecovery: 2.25
+    explosiveDroneFuse: 0.62
+    explosiveDroneBlastRadius: 2.6
+    explosiveDroneBlastDamage: 30
     hookDamage: 1
     maximumHealth: 100
     contactDamage: 20
@@ -75,6 +85,11 @@ MonoBehaviour:
     lightRecovery: 0.38
     heavyRecovery: 0.56
     meleeHalfArcDegrees: 75
+    shotgunCapacity: 2
+    shotgunInterval: 0.75
+    shotgunRankTwoInterval: 0.62
+    shotgunReload: 1.7
+    shotgunRankTwoReload: 1.4
   fuel:
     extractionQuota: 10
     enemyFuelDropChance: 0.05

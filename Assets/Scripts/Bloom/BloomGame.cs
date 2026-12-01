@@ -501,7 +501,7 @@ namespace Bloom
             if (Player.Health > 0)
             {
                 Fuel.Step(dt);
-                Gear.UpdateNearby();
+                if (Gear.Step(dt)) sound.Play(BloomCue.AirdropLand);
             }
             Arena.SetExitState(Combat.StopCleared, 0f);
 
@@ -584,7 +584,10 @@ namespace Bloom
                 announcementTime = cue == BloomCue.Boss ? 3.5f : 2.2f;
             }
             if (cue == BloomCue.Level)
+            {
                 ApplyRunBonuses();
+                if (State == Phase.Playing && Arena.IsStreetMap) Gear.CallAirdrop(Combat.Level);
+            }
         }
 
         private void SnapCamera()
@@ -620,9 +623,11 @@ namespace Bloom
         {
             PositionCamera(dt);
             bool showWeapons = State is Phase.Playing or Phase.Paused or Phase.Inventory or Phase.Map;
-            Player.PresentWeapons(showWeapons && Gear.HasHammer, showWeapons && Gear.HasShotgun);
+            Player.PresentWeapons(showWeapons && Gear.HasHammer, showWeapons && Gear.HasShotgun,
+                (Combat.MeleeDirection, Combat.MeleeAttackProgress, Combat.HeavyMelee),
+                (Combat.ShotgunDirection, Combat.ShotgunRecoil, Combat.ShotgunAimBlend, Combat.ShotgunReloadProgress));
             Arena.UpdateView();
-            Combat.Render();
+            Combat.Render(Player.ShotgunMuzzlePosition);
             Fuel.Present();
             Gear.Present();
         }
