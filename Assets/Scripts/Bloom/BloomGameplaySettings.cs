@@ -144,13 +144,14 @@ namespace Bloom
         internal sealed class CombatTuning
         {
             internal const int HeartLimit = 5;
+            internal const float ShotgunRange = 6.2f;
 
             [Header("Enemies")]
             [SerializeField, Range(.25f, 4f)] private float spawnIntervalMultiplier = 1f;
             [SerializeField, Range(0f, 30f)] private float townOpeningDelay = 2.65f;
             [SerializeField, Range(0f, 30f)] private float wardenArrivalDelay = 1.82f;
             [SerializeField, Range(1, 24)] private int maximumEnemies = 14;
-            [SerializeField, Range(1, 30)] private int regularHealth = 2;
+            [SerializeField, Range(1, 30)] private int regularHealth = 3;
             [SerializeField, Range(1, 60)] private int eliteHealth = 6;
             [SerializeField, Range(1, 200)] private int wardenHealth = 38;
 
@@ -170,6 +171,7 @@ namespace Bloom
             [SerializeField, Range(0f, .25f)] private float enemyAttackRatePerThreat = .10f;
 
             [Header("Drones")]
+            [SerializeField, Range(1, 30)] private int droneHealth = 2;
             [SerializeField, Range(2f, 28f)] private float droneSightRange = 16f;
             [SerializeField, Range(1f, 24f)] private float droneAttackRange = 13f;
             [SerializeField, Range(.5f, 5f)] private float droneShotRecovery = 2.25f;
@@ -188,40 +190,58 @@ namespace Bloom
 
             [Header("Swing Momentum")]
             [FormerlySerializedAs("swingMeleeSpeed"), SerializeField, Range(.5f, 20f)] private float swingTravelSpeed = 3.5f;
+            [SerializeField, Range(1, 30), Tooltip("Swing impact damage against elites and the Warden.")]
+            private int swingImpactDamage = 2;
 
             [Header("Melee")]
             [SerializeField, Range(.2f, 8f)] private float lightReach = 2.65f;
             [SerializeField, Range(.2f, 8f)] private float heavyReach = 2.25f;
-            [SerializeField, Range(1, 30)] private int lightDamage = 2;
-            [SerializeField, Range(1, 30)] private int heavyDamage = 4;
+            [SerializeField, Range(1, 30)] private int lightDamage = 1;
+            [SerializeField, Range(1, 30)] private int heavyDamage = 2;
             [SerializeField, Range(.08f, 3f)] private float lightRecovery = .38f;
             [SerializeField, Range(.08f, 3f)] private float heavyRecovery = .56f;
             [SerializeField, Range(10f, 125f)] private float meleeHalfArcDegrees = 75f;
 
             [Header("Crowbar")]
             [SerializeField, Range(.2f, 8f)] private float crowbarReach = 2.92f;
-            [SerializeField, Range(1, 30)] private int crowbarDamage = 2;
+            [SerializeField, Range(1, 30)] private int crowbarDamage = 3;
             [SerializeField, Range(.08f, 3f)] private float crowbarRecovery = .26f;
             [SerializeField, Range(10f, 125f)] private float crowbarHalfArc = 42f;
 
             [Header("Fire Axe")]
             [SerializeField, Range(.2f, 8f)] private float fireAxeReach = 3.05f;
-            [SerializeField, Range(1, 30)] private int fireAxeDamage = 4;
+            [SerializeField, Range(1, 30)] private int fireAxeDamage = 5;
             [SerializeField, Range(.08f, 3f)] private float fireAxeRecovery = .70f;
             [SerializeField, Range(10f, 125f)] private float fireAxeHalfArc = 100f;
 
             [Header("Shotgun")]
             [SerializeField, Range(1, 12)] private int shotgunCapacity = 2;
+            [SerializeField, Range(1, 30)] private int shotgunCenterPelletDamage = 3;
             [SerializeField, Range(.15f, 3f)] private float shotgunInterval = .75f;
             [SerializeField, Range(.15f, 3f)] private float shotgunRankTwoInterval = .62f;
             [SerializeField, Range(.25f, 6f)] private float shotgunReload = 1.7f;
             [SerializeField, Range(.25f, 6f)] private float shotgunRankTwoReload = 1.4f;
+
+            [Header("Pistol")]
+            [SerializeField, Range(1, 12)] private int pistolCapacity = 6;
+            [SerializeField, Range(1, 30)] private int pistolDamage = 3;
+            [SerializeField, Range(1f, 20f)] private float pistolRange = 7.6f;
+            [SerializeField, Range(.15f, 3f)] private float pistolInterval = .48f;
+            [SerializeField, Range(.25f, 6f)] private float pistolReload = 1.25f;
+
+            [Header("Carbine")]
+            [SerializeField, Range(1, 12)] private int carbineCapacity = 4;
+            [SerializeField, Range(1, 30)] private int carbineDamage = 5;
+            [SerializeField, Range(1f, 20f)] private float carbineRange = 10.2f;
+            [SerializeField, Range(.15f, 3f)] private float carbineInterval = .62f;
+            [SerializeField, Range(.25f, 6f)] private float carbineReload = 1.55f;
 
             internal float SpawnIntervalMultiplier => Bounded(spawnIntervalMultiplier, .25f, 4f);
             internal float TownOpeningDelay => Bounded(townOpeningDelay, 0f, 30f);
             internal float WardenArrivalDelay => Bounded(wardenArrivalDelay, 0f, 30f);
             internal int MaximumEnemies => Mathf.Clamp(maximumEnemies, 1, 24);
             internal int RegularHealth => Mathf.Clamp(regularHealth, 1, 30);
+            internal int DroneHealth => Mathf.Clamp(droneHealth, 1, 30);
             internal int EliteHealth => Mathf.Clamp(eliteHealth, 1, 60);
             internal int WardenHealth => Mathf.Clamp(wardenHealth, 1, 200);
             internal int ExperienceRequired(int level)
@@ -247,6 +267,7 @@ namespace Bloom
             internal int StandardRecovery => Mathf.Clamp(levelUpHearts, 0, HeartLimit);
             internal float HitProtectionTime => Bounded(hitProtectionTime, .1f, 4f);
             internal float SwingTravelSpeed => Bounded(swingTravelSpeed, .5f, 20f);
+            internal int SwingImpactDamage => Mathf.Clamp(swingImpactDamage, 1, 30);
             internal float LightReach => Bounded(lightReach, .2f, 8f);
             internal float HeavyReach => Bounded(heavyReach, .2f, 8f);
             internal int LightDamage => Mathf.Clamp(lightDamage, 1, 30);
@@ -264,8 +285,19 @@ namespace Bloom
                         heavyHammer ? HeavyRecovery : LightRecovery, Bounded(meleeHalfArcDegrees, 10f, 125f))
                 };
             internal int ShotgunCapacity => Mathf.Clamp(shotgunCapacity, 1, 12);
+            internal int ShotgunCenterPelletDamage => Mathf.Clamp(shotgunCenterPelletDamage, 1, 30);
             internal float ShotgunInterval(int rank) => Bounded(rank > 1 ? shotgunRankTwoInterval : shotgunInterval, .15f, 3f);
             internal float ShotgunReload(int rank) => Bounded(rank > 1 ? shotgunRankTwoReload : shotgunReload, .25f, 6f);
+
+            internal (int Capacity, int Damage, float Range, float Interval, float Reload) RangedStats(BloomItem weapon, int rank) =>
+                weapon switch
+                {
+                    BloomItem.Pistol => (Mathf.Clamp(pistolCapacity, 1, 12), Mathf.Clamp(pistolDamage, 1, 30),
+                        Bounded(pistolRange, 1f, 20f), Bounded(pistolInterval, .15f, 3f), Bounded(pistolReload, .25f, 6f)),
+                    BloomItem.Carbine => (Mathf.Clamp(carbineCapacity, 1, 12), Mathf.Clamp(carbineDamage, 1, 30),
+                        Bounded(carbineRange, 1f, 20f), Bounded(carbineInterval, .15f, 3f), Bounded(carbineReload, .25f, 6f)),
+                    _ => (ShotgunCapacity, ShotgunCenterPelletDamage, ShotgunRange, ShotgunInterval(rank), ShotgunReload(rank))
+                };
 
         }
 
@@ -302,9 +334,26 @@ namespace Bloom
             {
                 Vector2Int.zero, Vector2Int.up, Vector2Int.one
             };
+            private static readonly Vector2Int[] DefaultPistol = { Vector2Int.zero };
+            private static readonly Vector2Int[] DefaultCarbine =
+            {
+                Vector2Int.zero, Vector2Int.right, new Vector2Int(2, 0)
+            };
             private static readonly Vector2Int[] DefaultPouch =
             {
                 new Vector2Int(0, 0), new Vector2Int(0, 1), new Vector2Int(1, 1)
+            };
+            private static readonly Vector2Int[] DefaultSquarePouch =
+            {
+                Vector2Int.zero, Vector2Int.right, Vector2Int.up, Vector2Int.one
+            };
+            private static readonly Vector2Int[] DefaultStripPouch =
+            {
+                Vector2Int.zero, Vector2Int.up, new Vector2Int(0, 2)
+            };
+            private static readonly Vector2Int[] DefaultTeePouch =
+            {
+                Vector2Int.zero, Vector2Int.right, new Vector2Int(2, 0), Vector2Int.one
             };
 
             [Header("Grid")]
@@ -314,9 +363,15 @@ namespace Bloom
             [Header("Pouches")]
             [SerializeField, Range(3, 8)] private int maximumColumns = 5;
             [SerializeField, Range(2, 6)] private int maximumRows = 5;
-            [SerializeField, Range(1, 4)] private int maximumPouches = 2;
-            [SerializeField, Tooltip("Connected cells added by a pouch. X goes right and Y goes down.")]
+            [SerializeField, Range(1, 4)] private int maximumPouches = 3;
+            [SerializeField, Tooltip("Connected cells added by the corner patch. X goes right and Y goes down.")]
             private Vector2Int[] pouchCells = (Vector2Int[])DefaultPouch.Clone();
+            [SerializeField, Tooltip("Connected cells added by the square patch. X goes right and Y goes down.")]
+            private Vector2Int[] squarePatchCells = (Vector2Int[])DefaultSquarePouch.Clone();
+            [SerializeField, Tooltip("Connected cells added by the strip patch. X goes right and Y goes down.")]
+            private Vector2Int[] stripPatchCells = (Vector2Int[])DefaultStripPouch.Clone();
+            [SerializeField, Tooltip("Connected cells added by the T patch. X goes right and Y goes down.")]
+            private Vector2Int[] teePatchCells = (Vector2Int[])DefaultTeePouch.Clone();
 
             [Header("Modules")]
             [SerializeField] private ModuleTuning reel = DefaultReel.Copy();
@@ -331,19 +386,30 @@ namespace Bloom
             private Vector2Int[] crowbarCells = (Vector2Int[])DefaultCrowbar.Clone();
             [SerializeField, Tooltip("Cells occupied by the packed fire axe. X goes right and Y goes down.")]
             private Vector2Int[] fireAxeCells = (Vector2Int[])DefaultFireAxe.Clone();
+            [SerializeField, Tooltip("Cells occupied by the packed pistol. X goes right and Y goes down.")]
+            private Vector2Int[] pistolCells = (Vector2Int[])DefaultPistol.Clone();
+            [SerializeField, Tooltip("Cells occupied by the packed carbine. X goes right and Y goes down.")]
+            private Vector2Int[] carbineCells = (Vector2Int[])DefaultCarbine.Clone();
 
             internal int StartingColumns => Mathf.Clamp(startingColumns > 0 ? startingColumns : 3, 2, 8);
             internal int MaximumColumns => Mathf.Clamp(maximumColumns > 0 ? maximumColumns : 5,
                 Mathf.Max(3, StartingColumns), 8);
             internal int Rows => Mathf.Clamp(rows > 0 ? rows : 3, 2, 6);
             internal int MaximumRows => Mathf.Clamp(maximumRows > 0 ? maximumRows : 5, Rows, 6);
-            internal int MaximumPouches => Mathf.Clamp(maximumPouches > 0 ? maximumPouches : 2, 1, 4);
+            internal int MaximumPouches => Mathf.Clamp(maximumPouches > 0 ? maximumPouches : 3, 1, 4);
             internal int ShotgunHands => Mathf.Clamp(shotgunHands > 0 ? shotgunHands : 2, 1, 2);
 
-            internal Vector2Int[] PouchCells()
+            internal Vector2Int[] PouchCells(BloomItem item)
             {
-                Vector2Int[] cells = NormalizeFootprint(pouchCells);
-                if (cells == null) return DefaultPouch;
+                (Vector2Int[] authored, Vector2Int[] fallback) = item switch
+                {
+                    BloomItem.PouchSquare => (squarePatchCells, DefaultSquarePouch),
+                    BloomItem.PouchStrip => (stripPatchCells, DefaultStripPouch),
+                    BloomItem.PouchTee => (teePatchCells, DefaultTeePouch),
+                    _ => (pouchCells, DefaultPouch)
+                };
+                Vector2Int[] cells = NormalizeFootprint(authored);
+                if (cells == null) return fallback;
 
                 var connected = new HashSet<Vector2Int> { cells[0] };
                 int previousCount;
@@ -355,17 +421,19 @@ namespace Bloom
                             connected.Contains(cell + Vector2Int.up) || connected.Contains(cell + Vector2Int.down))
                             connected.Add(cell);
                 } while (connected.Count < cells.Length && connected.Count > previousCount);
-                return connected.Count == cells.Length ? cells : DefaultPouch;
+                return connected.Count == cells.Length ? cells : fallback;
             }
 
             internal (Vector2Int[] Cells, float RankBonus, float LinkBonus) Module(BloomItem item)
             {
-                if (item is BloomItem.Shotgun or BloomItem.Crowbar or BloomItem.FireAxe)
+                if (BloomGear.IsRangedWeapon(item) || item is BloomItem.Crowbar or BloomItem.FireAxe)
                 {
                     (Vector2Int[] weaponCells, Vector2Int[] defaultCells) = item switch
                     {
                         BloomItem.Crowbar => (crowbarCells, DefaultCrowbar),
                         BloomItem.FireAxe => (fireAxeCells, DefaultFireAxe),
+                        BloomItem.Pistol => (pistolCells, DefaultPistol),
+                        BloomItem.Carbine => (carbineCells, DefaultCarbine),
                         _ => (shotgunCells, DefaultShotgun)
                     };
                     return (NormalizeFootprint(weaponCells) ?? defaultCells, 0f, 0f);

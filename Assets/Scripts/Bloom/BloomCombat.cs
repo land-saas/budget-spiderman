@@ -11,8 +11,8 @@ namespace Bloom
         private const float SkimmerStandOff = 7.2f;
         private const float QuickMeleeAnimation = .22f;
         private const float HeavyMeleeAnimation = .29f;
-        private const float ShotgunFlashDuration = .11f;
-        private const float ShotgunPelletDuration = .17f;
+        private const float RangedFlashDuration = .11f;
+        private const float RangedProjectileDuration = .17f;
         private const float ShotgunPelletSpacing = 7f;
         private const int ShotgunPellets = 5;
         private const float DroneWindup = .56f;
@@ -23,7 +23,7 @@ namespace Bloom
         private const int MaximumDeathVisuals = 28;
         private const int MaximumThreat = 8;
         private const float ThreatPulseDuration = 1.3f;
-        internal const float ShotgunRange = 6.2f;
+        internal const float ShotgunRange = BloomGameplaySettings.CombatTuning.ShotgunRange;
         private enum EnemyKind { Riser, Skimmer, EliteRiser, EliteSkimmer, Boss, RangedDrone, ExplosiveDrone }
 
         private readonly struct StopRules
@@ -99,14 +99,41 @@ namespace Bloom
             public float Size;
         }
 
+        private sealed class Magazine
+        {
+            internal int Ammo;
+            internal int Capacity { get; private set; }
+            internal float Cooldown, ReloadTime, ReloadDuration;
+            internal bool Ready => Ammo > 0 && !Reloading && Cooldown <= 0f;
+            internal bool Reloading => ReloadTime > 0f;
+            internal float ReloadProgress => Reloading ? 1f - Mathf.Clamp01(ReloadTime / ReloadDuration) : 1f;
+
+            internal void Reset(int capacity)
+            {
+                Ammo = Capacity = capacity;
+                Cooldown = ReloadTime = ReloadDuration = 0f;
+            }
+
+            internal void Step(float dt)
+            {
+                Cooldown = Mathf.Max(0f, Cooldown - dt);
+                if (!Reloading) return;
+                ReloadTime = Mathf.Max(0f, ReloadTime - dt);
+                if (!Reloading) Ammo = Capacity;
+            }
+        }
+
         private readonly List<Enemy> enemies = new List<Enemy>(24);
         private readonly List<Enemy> deaths = new List<Enemy>(12);
         private readonly List<Bolt> bolts = new List<Bolt>(56);
         private readonly List<Spark> sparks = new List<Spark>(160);
         private readonly List<ExperiencePop> experiencePops = new List<ExperiencePop>(16);
-        private readonly List<int> shotgunDamage = new List<int>(24);
-        private readonly Vector2[] shotgunEnds = new Vector2[ShotgunPellets];
-        private readonly Vector2[] shotgunVisualEnds = new Vector2[ShotgunPellets];
+        private readonly List<int> rangedDamage = new List<int>(24);
+        private readonly Vector2[] rangedEnds = new Vector2[ShotgunPellets];
+        private readonly Vector2[] rangedVisualEnds = new Vector2[ShotgunPellets];
+        private readonly Magazine shotgunMagazine = new();
+        private readonly Magazine pistolMagazine = new();
+        private readonly Magazine carbineMagazine = new();
         private readonly BloomArena arena;
         private readonly BloomPlayer player;
         private readonly CombatArt art;
@@ -124,11 +151,12 @@ namespace Bloom
         private float meleeAnimationDuration;
         private float meleeVisualReach;
         private Vector2 meleeDirection;
-        private Vector2 shotgunOrigin, shotgunDirection;
-        private Vector2? shotgunVisualMuzzle;
-        private bool shotgunHasPresentedMuzzle;
-        private int shotgunRoof;
-        private float shotgunCooldown, shotgunReloadTime, shotgunReloadDuration, shotgunTime, shotgunPelletTime;
+        private BloomItem? rangedWeapon;
+        private Vector2 rangedOrigin, rangedDirection;
+        private Vector2? rangedVisualMuzzle;
+        private bool hasPresentedMuzzle;
+        private int rangedRoof;
+        private float rangedFlashTime, rangedProjectileTime;
         private float weaponBoost = 1f;
         private float time;
         private float spawnTime;
@@ -167,15 +195,24 @@ namespace Bloom
         internal bool HeavyMelee => heavyMelee && meleeWeapon == BloomItem.Hammer;
         internal Vector2 MeleeDirection => meleeDirection;
         internal float MeleeAttackProgress => MeleeActive ? 1f - Mathf.Clamp01(meleeTime / meleeAnimationDuration) : 1f;
-        internal int ShotgunAmmo { get; private set; }
-        internal int ShotgunCapacity { get; private set; }
-        internal bool ShotgunReady => ShotgunAmmo > 0 && !ShotgunReloading && shotgunCooldown <= 0f;
-        internal bool ShotgunActive => shotgunTime > 0f;
-        internal Vector2 ShotgunDirection => shotgunDirection;
-        internal float ShotgunRecoil => Mathf.Clamp01(shotgunTime / ShotgunFlashDuration);
-        internal float ShotgunAimBlend => Mathf.Clamp01(shotgunPelletTime / (ShotgunPelletDuration - ShotgunFlashDuration));
-        internal bool ShotgunReloading => shotgunReloadTime > 0f;
-        internal float ShotgunReloadProgress => ShotgunReloading ? 1f - Mathf.Clamp01(shotgunReloadTime / shotgunReloadDuration) : 1f;
+        internal int RangedAmmo => MagazineFor(rangedWeapon)?.Ammo ?? 0;
+        internal int RangedCapacity => MagazineFor(rangedWeapon)?.Capacity ?? 0;
+        internal bool RangedReady => MagazineFor(rangedWeapon)?.Ready == true;
+        internal bool RangedActive => rangedFlashTime > 0f;
+        internal Vector2 RangedDirection => rangedDirection;
+        internal float RangedRecoil => Mathf.Clamp01(rangedFlashTime / RangedFlashDuration);
+        internal float RangedAimBlend => Mathf.Clamp01(rangedProjectileTime / (RangedProjectileDuration - RangedFlashDuration));
+        internal bool RangedReloading => MagazineFor(rangedWeapon)?.Reloading == true;
+        internal float RangedReloadProgress => MagazineFor(rangedWeapon)?.ReloadProgress ?? 1f;
+        internal int ShotgunAmmo => shotgunMagazine.Ammo;
+        internal int ShotgunCapacity => Tuning.ShotgunCapacity;
+        internal bool ShotgunReady => shotgunMagazine.Ready;
+        internal bool ShotgunActive => rangedWeapon == BloomItem.Shotgun && RangedActive;
+        internal Vector2 ShotgunDirection => RangedDirection;
+        internal float ShotgunRecoil => ShotgunActive ? RangedRecoil : 0f;
+        internal bool ShotgunReloading => shotgunMagazine.Reloading;
+        internal float ShotgunReloadProgress => shotgunMagazine.ReloadProgress;
+        private int RangedProjectileCount => rangedWeapon == BloomItem.Shotgun ? ShotgunPellets : 1;
         private BloomGameplaySettings.CombatTuning Tuning => settings.Combat;
         private float EnemyAttackRate => Tuning.EnemyAttackRate(Threat);
         public int EnemyCount => enemies.Count;
@@ -236,9 +273,10 @@ namespace Bloom
             meleeWeapon = BloomItem.Hammer;
             meleeRank = 0;
             weaponBoost = 1f;
-            ShotgunCapacity = Tuning.ShotgunCapacity;
-            ShotgunAmmo = ShotgunCapacity;
-            shotgunCooldown = shotgunReloadTime = shotgunReloadDuration = 0f;
+            rangedWeapon = null;
+            shotgunMagazine.Reset(ShotgunCapacity);
+            pistolMagazine.Reset(Tuning.RangedStats(BloomItem.Pistol, 1).Capacity);
+            carbineMagazine.Reset(Tuning.RangedStats(BloomItem.Carbine, 1).Capacity);
             BeginStop(seed, 0, BloomStopKind.Relay);
         }
 
@@ -259,10 +297,8 @@ namespace Bloom
             spawnTime = kind == BloomStopKind.Town ? Tuning.TownOpeningDelay : kind == BloomStopKind.Relay ? 1.0f : .82f;
             meleeCooldown = meleeBuffer = meleeTime = 0f;
             meleeDirection = Vector2.right;
-            shotgunTime = shotgunPelletTime = 0f;
-            shotgunVisualMuzzle = null;
-            shotgunHasPresentedMuzzle = false;
-            shotgunDirection = Vector2.right;
+            ResetRangedVisual();
+            rangedDirection = Vector2.right;
             bossDelay = Tuning.WardenArrivalDelay;
             spawned = 0;
             simulationStep = 0;
@@ -298,7 +334,8 @@ namespace Bloom
             PlayerMeleeHit = false;
         }
 
-        public void Step(float dt, Rect cameraBounds, int shotgunRank = 0, BloomItem? melee = BloomItem.Hammer, int meleeRank = 0)
+        public void Step(float dt, Rect cameraBounds, int shotgunRank = 0, BloomItem? melee = BloomItem.Hammer,
+            int meleeRank = 0, BloomItem? rangedWeapon = null)
         {
             visibleWorld = cameraBounds;
             ClearFrameEvents();
@@ -306,6 +343,7 @@ namespace Bloom
             time += dt;
             threatPulseTime = Mathf.Max(0f, threatPulseTime - dt);
             SetMeleeLoadout(melee, meleeRank);
+            SetRangedLoadout(shotgunRank > 0 ? rangedWeapon ?? BloomItem.Shotgun : null);
             StepWeapons(dt, shotgunRank);
             if (!BossDefeated && player.Health > 0)
                 TryHitWithHook();
@@ -328,38 +366,35 @@ namespace Bloom
             }
         }
 
-        private void StepWeapons(float dt, int shotgunRank)
+        private void StepWeapons(float dt, int rangedRank)
         {
             meleeCooldown = Mathf.Max(0f, meleeCooldown - dt);
             bool meleeEquipped = meleeWeapon.HasValue;
             meleeTime = meleeEquipped ? Mathf.Max(0f, meleeTime - dt) : 0f;
-            shotgunCooldown = Mathf.Max(0f, shotgunCooldown - dt);
-            shotgunTime = Mathf.Max(0f, shotgunTime - dt);
-            shotgunPelletTime = Mathf.Max(0f, shotgunPelletTime - dt);
-            if (ShotgunReloading)
-            {
-                shotgunReloadTime = Mathf.Max(0f, shotgunReloadTime - dt);
-                if (!ShotgunReloading) ShotgunAmmo = ShotgunCapacity;
-            }
+            rangedFlashTime = Mathf.Max(0f, rangedFlashTime - dt);
+            rangedProjectileTime = Mathf.Max(0f, rangedProjectileTime - dt);
+            shotgunMagazine.Step(dt);
+            pistolMagazine.Step(dt);
+            carbineMagazine.Step(dt);
 
             bool pressedAttack = player.ConsumeAttack();
-            bool pressedShotgun = player.ConsumeShotgun();
+            bool pressedRanged = player.ConsumeShotgun();
             bool manualAimAllowed = !player.Attached && !player.CarryingSwingMomentum;
-            bool manualShotgun = manualAimAllowed && (pressedShotgun || (pressedAttack && !meleeEquipped));
+            bool manualRanged = manualAimAllowed && (pressedRanged || (pressedAttack && !meleeEquipped));
             meleeBuffer = manualAimAllowed && meleeEquipped
                 ? (pressedAttack ? .11f : Mathf.Max(0f, meleeBuffer - dt))
                 : 0f;
             if (BossDefeated || player.Health <= 0) return;
 
-            if (manualShotgun) TryFireShotgun(shotgunRank, player.Aim);
+            if (manualRanged) TryFireRanged(rangedRank, player.Aim);
             if (!BossDefeated && meleeEquipped && MeleeReady)
             {
                 if (meleeBuffer > 0f) StrikeMelee(player.Aim);
                 else if (TryAimAtEnemy(MeleeReach, melee: true, out Vector2 direction)) StrikeMelee(direction);
             }
-            if (!manualShotgun && !BossDefeated && shotgunRank > 0 && ShotgunReady &&
-                TryAimAtEnemy(ShotgunRange, melee: false, out Vector2 shot))
-                TryFireShotgun(shotgunRank, shot);
+            if (!manualRanged && !BossDefeated && rangedWeapon is BloomItem weapon && RangedReady &&
+                TryAimAtEnemy(Tuning.RangedStats(weapon, rangedRank).Range, melee: false, out Vector2 shot))
+                TryFireRanged(rangedRank, shot);
         }
 
         private bool TryAimAtEnemy(float reach, bool melee, out Vector2 direction)
@@ -369,7 +404,7 @@ namespace Bloom
             if (SuppressAutomaticAttacksForTest) return false;
 #endif
             Vector2 origin = player.Position;
-            int roof = melee ? -1 : ShotgunMuzzleRoof(origin);
+            int roof = melee ? -1 : RangedMuzzleRoof(origin);
             float closest = float.PositiveInfinity;
             foreach (Enemy enemy in enemies)
             {
@@ -388,30 +423,30 @@ namespace Bloom
             return !float.IsPositiveInfinity(closest);
         }
 
-        public void Render(Vector2? shotgunMuzzle = null)
+        public void Render(Vector2? rangedMuzzle = null)
         {
             art.Draw(enemies, deaths, bolts, sparks, time, arena, Tuning.ExplosiveDroneBlastRadius,
                 player.Position, meleeDirection, meleeVisualReach, MeleeAttackProgress, meleeWeapon, HeavyMelee);
-            if (shotgunPelletTime > 0f && (!shotgunVisualMuzzle.HasValue ||
-                shotgunMuzzle.HasValue && !shotgunHasPresentedMuzzle))
+            if (rangedProjectileTime > 0f && (!rangedVisualMuzzle.HasValue ||
+                rangedMuzzle.HasValue && !hasPresentedMuzzle))
             {
-                PrepareShotgunPellets(shotgunMuzzle ?? shotgunOrigin + shotgunDirection * .58f);
-                shotgunHasPresentedMuzzle = shotgunMuzzle.HasValue;
+                PrepareRangedProjectiles(rangedMuzzle ?? rangedOrigin + rangedDirection * .58f);
+                hasPresentedMuzzle = rangedMuzzle.HasValue;
             }
-            art.DrawShotgun(shotgunVisualMuzzle.GetValueOrDefault(), shotgunVisualEnds, shotgunPelletTime);
+            art.DrawRanged(rangedWeapon, rangedVisualMuzzle.GetValueOrDefault(), rangedVisualEnds, rangedProjectileTime);
         }
 
-        private void PrepareShotgunPellets(Vector2 muzzle)
+        private void PrepareRangedProjectiles(Vector2 muzzle)
         {
-            shotgunVisualMuzzle = muzzle;
+            rangedVisualMuzzle = muzzle;
             bool exposed = muzzle.x >= arena.Left && muzzle.x <= arena.Right &&
                 muzzle.y >= arena.Floor && muzzle.y <= arena.Ceiling &&
-                ClearShotPath(arena, shotgunOrigin, muzzle, shotgunRoof);
-            for (int i = 0; i < shotgunVisualEnds.Length; i++)
+                ClearShotPath(arena, rangedOrigin, muzzle, rangedRoof);
+            for (int i = 0; i < RangedProjectileCount; i++)
             {
-                Vector2 end = shotgunEnds[i];
-                shotgunVisualEnds[i] = exposed && Vector2.Dot(end - muzzle, shotgunDirection) > .02f
-                    ? ClipToDivider(arena, muzzle, end, shotgunRoof) : muzzle;
+                Vector2 end = rangedEnds[i];
+                rangedVisualEnds[i] = exposed && Vector2.Dot(end - muzzle, rangedDirection) > .02f
+                    ? ClipToDivider(arena, muzzle, end, rangedRoof) : muzzle;
             }
         }
 
@@ -427,11 +462,35 @@ namespace Bloom
             meleeRank = rank;
         }
 
+        internal void SetRangedLoadout(BloomItem? weapon)
+        {
+            if (MagazineFor(weapon) == null) weapon = null;
+            if (rangedWeapon == weapon) return;
+            rangedWeapon = weapon;
+            ResetRangedVisual();
+        }
+
+        private Magazine MagazineFor(BloomItem? weapon) => weapon switch
+        {
+            BloomItem.Shotgun => shotgunMagazine,
+            BloomItem.Pistol => pistolMagazine,
+            BloomItem.Carbine => carbineMagazine,
+            _ => null
+        };
+
+        private void ResetRangedVisual()
+        {
+            rangedFlashTime = rangedProjectileTime = 0f;
+            rangedVisualMuzzle = null;
+            hasPresentedMuzzle = false;
+        }
+
         public void SetWeaponBoost(float multiplier) => weaponBoost = Mathf.Clamp(multiplier, .5f, 2f);
 
 #if UNITY_EDITOR || BLOOM_PLAYTEST
         internal bool SuppressAutomaticAttacksForTest { get; set; }
-        internal Vector2? ShotgunPelletOriginForTest => shotgunPelletTime > 0f ? shotgunVisualMuzzle : null;
+        internal Vector2? RangedProjectileOriginForTest => rangedProjectileTime > 0f ? rangedVisualMuzzle : null;
+        internal Vector2? ShotgunPelletOriginForTest => rangedWeapon == BloomItem.Shotgun ? RangedProjectileOriginForTest : null;
         internal int ActiveEnemyLimitForTest => ActiveEnemyLimit;
         internal float NextSpawnIntervalForTest => NextSpawnInterval;
 
@@ -463,33 +522,36 @@ namespace Bloom
         internal void DefeatTestEnemy(int index) => DamageEnemy(index, enemies[index].Health, closeRange: false);
 #endif
 
-        private int ShotgunMuzzleRoof(Vector2 origin) =>
+        private int RangedMuzzleRoof(Vector2 origin) =>
             arena.IsStreetMap && player.StreetAirborne ? arena.Street.RoofAt(origin) : -1;
 
-        private void TryFireShotgun(int equippedRank, Vector2 aim)
+        private void TryFireRanged(int equippedRank, Vector2 aim)
         {
-            if (equippedRank <= 0 || !ShotgunReady || player.Health <= 0 || BossDefeated)
+            if (equippedRank <= 0 || rangedWeapon is not BloomItem weapon ||
+                MagazineFor(weapon) is not { Ready: true } magazine || player.Health <= 0 || BossDefeated)
                 return;
 
-            ShotgunAmmo--;
-            shotgunCooldown = Tuning.ShotgunInterval(equippedRank);
-            shotgunTime = ShotgunFlashDuration;
-            shotgunPelletTime = ShotgunPelletDuration;
-            shotgunOrigin = player.Position;
-            shotgunDirection = aim;
-            shotgunVisualMuzzle = null;
-            shotgunHasPresentedMuzzle = false;
-            shotgunRoof = ShotgunMuzzleRoof(shotgunOrigin);
-            shotgunDamage.Clear();
-            for (int i = 0; i < enemies.Count; i++) shotgunDamage.Add(0);
-            for (int pellet = 0; pellet < shotgunEnds.Length; pellet++)
+            var stats = Tuning.RangedStats(weapon, equippedRank);
+            magazine.Ammo--;
+            magazine.Cooldown = stats.Interval;
+            rangedFlashTime = RangedFlashDuration;
+            rangedProjectileTime = RangedProjectileDuration;
+            rangedOrigin = player.Position;
+            rangedDirection = aim;
+            rangedVisualMuzzle = null;
+            hasPresentedMuzzle = false;
+            rangedRoof = RangedMuzzleRoof(rangedOrigin);
+            rangedDamage.Clear();
+            for (int i = 0; i < enemies.Count; i++) rangedDamage.Add(0);
+            int projectileCount = RangedProjectileCount;
+            for (int pellet = 0; pellet < projectileCount; pellet++)
             {
-                Vector2 direction = Turn(shotgunDirection, (pellet - (ShotgunPellets - 1) * .5f) * ShotgunPelletSpacing);
-                Vector2 limit = ShotgunRayLimit(shotgunOrigin, direction);
-                Vector2 end = ClipToDivider(arena, shotgunOrigin, limit, shotgunRoof);
-                Vector2 pelletStart = shotgunOrigin;
-                shotgunEnds[pellet] = end;
-                if (shotgunRoof >= 0 && !arena.Street.TryLeaveRoof(shotgunOrigin, end, shotgunRoof, out pelletStart))
+                Vector2 direction = Turn(rangedDirection, (pellet - (projectileCount - 1) * .5f) * ShotgunPelletSpacing);
+                Vector2 limit = RangedRayLimit(rangedOrigin, direction, stats.Range);
+                Vector2 end = ClipToDivider(arena, rangedOrigin, limit, rangedRoof);
+                Vector2 pelletStart = rangedOrigin;
+                rangedEnds[pellet] = end;
+                if (rangedRoof >= 0 && !arena.Street.TryLeaveRoof(rangedOrigin, end, rangedRoof, out pelletStart))
                     continue;
 
                 float nearest = float.PositiveInfinity;
@@ -507,30 +569,29 @@ namespace Bloom
 
                 if (target >= 0)
                 {
-                    shotgunDamage[target] += pellet == ShotgunPellets / 2 ? 2 : 1;
-                    shotgunEnds[pellet] = Vector2.Lerp(pelletStart, end, nearest);
+                    rangedDamage[target] += pellet == projectileCount / 2 ? stats.Damage : 1;
+                    rangedEnds[pellet] = Vector2.Lerp(pelletStart, end, nearest);
                 }
             }
 
             Cue?.Invoke(BloomCue.Shotgun);
-            if (ShotgunAmmo == 0)
+            if (magazine.Ammo == 0)
             {
-                shotgunReloadTime = shotgunReloadDuration = Tuning.ShotgunReload(equippedRank);
+                magazine.ReloadTime = magazine.ReloadDuration = stats.Reload;
                 Cue?.Invoke(BloomCue.Reload);
             }
             // Count every pellet first so removing one enemy cannot expose a target behind it in this shot.
             for (int i = enemies.Count - 1; i >= 0 && !BossDefeated; i--)
             {
-                int damage = shotgunDamage[i];
+                int damage = rangedDamage[i];
                 if (damage == 0) continue;
                 Burst(enemies[i].Position, 2, .21f);
                 DamageEnemy(i, damage + (equippedRank > 1 ? 1 : 0), closeRange: false);
             }
         }
 
-        private Vector2 ShotgunRayLimit(Vector2 origin, Vector2 direction)
+        private Vector2 RangedRayLimit(Vector2 origin, Vector2 direction, float distance)
         {
-            float distance = ShotgunRange;
             if (Mathf.Abs(direction.x) > .0001f)
             {
                 float edgeX = direction.x > 0f ? arena.Right : arena.Left;
@@ -731,6 +792,7 @@ namespace Bloom
             {
                 case EnemyKind.RangedDrone:
                 case EnemyKind.ExplosiveDrone:
+                    health = Tuning.DroneHealth;
                     spawnTime = .49f;
                     break;
                 case EnemyKind.EliteRiser:
@@ -851,7 +913,8 @@ namespace Bloom
                 {
                     enemy.InSwingContact = true;
                     enemy.ContactDelay = Mathf.Max(enemy.ContactDelay, .3f);
-                    DamageEnemy(i, Tuning.RegularHealth);
+                    int impactDamage = enemy.IsElite || enemy.IsBoss ? Tuning.SwingImpactDamage : enemy.MaxHealth;
+                    DamageEnemy(i, impactDamage);
                     continue;
                 }
 
@@ -1519,7 +1582,7 @@ namespace Bloom
             private readonly List<BloomShape> shots = new List<BloomShape>();
             private readonly List<BloomShape> impacts = new List<BloomShape>();
             private readonly BloomShape[] shotgun = new BloomShape[ShotgunPellets];
-            private BloomShape melee;
+            private BloomShape melee, rangedRound;
             private bool useMeleeWipe;
 
             public CombatArt(BloomPaint paint)
@@ -1781,11 +1844,38 @@ namespace Bloom
                 PlaceGlyph(melee, origin, size, Opacity(color, opacity), Angle(direction) + Mathf.Lerp(-arc, arc, sweep) * facing);
             }
 
-            public void DrawShotgun(Vector2 origin, Vector2[] ends, float remaining)
+            public void DrawRanged(BloomItem? weapon, Vector2 origin, Vector2[] ends, float remaining)
+            {
+                bool spread = weapon == BloomItem.Shotgun;
+                DrawShotgun(origin, ends, spread ? remaining : 0f);
+                DrawRangedRound(weapon, origin, ends[0], spread ? 0f : remaining);
+            }
+
+            private void DrawRangedRound(BloomItem? weapon, Vector2 origin, Vector2 end, float remaining)
+            {
+                if (remaining <= 0f || (end - origin).sqrMagnitude < .0004f)
+                {
+                    if (rangedRound != null) rangedRound.enabled = false;
+                    return;
+                }
+
+                bool carbine = weapon == BloomItem.Carbine;
+                float progress = 1f - Mathf.Clamp01(remaining / RangedProjectileDuration);
+                float opacity = Mathf.Clamp01(remaining / .048f);
+                float diameter = carbine ? .19f : .15f;
+                Color tint = carbine ? paint.Theme.Accent : paint.Theme.Reward;
+                Color color = Opacity(Color.Lerp(tint, Color.white, .36f), opacity);
+                Vector2 position = Vector2.Lerp(origin, end, progress);
+                var bullet = rangedRound ??= paint.Disc(effectsLayer, "Ranged round", position, Vector2.one * diameter, color, 44);
+                bullet.enabled = true;
+                PlaceGlyph(bullet, position, diameter, color);
+            }
+
+            private void DrawShotgun(Vector2 origin, Vector2[] ends, float remaining)
             {
                 const float pelletLength = .28f;
                 const float initialTipLength = .075f;
-                float progress = 1f - Mathf.Clamp01(remaining / ShotgunPelletDuration);
+                float progress = 1f - Mathf.Clamp01(remaining / RangedProjectileDuration);
                 float opacity = Mathf.Clamp01(remaining / .048f);
                 Color color = Color.Lerp(paint.Theme.Reward, Color.white, .38f);
                 for (int i = 0; i < shotgun.Length; i++)

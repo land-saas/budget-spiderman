@@ -17,7 +17,9 @@ namespace Bloom
         private static readonly BloomItem[] InventoryItems =
         {
             BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor, BloomItem.Shotgun, BloomItem.Crowbar, BloomItem.FireAxe,
-            BloomItem.Repair, BloomItem.MiniMap, BloomItem.AreaMap, BloomItem.Pouch
+            BloomItem.Pistol, BloomItem.Carbine,
+            BloomItem.Repair, BloomItem.MiniMap, BloomItem.AreaMap,
+            BloomItem.Pouch, BloomItem.PouchSquare, BloomItem.PouchStrip, BloomItem.PouchTee
         };
 
         [Header("Project Assets")]
@@ -87,14 +89,15 @@ namespace Bloom
             get
             {
                 RectInt bounds = Gear.BackpackBounds;
-                if (HeldInventoryItem != BloomItem.Pouch) return bounds;
-                int horizontalRoom = Mathf.Min(Gear.PouchReach, Gear.MaximumBackpackWidth - bounds.width);
-                int verticalRoom = Mathf.Min(Gear.PouchReach, Gear.MaximumBackpackHeight - bounds.height);
+                if (HeldInventoryItem is not BloomItem item || !BloomGear.IsPouch(item)) return bounds;
+                int reach = Gear.PouchReach(item);
+                int horizontalRoom = Mathf.Min(reach, Gear.MaximumBackpackWidth - bounds.width);
+                int verticalRoom = Mathf.Min(reach, Gear.MaximumBackpackHeight - bounds.height);
                 return new RectInt(bounds.xMin - horizontalRoom, bounds.yMin - verticalRoom,
                     bounds.width + 2 * horizontalRoom, bounds.height + 2 * verticalRoom);
             }
         }
-        internal static int InventoryPouchIndex => InventoryItems.Length - 1;
+        internal const int InventoryPouchIndex = InventoryModuleCount + 3;
         internal static BloomItem InventoryItemAt(int index) => InventoryItems[index];
         internal static int InventoryIndexOf(BloomItem item) => System.Array.IndexOf(InventoryItems, item);
         internal BloomStopKind Stop { get; private set; }
@@ -414,9 +417,9 @@ namespace Bloom
         internal bool BeginPacking(BloomItem item)
         {
             if (State != Phase.Inventory || HeldInventoryItem.HasValue) return false;
-            if (item == BloomItem.Pouch)
+            if (BloomGear.IsPouch(item))
             {
-                if (!Gear.TryFindPouchPlacement(out Vector2Int position, out int rotation)) return false;
+                if (!Gear.TryFindPouchPlacement(item, out Vector2Int position, out int rotation)) return false;
                 InventoryCell = position;
                 InventoryRotation = rotation;
             }
@@ -455,10 +458,11 @@ namespace Bloom
         {
             if (State != Phase.Inventory || HeldInventoryItem is not BloomItem item ||
                 !Gear.Place(item, cell, InventoryRotation)) return false;
-            Vector2Int focus = item == BloomItem.Pouch ? cell + Gear.Footprint(item, InventoryRotation)[0] : cell;
+            bool patch = BloomGear.IsPouch(item);
+            Vector2Int focus = patch ? cell + Gear.Footprint(item, InventoryRotation)[0] : cell;
             CancelPacking();
             FocusInventoryCell(focus);
-            if (item != BloomItem.Pouch) ApplyRunBonuses();
+            if (!patch) ApplyRunBonuses();
             sound.Play(BloomCue.Dock);
             return true;
         }
@@ -468,7 +472,7 @@ namespace Bloom
             if (State != Phase.Inventory || HeldInventoryItem is not BloomItem item) return false;
             CancelPacking();
             InventoryOnGrid = false;
-            if (item != BloomItem.Pouch)
+            if (!BloomGear.IsPouch(item))
             {
                 Gear.Stash(item);
                 ApplyRunBonuses();
@@ -526,9 +530,10 @@ namespace Bloom
             switch (action)
             {
                 case BloomToolbarAction.Repair: return UseRepair();
-                case BloomToolbarAction.Pouch when Gear.TryFindPouchPlacement(out _, out _):
+                case BloomToolbarAction.Pouch when Gear.PendingPouch is BloomItem patch &&
+                    Gear.TryFindPouchPlacement(patch, out _, out _):
                     OpenInventory();
-                    return BeginPacking(BloomItem.Pouch);
+                    return BeginPacking(patch);
                 default: return false;
             }
         }
@@ -593,8 +598,8 @@ namespace Bloom
             Vector2 center = view.transform.position;
             var halfView = new Vector2(view.orthographicSize * view.aspect, view.orthographicSize);
             BloomItem? melee = Gear.EquippedMelee;
-            Combat.Step(dt, new Rect(center - halfView, 2f * halfView), Gear.ShotgunRank, melee,
-                Gear.OwnedRank(melee.GetValueOrDefault()));
+            Combat.Step(dt, new Rect(center - halfView, 2f * halfView), Gear.RangedRank, melee,
+                Gear.OwnedRank(melee.GetValueOrDefault()), Gear.EquippedRanged);
             if (Player.Health > 0)
             {
                 Fuel.Step(dt);
@@ -667,6 +672,7 @@ namespace Bloom
         {
             BloomItem? melee = Gear.EquippedMelee;
             Combat.SetMeleeLoadout(melee, Gear.OwnedRank(melee.GetValueOrDefault()));
+            Combat.SetRangedLoadout(Gear.EquippedRanged);
             Player.SetRopePower(1f + Gear.SwingBonus + (Combat.Level - 1) * .055f);
             Player.SetDashRecoveryMultiplier(Gear.DashMultiplier);
             Combat.SetWeaponBoost(Gear.MeleeRateMultiplier);
@@ -722,12 +728,13 @@ namespace Bloom
         {
             PositionCamera(dt);
             bool showWeapons = State is Phase.Playing or Phase.Paused or Phase.Inventory or Phase.Map;
-            Player.PresentWeapons(showWeapons ? Gear.EquippedMelee : null, showWeapons && Gear.HasShotgun,
+            BloomItem? gun = showWeapons ? Gear.EquippedRanged : null;
+            Player.PresentWeapons(showWeapons ? Gear.EquippedMelee : null, gun,
                 (Combat.MeleeDirection, Combat.MeleeAttackProgress, Combat.HeavyMelee),
-                (Combat.ShotgunDirection, Combat.ShotgunRecoil, Combat.ShotgunAimBlend, Combat.ShotgunReloadProgress),
-                shotgunTwoHanded: Gear.HandCost(BloomItem.Shotgun) > 1);
+                (Combat.RangedDirection, Combat.RangedRecoil, Combat.RangedAimBlend, Combat.RangedReloadProgress),
+                twoHandedGun: gun is BloomItem item && Gear.HandCost(item) > 1);
             Arena.UpdateView();
-            Combat.Render(Player.ShotgunMuzzlePosition);
+            Combat.Render(Player.RangedMuzzlePosition);
             Fuel.Present();
             Gear.Present();
         }

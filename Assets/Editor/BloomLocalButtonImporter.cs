@@ -21,7 +21,7 @@ namespace Bloom
             try
             {
                 ImportArchive(path);
-                EditorUtility.DisplayDialog("Bloom", "Imported the local button skin. Enter Play mode to preview it.", "OK");
+                EditorUtility.DisplayDialog("Bloom", "Imported the local button skin. Clear Menu Button Sheet on the Bloom Theme and enter Play mode to preview it.", "OK");
             }
             catch (Exception error)
             {

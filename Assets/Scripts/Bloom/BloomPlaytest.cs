@@ -353,12 +353,14 @@ namespace Bloom
 
             yield return CheckShotgun(swingSeed);
             yield return CheckAutomaticShotgun(swingSeed);
+            yield return CheckOtherRangedWeapons(swingSeed);
             yield return CheckHeavyHammer(swingSeed);
             yield return CheckScavengedMeleeWeapons(swingSeed);
 
             yield return CheckMapTools(swingSeed);
             yield return CheckUtilityToolbar(swingSeed);
             yield return CheckOwnedStash(swingSeed);
+            yield return CheckPatchVariety(swingSeed);
             yield return CheckHeartCores(swingSeed);
             yield return CheckStaminaCores(swingSeed);
 
@@ -394,11 +396,27 @@ namespace Bloom
                 "The automatic hammer stays idle while no enemy is present");
 
             combat.AddTestRiser(target);
+            int startingHealth = combat.TestEnemyHealth(0);
             StepStreet(Vector2.zero, aimAway);
-            Check(combat.PlayerSwung && combat.PlayerMeleeHit && combat.Kills == 1 &&
+            bool firstHit = combat.PlayerSwung && combat.PlayerMeleeHit;
+            Check(firstHit && startingHealth == 3 && combat.Kills == 0 && combat.EnemyCount == 1 &&
+                combat.TestEnemyHealth(0) == 2 &&
                 Vector2.Dot(combat.MeleeDirection, direction) > .99f && Vector2.Dot(player.Aim, direction) < -.99f,
-                "The hammer automatically aims and attacks a nearby enemy while the pilot aims away");
+                "The starter hammer automatically aims and takes one health from a fresh zombie while the pilot aims away");
             yield return Capture("Bloom-melee.png");
+
+            int hits = firstHit ? 1 : 0;
+            bool survivedSecond = false;
+            for (int i = 0; i < 120 && combat.EnemyCount == 1; i++)
+            {
+                StepStreet(Vector2.zero, aimAway);
+                if (!combat.PlayerSwung || !combat.PlayerMeleeHit) continue;
+                hits++;
+                if (hits == 2)
+                    survivedSecond = combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == 1 && combat.Experience == 0;
+            }
+            Check(survivedSecond && hits == 3 && combat.EnemyCount == 0 && combat.Kills == 1 && combat.Experience == 1,
+                "A fresh normal zombie survives two starter hammer strikes and dies on the third");
 
             game.StartRun(seed);
             combat.AddTestRiser(target);
@@ -418,8 +436,13 @@ namespace Bloom
             game.StartRun(seed);
             var player = game.Player;
             var combat = game.Combat;
-            Vector2 aim = player.Position + Vector2.right;
+            bool openLane = FindEmptyShot(player.Position, 2f, out Vector2 direction);
+            Vector2 aim = player.Position + direction * 2f;
+            if (openLane) combat.AddTestRiser(aim, elite: true);
+            int healthBefore = openLane ? combat.TestEnemyHealth(0) : 0;
             StepStreet(Vector2.zero, aim, melee: true);
+            Check(openLane && combat.PlayerMeleeHit && combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == healthBefore - 2,
+                "The unlocked Heavy Strike deals two damage per direct hit");
             game.UpdateCamera(0f);
             var hammer = VisibleWeapon(BloomItem.Hammer);
             Quaternion windup = hammer != null ? hammer.transform.localRotation : Quaternion.identity;
@@ -441,6 +464,111 @@ namespace Bloom
 
             game.ShowTitle();
             game.SwitchLoadout();
+        }
+
+        private IEnumerator CheckOtherRangedWeapons(int seed)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var combat = game.Combat;
+            var player = game.Player;
+            var gear = game.Gear;
+            game.View.orthographicSize = 100f;
+            gear.BuildTestCases(BloomItem.Pistol, BloomItem.Carbine);
+            OpenGearCase(0);
+            OpenGearCase(1);
+            Check(gear.IsStashed(BloomItem.Pistol) && gear.IsStashed(BloomItem.Carbine) && gear.HasHammer,
+                "Collected ranged weapons stay in the stash until packed");
+
+            game.OpenInventory();
+            bool packedPistol = game.BeginPacking(BloomItem.Pistol) && game.DropInventoryAt(Vector2Int.zero);
+            bool refusedCarbine = game.BeginPacking(BloomItem.Carbine) && !game.DropInventoryAt(Vector2Int.up);
+            game.CloseInventory();
+            Check(packedPistol && refusedCarbine && gear.HandCost(BloomItem.Pistol) == 1 &&
+                gear.MainHand == BloomItem.Hammer && gear.OffHand == BloomItem.Pistol && gear.IsStashed(BloomItem.Carbine),
+                "A one-handed Pistol shares the hands with the Hammer and leaves a Carbine in the stash");
+            if (!packedPistol) yield break;
+
+            const float longRange = 8.65f;
+            Vector2 start = arena.Spawn;
+            bool lane = FindEmptyShot(start, longRange, out Vector2 direction, clearance: .45f);
+            if (!lane)
+            {
+                foreach (Vector2 site in arena.SupplySites)
+                {
+                    if (!FindEmptyShot(site, longRange, out direction, clearance: .45f)) continue;
+                    start = site;
+                    lane = true;
+                    break;
+                }
+            }
+            Check(lane, "Crosswind has an unobstructed lane for comparing ranged weapons");
+            if (!lane) yield break;
+
+            Vector2 farTarget = start + direction * longRange;
+            Vector2 pistolTarget = start + direction * 5f;
+            Vector2 aimAway = start - direction * 3f;
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestRiser(farTarget, elite: true);
+            StepStreet(Vector2.zero, aimAway);
+            Check(combat.RangedReady && combat.RangedCapacity == 6 && combat.RangedAmmo == 6 && !combat.RangedActive,
+                "The Pistol has six rounds and holds fire beyond its range");
+            combat.DefeatTestEnemy(0);
+
+            combat.AddTestRiser(pistolTarget, elite: true);
+            int health = combat.TestEnemyHealth(0);
+            StepStreet(Vector2.zero, aimAway);
+            game.UpdateCamera(0f);
+            Check(combat.RangedActive && combat.RangedAmmo == 5 && combat.EnemyCount == 1 &&
+                combat.TestEnemyHealth(0) == health - 3 && !combat.PlayerSwung &&
+                VisibleWeapon(BloomItem.Pistol) != null && VisibleWeapon(BloomItem.Hammer) != null,
+                "The visibly equipped Pistol automatically lands a three-damage shot beyond hammer reach");
+            yield return Capture("Bloom-pistol-fire.png", playerZoom: 4.5f);
+            if (combat.EnemyCount == 1) combat.DefeatTestEnemy(0);
+
+            bool spentMagazine = true;
+            for (int expectedAmmo = 4; expectedAmmo >= 0; expectedAmmo--)
+            {
+                for (int tick = 0; tick < 120 && !combat.RangedReady; tick++) StepStreet(Vector2.zero, pistolTarget);
+                StepStreet(Vector2.zero, pistolTarget, shotgun: true);
+                spentMagazine &= combat.RangedAmmo == expectedAmmo && combat.RangedActive;
+            }
+            Check(spentMagazine && combat.RangedAmmo == 0 && combat.RangedReloading,
+                "Manual ranged input fires the remaining Pistol rounds and starts an automatic reload");
+            float reloadStart = combat.RangedReloadProgress;
+            for (int i = 0; i < 12; i++) StepStreet(Vector2.zero, pistolTarget);
+            bool reloadAdvanced = combat.RangedReloadProgress > reloadStart;
+            for (int i = 0; i < 360 && combat.RangedReloading; i++) StepStreet(Vector2.zero, pistolTarget);
+            Check(reloadAdvanced && combat.RangedReady && combat.RangedAmmo == 6 && !combat.RangedReloading,
+                "The Pistol reload progresses and refills all six rounds without another press");
+
+            StepStreet(Vector2.zero, pistolTarget, shotgun: true);
+            game.OpenInventory();
+            bool replaced = game.BeginPacking(BloomItem.Pistol) && game.StashHeldItem() &&
+                game.BeginPacking(BloomItem.Carbine) && game.DropInventoryAt(Vector2Int.zero);
+            game.CloseInventory();
+            Check(replaced && gear.HandCost(BloomItem.Carbine) == 2 && gear.Footprint(BloomItem.Carbine, 0).Count == 3 &&
+                gear.MainHand == BloomItem.Carbine && gear.OffHand == BloomItem.Carbine && !gear.HasHammer,
+                "The three-cell, two-handed Carbine replaces both the Hammer and the Pistol");
+            if (!replaced) yield break;
+
+            player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestRiser(farTarget, elite: true);
+            health = combat.TestEnemyHealth(0);
+            StepStreet(Vector2.zero, aimAway);
+            game.UpdateCamera(0f);
+            Check(combat.RangedActive && combat.RangedCapacity == 4 && combat.RangedAmmo == 3 &&
+                combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == health - 5 &&
+                VisibleWeapon(BloomItem.Carbine) != null && VisibleWeapon(BloomItem.Hammer) == null,
+                "The visibly equipped Carbine fires for five damage at a target outside the Pistol's range");
+            yield return Capture("Bloom-carbine-fire.png", playerZoom: 4.5f);
+
+            game.OpenInventory();
+            bool repackedPistol = game.BeginPacking(BloomItem.Carbine) && game.StashHeldItem() &&
+                game.BeginPacking(BloomItem.Pistol) && game.DropInventoryAt(Vector2Int.zero);
+            game.CloseInventory();
+            Check(repackedPistol && combat.RangedAmmo == 5 && combat.RangedCapacity == 6 && gear.HasHammer,
+                "Swapping back restores the Pistol with its own spent round and the Hammer alongside it");
         }
 
         private IEnumerator CheckScavengedMeleeWeapons(int seed)
@@ -488,9 +616,9 @@ namespace Bloom
             var crowbar = VisibleWeapon(BloomItem.Crowbar);
             Quaternion crowbarStart = crowbar != null ? crowbar.transform.localRotation : Quaternion.identity;
             Check(VisibleWeaponGrips() == 1, "The one-handed crowbar shows one grip during its attack");
-            Check(combat.PlayerMeleeHit && combat.TestEnemyHealth(0) == eliteHealth - 2 &&
+            Check(combat.PlayerMeleeHit && combat.TestEnemyHealth(0) == eliteHealth - 3 &&
                 combat.TestEnemyHealth(1) == eliteHealth,
-                "The Crowbar strikes the forward enemy and misses an enemy outside its narrow sweep");
+                "The Crowbar deals three damage to the forward enemy and misses outside its narrow sweep");
             int crowbarRecovery = 0;
             while (!combat.MeleeReady && crowbarRecovery < 120)
             {
@@ -522,14 +650,14 @@ namespace Bloom
             player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
             combat.AddTestRiser(start + ahead * 2.2f, elite: true);
             combat.AddTestRiser(start + flank * 2.2f, elite: true);
+            int killsBeforeAxe = combat.Kills;
             StepStreet(Vector2.zero, start + ahead, melee: true);
             game.UpdateCamera(0f);
             var axe = VisibleWeapon(BloomItem.FireAxe);
             Quaternion axeStart = axe != null ? axe.transform.localRotation : Quaternion.identity;
             Check(VisibleWeaponGrips() == 2, "The two-handed axe shows both grips during its attack");
-            Check(combat.PlayerMeleeHit && combat.TestEnemyHealth(0) == eliteHealth - 5 &&
-                combat.TestEnemyHealth(1) == eliteHealth - 5,
-                "The upgraded Fire Axe's broad swing hits both enemies for five damage each");
+            Check(combat.PlayerMeleeHit && combat.EnemyCount == 0 && combat.Kills == killsBeforeAxe + 2,
+                "The upgraded Fire Axe's broad swing takes down both fresh elites in reach");
             int axeRecovery = 0;
             while (!combat.MeleeReady && axeRecovery < 120)
             {
@@ -1107,8 +1235,8 @@ namespace Bloom
             int eliteHealth = combat.TestEnemyHealth(0);
             for (int i = 0; i < 5; i++) StepStreet(steer, hook, rope: true);
             Check(player.Attached && combat.EnemyCount == 1 && combat.Kills == 0 &&
-                combat.TestEnemyHealth(0) == eliteHealth - enemyHealth,
-                "One swing pass deals one impact to a surviving elite even across several simulation steps");
+                combat.TestEnemyHealth(0) == eliteHealth - 2,
+                "One swing pass deals two impact damage to a surviving elite across several simulation steps");
 
             combat.SuppressAutomaticAttacksForTest = false;
             game.StartRun(seed);
@@ -1127,8 +1255,11 @@ namespace Bloom
                 }
                 StepStreet(steer, hook, rope: true);
             }
-            Check(attackedFromRope && player.Attached && combat.MeleeActive && combat.Kills == 1,
+            Check(attackedFromRope && player.Attached && combat.MeleeActive && combat.Kills == 0 &&
+                combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == 2,
                 "The hammer automatically strikes an enemy beyond body contact while the player stays on the rope");
+            // Clear the target so the follow-through fixture measures only the first swing.
+            if (combat.EnemyCount == 1) combat.DefeatTestEnemy(0);
             game.UpdateCamera(0f);
             var hammerArt = VisibleWeapon(BloomItem.Hammer);
             Check(hammerArt != null && Vector2.Dot(hammerArt.transform.right, combat.MeleeDirection) < .94f,
@@ -1520,11 +1651,16 @@ namespace Bloom
 
                 TickGrapple(Vector2.zero, aim, false, advanceRun: true);
                 for (int i = 0; i < 14; i++) TickGrapple(Vector2.zero, aim, true, advanceRun: true);
-                Check(hits == 1 && combat.Kills == 1 && combat.Experience == 1 && combat.EnemyCount == 1,
-                    "A fresh throw can finish the same zombie and awards the usual experience");
+                Check(hits == 2 && combat.Kills == 0 && combat.EnemyCount == 2 && combat.TestEnemyHealth(0) == 1,
+                    "A second hook throw leaves the first zombie with one health");
+                Vector2 firstEnemyBeforeKill = combat.NearestEnemyPosition ?? start + direction * 2.4f;
+                TickGrapple(Vector2.zero, aim, false, advanceRun: true);
+                for (int i = 0; i < 14; i++) TickGrapple(Vector2.zero, aim, true, advanceRun: true);
+                Check(hits == 2 && combat.Kills == 1 && combat.Experience == 1 && combat.EnemyCount == 1,
+                    "A third throw finishes the same zombie and awards the usual experience");
                 var pops = combat.ExperiencePops;
                 Check(pops.Count == 1 && pops[0].Amount == 1 && pops[0].Life > 0f &&
-                    Vector2.Distance(pops[0].Position, start + direction * 2.4f) < .7f,
+                    Vector2.Distance(pops[0].Position, firstEnemyBeforeKill) < .7f,
                     "A hook kill shows its awarded experience at the enemy's position");
             }
             else
@@ -2079,7 +2215,7 @@ namespace Bloom
                     Check(assignedFlash && muzzle != null && shotgun != null && muzzle.enabled && muzzle.sprite == flash[0] &&
                         muzzle.sortingOrder > shotgun.sortingOrder,
                         "The themed muzzle flash appears over the carried shotgun when it fires");
-                    Vector2? firingMuzzle = player.ShotgunMuzzlePosition;
+                    Vector2? firingMuzzle = player.RangedMuzzlePosition;
                     Check(firingMuzzle.HasValue && combat.ShotgunPelletOriginForTest == firingMuzzle &&
                         muzzle != null && Vector2.Distance(muzzle.transform.position, firingMuzzle.Value) < .01f,
                         "Shotgun pellets and the flash originate at the visible barrel");
@@ -2630,7 +2766,7 @@ namespace Bloom
             var player = game.Player;
             var gear = game.Gear;
             int pouch = FindGearCase(BloomItem.Pouch);
-            Check(pouch >= 0 && arena.IsStreetMap, "A randomized Crosswind chest offers the first bag patch");
+            Check(pouch >= 0 && arena.IsStreetMap, "A Crosswind chest offers the first L-shaped patch");
             if (pouch < 0 || !arena.IsStreetMap) yield break;
 
             Vector2 position = gear.PositionAt(pouch);
@@ -2712,6 +2848,96 @@ namespace Bloom
                 "Rotating a second patch lets it attach above the starter grid without shifting gear");
             yield return Capture("Bloom-backpack-patches.png");
             game.CloseInventory();
+        }
+
+        private IEnumerator CheckPatchVariety(int seed)
+        {
+            game.StartRun(seed);
+            var gear = game.Gear;
+            var variants = new[] { BloomItem.PouchSquare, BloomItem.PouchStrip, BloomItem.PouchTee };
+            var attachmentCells = new[] { new Vector2Int(3, 1), new Vector2Int(0, -1), new Vector2Int(2, -2) };
+            var spans = new[] { new Vector2Int(2, 2), new Vector2Int(1, 3), new Vector2Int(3, 2) };
+            var addedSlots = new[] { 4, 3, 4 };
+            gear.BuildTestCases(variants[0], variants[1], variants[2], BloomItem.Pouch);
+
+            for (int index = 0; index < variants.Length; index++)
+            {
+                BloomItem patch = variants[index];
+                string name = BloomGear.Name(patch);
+                IReadOnlyList<Vector2Int> footprint = gear.Footprint(patch, 0);
+                Check(new HashSet<Vector2Int>(footprint).Count == addedSlots[index] && PatchSpan(footprint) == spans[index] &&
+                    (patch != BloomItem.PouchTee || HasTeeJunction(footprint)), $"The {name} has its own connected footprint");
+
+                OpenGearCase(index);
+                Check(gear.PendingPouch == patch && gear.Pouches == 1 && gear.IsStashed(patch) && game.StashCount == 1 &&
+                    BloomGame.InventoryItemAt(game.StashIndexAt(0)) == patch &&
+                    game.InterfaceForTest.ToolbarBounds(BloomToolbarAction.Pouch).width > 0f,
+                    $"Collecting the {name} keeps its identity in the stash and slot four");
+                if (index == 0)
+                {
+                    OpenGearCase(1);
+                    Check(gear.PendingPouch == patch && gear.UsedCount == 1 &&
+                        gear.PositionAt(1, discoveredOnly: false).HasValue && !gear.IsStashed(BloomItem.PouchStrip),
+                        "A second patch stays in its chest while another shape is carried");
+                }
+
+                bool lifted = game.ActivateToolbar(BloomToolbarAction.Pouch);
+                Check(lifted && game.State == BloomGame.Phase.Inventory && game.HeldInventoryItem == patch &&
+                    game.InventoryPlacementValid, $"Slot four lifts the actual {name} and suggests an edge");
+                if (!lifted) yield break;
+
+                Vector2Int beforeRotation = PatchSpan(gear.Footprint(patch, game.InventoryRotation));
+                game.RotateInventoryPlacement();
+                Vector2Int afterRotation = PatchSpan(gear.Footprint(patch, game.InventoryRotation));
+                int beforeCount = gear.BackpackCellCount;
+                ulong beforeMask = gear.ActiveBackpackCells;
+                game.FocusInventoryCell(Vector2Int.zero);
+                Check(afterRotation == new Vector2Int(beforeRotation.y, beforeRotation.x) &&
+                    !game.InventoryPlacementValid && !game.DropInventoryAt(Vector2Int.zero) &&
+                    game.HeldInventoryItem == patch && gear.PendingPouch == patch &&
+                    gear.BackpackCellCount == beforeCount && gear.ActiveBackpackCells == beforeMask,
+                    $"The {name} rotates and rejects an overlapping placement without changing the bag");
+
+                Vector2Int target = attachmentCells[index];
+                for (int turn = 0; turn < 4 && !gear.CanPlace(patch, target, game.InventoryRotation); turn++)
+                    game.RotateInventoryPlacement();
+                game.FocusInventoryCell(target);
+                footprint = gear.Footprint(patch, game.InventoryRotation);
+                string shape = patch == BloomItem.PouchSquare ? "square" : patch == BloomItem.PouchStrip ? "strip" : "tee";
+                yield return Capture($"Bloom-backpack-{shape}-patch.png");
+                bool attached = game.InventoryPlacementValid && game.DropInventoryAt(target);
+                foreach (Vector2Int offset in footprint)
+                    attached &= gear.IsBackpackCell(target + offset);
+                Check(attached && gear.PendingPouch == null && !gear.IsStashed(patch) &&
+                    gear.BackpackCellCount == beforeCount + addedSlots[index],
+                    $"Attaching the {name} adds exactly its cells and clears the pending patch");
+                game.CloseInventory();
+            }
+
+            OpenGearCase(3);
+            Check(gear.BackpackCellCount == 20 && gear.BackpackWidth == 5 && gear.BackpackHeight == 5 &&
+                gear.UsedCount == 3 && gear.Pouches == 0 && gear.PositionAt(3, discoveredOnly: false).HasValue,
+                "Three different patches may be installed and a fourth stays in its chest");
+        }
+
+        private static Vector2Int PatchSpan(IReadOnlyList<Vector2Int> footprint)
+        {
+            Vector2Int span = default;
+            foreach (Vector2Int offset in footprint)
+                span = Vector2Int.Max(span, offset + Vector2Int.one);
+            return span;
+        }
+
+        private static bool HasTeeJunction(IReadOnlyList<Vector2Int> footprint)
+        {
+            foreach (Vector2Int cell in footprint)
+            {
+                int neighbors = 0;
+                foreach (Vector2Int other in footprint)
+                    if (Mathf.Abs(cell.x - other.x) + Mathf.Abs(cell.y - other.y) == 1) neighbors++;
+                if (neighbors == 3) return true;
+            }
+            return false;
         }
 
         private IEnumerator CheckMapTools(int seed)
@@ -3066,20 +3292,22 @@ namespace Bloom
                 int commonGear = 0;
                 int shotguns = 0;
                 int navigation = 0;
+                int patches = 0;
                 foreach (BloomItem item in contents)
                 {
                     if (item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor) commonGear++;
                     if (item == BloomItem.Shotgun) shotguns++;
                     if (item is BloomItem.Crowbar or BloomItem.FireAxe) foundNewWeapon = true;
                     if (item is BloomItem.MiniMap or BloomItem.AreaMap) navigation++;
+                    if (BloomGear.IsPouch(item)) patches++;
                 }
-                allSparse &= contents.Length == 4 && shotguns == 1 && navigation == 1 && commonGear <= 2;
+                allSparse &= contents.Length == 4 && shotguns == 1 && navigation == 1 && commonGear <= 2 && patches <= 1;
                 someGear |= commonGear > 0;
                 someWithoutGear |= commonGear == 0;
                 allWalkable &= new HashSet<Vector2>(positions).Count == positions.Length &&
                     Array.TrueForAll(positions, site => game.Arena.Street.Walkable(site, BloomPlayer.Radius));
             }
-            Check(allWalkable && allSparse, "Default Crosswind runs offer four distinct walkable chests with one weapon and one map tool");
+            Check(allWalkable && allSparse, "Default Crosswind runs offer four walkable chests with one weapon, one map tool and at most one patch");
             Check(layouts.Count > 1 && someGear && someWithoutGear,
                 "Seeded chest contents vary and passive modules are possible without being guaranteed");
             Check(foundNewWeapon, "The scarce seeded chest pool can offer melee weapons without adding supply sites");
@@ -3180,11 +3408,12 @@ namespace Bloom
                     IsEquipmentCaseSprite(sprite) ||
                     (sprite.transform.parent?.name == "Airdrop" && sprite.transform.parent.parent?.name == "Airdrops" &&
                         sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or
-                            "Repair Kit" or "Bag patch" or "Shotgun" or "Crowbar" or "Fire Axe" or "Heart Core" or "Stamina Core") ||
+                            "Repair Kit" or "Bag patch" or "Square patch" or "Strip patch" or "T patch" or "Shotgun" or
+                            "Crowbar" or "Fire Axe" or "Heart Core" or "Stamina Core" or "Pistol" or "Carbine") ||
                     ((sprite.name is "Drone Sprite" or "Drone Fire") &&
                         (sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone")) ||
                     (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Crowbar" or
-                        "Equipped Fire Axe" or "Equipped Shotgun" or "Shotgun Muzzle Flash" or
+                        "Equipped Fire Axe" or "Equipped Shotgun" or "Equipped Pistol" or "Equipped Carbine" or "Shotgun Muzzle Flash" or
                         "Weapon Grip Near" or "Weapon Grip Far")) continue;
                 bool regularEnemy = false;
                 for (Transform parent = sprite.transform; parent != null && parent != game.transform; parent = parent.parent)
@@ -3228,7 +3457,8 @@ namespace Bloom
             {
                 Sprite sprite = BloomItemArt.SpriteFor(item, game.Theme);
                 RectInt shape = OpaquePixelBounds(sprite);
-                bool inFrame = Mathf.Max(shape.width, shape.height) >= 15 && Mathf.Min(shape.width, shape.height) >= 4;
+                int minimumLongSide = item == BloomItem.Pistol ? 13 : 15;
+                bool inFrame = Mathf.Max(shape.width, shape.height) >= minimumLongSide && Mathf.Min(shape.width, shape.height) >= 4;
                 bool fitsInventory = inFrame && BloomItemArt.ContentRect(sprite) == new Rect(shape.position, shape.size);
                 Vector2 weaponSize = item switch
                 {
@@ -3236,6 +3466,8 @@ namespace Bloom
                     BloomItem.Shotgun => new Vector2(48f, 10f),
                     BloomItem.Crowbar => new Vector2(41f, 9f),
                     BloomItem.FireAxe => new Vector2(36f, 19f),
+                    BloomItem.Pistol => new Vector2(13f, 9f),
+                    BloomItem.Carbine => new Vector2(15f, 7f),
                     _ => Vector2.zero
                 };
                 if (weaponSize == Vector2.zero)
@@ -3245,8 +3477,8 @@ namespace Bloom
                         sprite.texture.mipmapCount == 1 && weaponSprites.Add(sprite);
             }
             Check(identifiable, "Utility items and gear share the pixel grid and fit the inventory by visible proportions");
-            Check(restoredWeapons && weaponSprites.Count == 4,
-                "The four original weapons retain their original pixel dimensions and distinct readable point-filtered sprites");
+            Check(restoredWeapons && weaponSprites.Count == 6,
+                "The six weapons retain distinctive, readable sprites at their native pixel dimensions");
 
             Sprite closed = game.Theme.GetStyle(BloomVisualKind.ClosedCase).Sprite;
             Sprite opened = game.Theme.GetStyle(BloomVisualKind.OpenCase).Sprite;
@@ -3261,10 +3493,13 @@ namespace Bloom
             var chute = theme.AirdropCanopyFrames;
             var fold = theme.AirdropCollapseFrames;
             var flash = theme.ShotgunMuzzleFrames;
-            Check(HasUnifiedAnimation(theme.DroneRotorFrames, 2) && HasUnifiedAnimation(theme.DroneDeathFrames, 2) &&
-                HasUnifiedAnimation(theme.AirdropCrateFrames, 3) && HasUnifiedAnimation(chute, 4) &&
+            var originalDroneSize = new Vector2(56f, 57f);
+            Check(HasAnimationOnSpriteGrid(theme.DroneRotorFrames, 2, originalDroneSize, 64f) &&
+                HasAnimationOnSpriteGrid(theme.DroneDeathFrames, 2, originalDroneSize, 64f),
+                "The original drone rotor and collapse each use two distinct native-size pixel frames");
+            Check(HasUnifiedAnimation(theme.AirdropCrateFrames, 3) && HasUnifiedAnimation(chute, 4) &&
                 HasUnifiedAnimation(fold, 3) && HasUnifiedAnimation(flash, 3),
-                "Drone, airdrop and muzzle animations share the same sprite import settings throughout");
+                "Airdrop and muzzle animations share the same sprite import settings throughout");
             Check(HasUnifiedAnimation(theme.DroneFireExplosionFrames, 4) && HasUnifiedAnimation(theme.RiserDeathFrames, 4) &&
                 HasUnifiedAnimation(theme.SkimmerDeathFrames, 4),
                 "Drone fire and both zombie death sequences use the same four-frame pixel grid");
@@ -3275,11 +3510,11 @@ namespace Bloom
                     Mathf.Abs(frame.pivot.y - 16f) < .01f),
                 "The animated chute shares its suspension pivot and every flash is anchored left-center");
 
-            Check(HasUnifiedEnemyWalk(BloomVisualKind.Riser) && HasUnifiedEnemyWalk(BloomVisualKind.Skimmer),
-                "Both regular enemies walk through every themed directional frame and mirror their side pose");
+            Check(HasOriginalEnemyWalk(BloomVisualKind.Riser) && HasOriginalEnemyWalk(BloomVisualKind.Skimmer),
+                "Both regular enemies animate all original 24-pixel directional frames and mirror their side pose");
         }
 
-        private bool HasUnifiedEnemyWalk(BloomVisualKind kind)
+        private bool HasOriginalEnemyWalk(BloomVisualKind kind)
         {
             GameObject prefab = game.Theme.GetStyle(kind).Prefab;
             if (prefab == null) return false;
@@ -3308,23 +3543,28 @@ namespace Bloom
                 view.Present(Vector2.right, false, false, false, 0f, 0f);
                 valid &= allFrames.Count == 9 && renderer.sprite == side && renderer.flipX != leftMirrored;
                 foreach (Sprite frame in allFrames)
-                    valid &= UsesUnifiedSpriteGrid(frame) && frame.pivot == new Vector2(16f, 16f);
+                    valid &= UsesSpriteGrid(frame, new Vector2(24f, 24f), 24f) && frame.pivot == new Vector2(12f, 12f);
             }
             Destroy(sample);
             return valid;
         }
 
-        private static bool HasUnifiedAnimation(Sprite[] frames, int expectedCount)
+        private static bool HasUnifiedAnimation(Sprite[] frames, int expectedCount) =>
+            HasAnimationOnSpriteGrid(frames, expectedCount, new Vector2(32f, 32f), 32f);
+
+        private static bool HasAnimationOnSpriteGrid(Sprite[] frames, int expectedCount, Vector2 frameSize, float pixelsPerUnit)
         {
             if (frames == null || frames.Length != expectedCount) return false;
             var unique = new HashSet<Sprite>();
             foreach (Sprite frame in frames)
-                if (!UsesUnifiedSpriteGrid(frame) || !unique.Add(frame)) return false;
+                if (!UsesSpriteGrid(frame, frameSize, pixelsPerUnit) || !unique.Add(frame)) return false;
             return true;
         }
 
-        private static bool UsesUnifiedSpriteGrid(Sprite sprite) => sprite != null &&
-            sprite.rect.size == new Vector2(32f, 32f) && Mathf.Abs(sprite.pixelsPerUnit - 32f) < .001f &&
+        private static bool UsesUnifiedSpriteGrid(Sprite sprite) => UsesSpriteGrid(sprite, new Vector2(32f, 32f), 32f);
+
+        private static bool UsesSpriteGrid(Sprite sprite, Vector2 frameSize, float pixelsPerUnit) => sprite != null &&
+            sprite.rect.size == frameSize && Mathf.Abs(sprite.pixelsPerUnit - pixelsPerUnit) < .001f &&
             sprite.texture != null && sprite.texture.filterMode == FilterMode.Point && sprite.texture.mipmapCount == 1;
 
         private static bool MuzzleAlignedToBarrel(SpriteRenderer shotgun, Vector2 muzzle)

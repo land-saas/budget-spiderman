@@ -9,7 +9,8 @@ namespace Bloom
         HostileShot, Melee, Telegraph, Impact, Fuel, ClosedCase, OpenCase,
         Repair, Reel, Coil, Capacitor, Transport, BoardingZone, Ground,
         Boundary, Divider, Rope, AimMarker, MiniMap, AreaMap, BagPatch, Shotgun, Hammer,
-        RangedDrone, ExplosiveDrone, Crowbar, FireAxe, HeartCore, WeaponGrip, StaminaCore
+        RangedDrone, ExplosiveDrone, Crowbar, FireAxe, HeartCore, WeaponGrip, StaminaCore,
+        SquareBagPatch, StripBagPatch, TeeBagPatch, Pistol, Carbine
     }
 
     internal enum BloomPrimitive { Circle, Square, Ring, Capsule, Arc }
@@ -61,6 +62,8 @@ namespace Bloom
         [SerializeField] private Font hudFont;
 
         [Header("Interface")]
+        [SerializeField, Tooltip("192 × 192 pixel button atlas. Clear this field to use an imported local button skin.")]
+        private Texture2D menuButtonSheet;
         [SerializeField] private Color text = new Color32(246, 244, 229, 255);
         [SerializeField] private Color muted = new Color32(156, 174, 197, 255);
         [SerializeField] private Color guide = new Color32(90, 115, 139, 205);
@@ -111,6 +114,7 @@ namespace Bloom
         internal Color Background => background;
         internal Font MenuFont => menuFont;
         internal Font HudFont => hudFont;
+        internal Texture2D MenuButtonSheet => menuButtonSheet;
         internal Color Text => text;
         internal Color Muted => muted;
         internal Color Guide => guide;
@@ -197,7 +201,12 @@ namespace Bloom
                 Style(BloomVisualKind.FireAxe, BloomPrimitive.Square, 0xF19D78),
                 Style(BloomVisualKind.HeartCore, BloomPrimitive.Circle, 0xD86A55),
                 Style(BloomVisualKind.WeaponGrip, BloomPrimitive.Capsule, 0xC88C53),
-                Style(BloomVisualKind.StaminaCore, BloomPrimitive.Square, 0x79CFC5)
+                Style(BloomVisualKind.StaminaCore, BloomPrimitive.Square, 0x79CFC5),
+                Style(BloomVisualKind.SquareBagPatch, BloomPrimitive.Square, 0xB9C387),
+                Style(BloomVisualKind.StripBagPatch, BloomPrimitive.Square, 0x9FBFC9),
+                Style(BloomVisualKind.TeeBagPatch, BloomPrimitive.Square, 0xCAA9D3),
+                Style(BloomVisualKind.Pistol, BloomPrimitive.Square, 0xAABFD3),
+                Style(BloomVisualKind.Carbine, BloomPrimitive.Square, 0xD0A77C)
             };
         }
 

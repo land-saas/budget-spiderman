@@ -60,7 +60,7 @@ MonoBehaviour:
     townOpeningDelay: 2.65
     wardenArrivalDelay: 1.82
     maximumEnemies: 14
-    regularHealth: 2
+    regularHealth: 3
     eliteHealth: 6
     wardenHealth: 38
     startingLevelExperience: 18
@@ -72,6 +72,7 @@ MonoBehaviour:
     townWaveGrowthPerThreat: 1.2
     enemySizePerThreat: 0.05
     enemyAttackRatePerThreat: 0.1
+    droneHealth: 2
     droneSightRange: 16
     droneAttackRange: 13
     droneShotRecovery: 2.25
@@ -82,26 +83,38 @@ MonoBehaviour:
     levelUpHearts: 1
     hitProtectionTime: 1
     swingTravelSpeed: 3.5
+    swingImpactDamage: 2
     lightReach: 2.65
     heavyReach: 2.25
-    lightDamage: 2
-    heavyDamage: 4
+    lightDamage: 1
+    heavyDamage: 2
     lightRecovery: 0.38
     heavyRecovery: 0.56
     meleeHalfArcDegrees: 75
     crowbarReach: 2.92
-    crowbarDamage: 2
+    crowbarDamage: 3
     crowbarRecovery: 0.26
     crowbarHalfArc: 42
     fireAxeReach: 3.05
-    fireAxeDamage: 4
+    fireAxeDamage: 5
     fireAxeRecovery: 0.7
     fireAxeHalfArc: 100
     shotgunCapacity: 2
+    shotgunCenterPelletDamage: 3
     shotgunInterval: 0.75
     shotgunRankTwoInterval: 0.62
     shotgunReload: 1.7
     shotgunRankTwoReload: 1.4
+    pistolCapacity: 6
+    pistolDamage: 3
+    pistolRange: 7.6
+    pistolInterval: 0.48
+    pistolReload: 1.25
+    carbineCapacity: 4
+    carbineDamage: 5
+    carbineRange: 10.2
+    carbineInterval: 0.62
+    carbineReload: 1.55
   fuel:
     extractionQuota: 10
     enemyFuelDropChance: 0.05
@@ -118,10 +131,24 @@ MonoBehaviour:
     rows: 3
     maximumColumns: 5
     maximumRows: 5
-    maximumPouches: 2
+    maximumPouches: 3
     pouchCells:
     - {x: 0, y: 0}
     - {x: 0, y: 1}
+    - {x: 1, y: 1}
+    squarePatchCells:
+    - {x: 0, y: 0}
+    - {x: 1, y: 0}
+    - {x: 0, y: 1}
+    - {x: 1, y: 1}
+    stripPatchCells:
+    - {x: 0, y: 0}
+    - {x: 0, y: 1}
+    - {x: 0, y: 2}
+    teePatchCells:
+    - {x: 0, y: 0}
+    - {x: 1, y: 0}
+    - {x: 2, y: 0}
     - {x: 1, y: 1}
     reel:
       cells:
@@ -156,3 +183,9 @@ MonoBehaviour:
     - {x: 0, y: 0}
     - {x: 0, y: 1}
     - {x: 1, y: 1}
+    pistolCells:
+    - {x: 0, y: 0}
+    carbineCells:
+    - {x: 0, y: 0}
+    - {x: 1, y: 0}
+    - {x: 2, y: 0}

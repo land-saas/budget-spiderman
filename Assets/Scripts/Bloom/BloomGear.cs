@@ -7,7 +7,8 @@ namespace Bloom
 {
     internal enum BloomItem
     {
-        Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch, Shotgun, Hammer, Crowbar, FireAxe, HeartCore, StaminaCore
+        Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch, Shotgun, Hammer, Crowbar, FireAxe, HeartCore, StaminaCore,
+        PouchSquare, PouchStrip, PouchTee, Pistol, Carbine
     }
     internal enum BloomCaseAction { None, Opened, Used, Unlocked, Dismissed }
 
@@ -27,7 +28,11 @@ namespace Bloom
         private const float AirdropClearance = .68f;
         private const float AirdropSpacing = UseRange + .20f;
         private static readonly float[] AirdropSearchRadii = { 3.2f, 4.6f, 6.2f, 7.8f, 9.4f };
-        internal const int PackableItemCount = 6;
+        private static readonly BloomItem[] PouchKinds =
+        {
+            BloomItem.Pouch, BloomItem.PouchSquare, BloomItem.PouchStrip, BloomItem.PouchTee
+        };
+        internal const int PackableItemCount = 8;
         internal const int RepairCapacity = 3;
         internal const int HandCapacity = 2;
         private const string NavigationKey = "Bloom.NavigationTools";
@@ -82,7 +87,8 @@ namespace Bloom
         internal ulong ActiveBackpackCells => backpack.ActiveCells;
         internal ulong PatchedBackpackCells => backpack.PatchedCells;
         internal int Pouches => backpack.Pouches;
-        internal int PouchReach => backpack.PouchReach;
+        internal BloomItem? PendingPouch => backpack.PendingPouch;
+        internal int PouchReach(BloomItem item) => backpack.PouchReach(item);
         internal int Count => supplies.Length;
         internal int UsedCount { get; private set; }
         internal int OpenedCount { get; private set; }
@@ -103,18 +109,21 @@ namespace Bloom
 #endif
         internal bool HasMiniMap => (UnlockedMaps & Maps.MiniMap) != 0;
         internal bool HasAreaMap => (UnlockedMaps & Maps.AreaMap) != 0;
-        internal bool HasShotgun => ShotgunRank > 0;
-        internal int ShotgunRank => IsEquipped(BloomItem.Shotgun) ? OwnedRank(BloomItem.Shotgun) : 0;
+        internal bool HasShotgun => EquippedRanged == BloomItem.Shotgun;
+        internal int ShotgunRank => HasShotgun ? OwnedRank(BloomItem.Shotgun) : 0;
+        internal BloomItem? EquippedRanged => IsEquipped(BloomItem.Shotgun) ? BloomItem.Shotgun :
+            IsEquipped(BloomItem.Pistol) ? BloomItem.Pistol : IsEquipped(BloomItem.Carbine) ? BloomItem.Carbine : null;
+        internal int RangedRank => EquippedRanged is BloomItem gun ? OwnedRank(gun) : 0;
         internal bool HasHammer => EquippedMelee == BloomItem.Hammer;
         internal int EquipmentCount => backpack.Count;
-        internal int PassiveCount => EquipmentCount - (HasShotgun ? 1 : 0) - (PackedMelee.HasValue ? 1 : 0);
+        internal int PassiveCount => EquipmentCount - (EquippedRanged.HasValue ? 1 : 0) - (PackedMelee.HasValue ? 1 : 0);
         private BloomItem? PackedMelee => IsEquipped(BloomItem.Crowbar) ? BloomItem.Crowbar :
             IsEquipped(BloomItem.FireAxe) ? BloomItem.FireAxe : null;
         internal BloomItem? EquippedMelee => PackedMelee ??
-            (!HasShotgun || HandCost(BloomItem.Shotgun) < HandCapacity ? BloomItem.Hammer : (BloomItem?)null);
-        internal BloomItem MainHand => EquippedMelee ?? BloomItem.Shotgun;
+            (EquippedRanged is not BloomItem gun || HandCost(gun) < HandCapacity ? BloomItem.Hammer : (BloomItem?)null);
+        internal BloomItem MainHand => EquippedMelee ?? EquippedRanged ?? BloomItem.Hammer;
         internal BloomItem? OffHand => EquippedMelee == BloomItem.FireAxe ? BloomItem.FireAxe :
-            HasShotgun ? BloomItem.Shotgun : null;
+            EquippedRanged;
         internal int RepairKits { get; private set; }
         internal bool CanUseRepair => RepairKits > 0 && player.Health > 0 && player.Health < player.MaxHealth;
         internal float SwingBonus => ModuleBonus(BloomItem.Reel);
@@ -350,7 +359,7 @@ namespace Bloom
                     2 => RollSupplyItem(random, supplyTuning.CommonChestGearChance, allowPouch: !pouchOffered),
                     _ => RollSupplyItem(random, supplyTuning.SupplyChestGearChance, allowPouch: !pouchOffered)
                 };
-                pouchOffered |= item == BloomItem.Pouch;
+                pouchOffered |= IsPouch(item);
                 loot[i] = item;
             }
             return loot;
@@ -360,16 +369,16 @@ namespace Bloom
         {
             var loot = new BloomItem[count];
             int repairIndex = count > 1 ? random.Next(1, count) : -1;
-            bool offerPouch = backpack.CanCollectPouch;
+            List<BloomItem> pouches = AvailablePouches();
             bool offerShotgun = CanUse(BloomItem.Shotgun);
             for (int i = 0; i < count; i++)
             {
                 loot[i] = i == repairIndex ? BloomItem.Repair : (BloomItem)random.Next((int)BloomItem.Reel, (int)BloomItem.Capacitor + 1);
                 if (i == 0 || i == repairIndex) continue;
-                if (offerPouch)
+                if (pouches.Count > 0)
                 {
-                    loot[i] = BloomItem.Pouch;
-                    offerPouch = false;
+                    loot[i] = pouches[random.Next(pouches.Count)];
+                    pouches.Clear();
                 }
                 else if (offerShotgun)
                 {
@@ -391,12 +400,26 @@ namespace Bloom
             var options = new List<BloomItem>(PackableItemCount + 2);
             for (int part = (int)BloomItem.Reel; part <= (int)BloomItem.Capacitor; part++)
                 if (CanUse((BloomItem)part)) options.Add((BloomItem)part);
-            if (allowPouch && CanUse(BloomItem.Pouch)) options.Add(BloomItem.Pouch);
+            List<BloomItem> pouches = allowPouch ? AvailablePouches() : null;
+            // Roll the patch category once so extra shapes do not increase its loot weight.
+            if (pouches is { Count: > 0 }) options.Add(BloomItem.Pouch);
             if (CanUse(BloomItem.Crowbar)) options.Add(BloomItem.Crowbar);
             if (CanUse(BloomItem.FireAxe)) options.Add(BloomItem.FireAxe);
+            if (CanUse(BloomItem.Pistol)) options.Add(BloomItem.Pistol);
+            if (CanUse(BloomItem.Carbine)) options.Add(BloomItem.Carbine);
             if (CanUse(BloomItem.HeartCore)) options.Add(BloomItem.HeartCore);
             if (CanUse(BloomItem.StaminaCore)) options.Add(BloomItem.StaminaCore);
-            return options.Count == 0 ? BloomItem.Repair : options[random.Next(options.Count)];
+            if (options.Count == 0) return BloomItem.Repair;
+            BloomItem choice = options[random.Next(options.Count)];
+            return choice == BloomItem.Pouch ? pouches[random.Next(pouches.Count)] : choice;
+        }
+
+        private List<BloomItem> AvailablePouches()
+        {
+            var pouches = new List<BloomItem>(PouchKinds.Length);
+            foreach (BloomItem pouch in PouchKinds)
+                if (backpack.CanCollectPouch(pouch)) pouches.Add(pouch);
+            return pouches;
         }
 
         internal string NearbyAction
@@ -415,8 +438,11 @@ namespace Bloom
                     return CanUse(item) ? "TAKE HEART CORE  •  +1 MAX HEALTH" : "HEART CORE  •  MAX HEALTH";
                 if (item == BloomItem.StaminaCore)
                     return CanUse(item) ? "TAKE STAMINA CORE  •  +1 MAX STAMINA" : "STAMINA CORE  •  MAX STAMINA";
-                if (item == BloomItem.Pouch)
-                    return CanUse(item) ? "TAKE BAG PATCH" : "BAG PATCH  •  NO ROOM";
+                if (IsPouch(item))
+                {
+                    string patch = Name(item).ToUpperInvariant();
+                    return CanUse(item) ? $"TAKE {patch}" : $"{patch}  •  NO ROOM";
+                }
                 string name = Name(item).ToUpperInvariant();
                 if (!CanUse(item))
                     return name + "  •  MAX RANK";
@@ -441,26 +467,30 @@ namespace Bloom
 
         internal bool IsEquipped(BloomItem item) => TryGetPlacement(item, out _, out _);
 
-        internal bool IsStashed(BloomItem item) => item == BloomItem.Pouch ? Pouches > 0 :
+        internal bool IsStashed(BloomItem item) => IsPouch(item) ? PendingPouch == item :
             OwnedRank(item) > 0 && !IsEquipped(item);
 
         internal int HandCost(BloomItem item) => item switch
         {
-            BloomItem.Hammer or BloomItem.Crowbar => 1,
-            BloomItem.FireAxe => 2,
+            BloomItem.Hammer or BloomItem.Crowbar or BloomItem.Pistol => 1,
+            BloomItem.FireAxe or BloomItem.Carbine => 2,
             BloomItem.Shotgun => backpack.ShotgunHands,
             _ => 0
         };
 
         internal bool HandsAvailableFor(BloomItem item)
         {
-            if (item == BloomItem.Shotgun)
-                return PackedMelee is not BloomItem melee || HandCost(melee) + HandCost(item) <= HandCapacity;
+            if (IsRangedWeapon(item))
+            {
+                BloomItem? gun = EquippedRanged;
+                return (!gun.HasValue || gun == item) &&
+                    (PackedMelee is not BloomItem melee || HandCost(melee) + HandCost(item) <= HandCapacity);
+            }
 
             if (item is not (BloomItem.Crowbar or BloomItem.FireAxe)) return true;
             BloomItem? packedMelee = PackedMelee;
             return (!packedMelee.HasValue || packedMelee == item) &&
-                (!HasShotgun || HandCost(BloomItem.Shotgun) + HandCost(item) <= HandCapacity);
+                (EquippedRanged is not BloomItem ranged || HandCost(ranged) + HandCost(item) <= HandCapacity);
         }
 
         internal bool TryGetPlacement(BloomItem item, out Vector2Int position, out int rotation) =>
@@ -468,15 +498,23 @@ namespace Bloom
 
         internal bool IsBackpackCell(Vector2Int cell) => backpack.Contains(cell);
 
-        internal bool TryFindPouchPlacement(out Vector2Int position, out int rotation) =>
-            backpack.TryFindPouchPlacement(out position, out rotation);
+        internal bool TryFindPouchPlacement(out Vector2Int position, out int rotation)
+        {
+            if (PendingPouch is BloomItem item) return TryFindPouchPlacement(item, out position, out rotation);
+            position = default;
+            rotation = 0;
+            return false;
+        }
 
-        internal bool CanPlace(BloomItem item, Vector2Int position, int rotation) => item == BloomItem.Pouch
-            ? backpack.CanAttachPouch(position, rotation)
+        internal bool TryFindPouchPlacement(BloomItem item, out Vector2Int position, out int rotation) =>
+            backpack.TryFindPouchPlacement(item, out position, out rotation);
+
+        internal bool CanPlace(BloomItem item, Vector2Int position, int rotation) => IsPouch(item)
+            ? backpack.CanAttachPouch(item, position, rotation)
             : OwnedRank(item) > 0 && HandsAvailableFor(item) && backpack.CanPlace(item, position, rotation);
 
-        internal bool Place(BloomItem item, Vector2Int position, int rotation) => item == BloomItem.Pouch
-            ? backpack.AttachPouch(position, rotation)
+        internal bool Place(BloomItem item, Vector2Int position, int rotation) => IsPouch(item)
+            ? backpack.AttachPouch(item, position, rotation)
             : OwnedRank(item) > 0 && HandsAvailableFor(item) && backpack.Place(item, position, rotation);
 
         internal bool Stash(BloomItem item) => backpack.Stash(item);
@@ -484,7 +522,7 @@ namespace Bloom
         internal bool IsLinked(BloomItem item) => !IsWeapon(item) && backpack.IsLinked(item);
 
         internal bool WouldLink(BloomItem item, Vector2Int position, int rotation) =>
-            item != BloomItem.Pouch && !IsWeapon(item) && CanPlace(item, position, rotation) &&
+            !IsPouch(item) && !IsWeapon(item) && CanPlace(item, position, rotation) &&
             backpack.TouchesOther(item, position, rotation);
 
         internal IReadOnlyList<Vector2Int> Footprint(BloomItem item, int rotation) => backpack.Footprint(item, rotation);
@@ -560,8 +598,10 @@ namespace Bloom
                 player.IncreaseHealthCapacity();
             else if (item == BloomItem.StaminaCore)
                 player.IncreaseStaminaCapacity();
-            else if (item == BloomItem.Pouch)
-                backpack.CollectPouch();
+            else if (IsPouch(item))
+            {
+                if (!backpack.CollectPouch(item)) return BloomCaseAction.None;
+            }
             else
             {
                 int index = ModuleIndex(item);
@@ -650,7 +690,12 @@ namespace Bloom
         internal Color ColorFor(BloomItem kind) => paint.Theme.GetColor(BloomItemArt.VisualFor(kind));
 
         internal static bool IsWeapon(BloomItem item) =>
-            item is BloomItem.Hammer or BloomItem.Shotgun or BloomItem.Crowbar or BloomItem.FireAxe;
+            IsRangedWeapon(item) || item is BloomItem.Hammer or BloomItem.Crowbar or BloomItem.FireAxe;
+
+        internal static bool IsRangedWeapon(BloomItem item) => item is BloomItem.Shotgun or BloomItem.Pistol or BloomItem.Carbine;
+
+        internal static bool IsPouch(BloomItem item) =>
+            item is BloomItem.Pouch or BloomItem.PouchSquare or BloomItem.PouchStrip or BloomItem.PouchTee;
 
         internal static bool IsPackableItem(BloomItem item) => ModuleIndex(item) >= 0;
 
@@ -662,7 +707,12 @@ namespace Bloom
             BloomItem.MiniMap => "Minimap",
             BloomItem.AreaMap => "Area Map",
             BloomItem.Pouch => "Bag patch",
+            BloomItem.PouchSquare => "Square patch",
+            BloomItem.PouchStrip => "Strip patch",
+            BloomItem.PouchTee => "T patch",
             BloomItem.Shotgun => "Shotgun",
+            BloomItem.Pistol => "Pistol",
+            BloomItem.Carbine => "Carbine",
             BloomItem.Hammer => "Hammer",
             BloomItem.Crowbar => "Crowbar",
             BloomItem.FireAxe => "Fire Axe",
@@ -679,8 +729,10 @@ namespace Bloom
             BloomItem.Repair => "Restores suit health",
             BloomItem.MiniMap => "Shows nearby discoveries",
             BloomItem.AreaMap => "Shows the whole stop",
-            BloomItem.Pouch => "Attach to a backpack edge",
+            BloomItem.Pouch or BloomItem.PouchSquare or BloomItem.PouchStrip or BloomItem.PouchTee => "Attach to a backpack edge",
             BloomItem.Shotgun => "Short-range spread shot",
+            BloomItem.Pistol => "Quick single shots",
+            BloomItem.Carbine => "Long-range single shots",
             BloomItem.Hammer => "Aimed melee",
             BloomItem.Crowbar => "Fast melee sweeps",
             BloomItem.FireAxe => "Heavy melee sweeps",
@@ -697,6 +749,8 @@ namespace Bloom
             BloomItem.Shotgun => 3,
             BloomItem.Crowbar => 4,
             BloomItem.FireAxe => 5,
+            BloomItem.Pistol => 6,
+            BloomItem.Carbine => 7,
             _ => -1
         };
 
@@ -704,16 +758,15 @@ namespace Bloom
             ? OwnedRank(item) * RankBonus(item) + (IsLinked(item) ? LinkBonus(item) : 0f)
             : 0f;
 
-        private bool CanUse(BloomItem item) => item switch
+        private bool CanUse(BloomItem item) => IsPouch(item) ? backpack.CanCollectPouch(item) : item switch
         {
             BloomItem.Repair => RepairKits < RepairCapacity,
             BloomItem.HeartCore => player.CanIncreaseHealthCapacity,
             BloomItem.StaminaCore => player.CanIncreaseStaminaCapacity,
             BloomItem.MiniMap => !HasMiniMap,
             BloomItem.AreaMap => !HasAreaMap,
-            BloomItem.Pouch => backpack.CanCollectPouch,
             BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor or BloomItem.Shotgun or
-                BloomItem.Crowbar or BloomItem.FireAxe => OwnedRank(item) < 2,
+                BloomItem.Crowbar or BloomItem.FireAxe or BloomItem.Pistol or BloomItem.Carbine => OwnedRank(item) < 2,
             _ => false
         };
 

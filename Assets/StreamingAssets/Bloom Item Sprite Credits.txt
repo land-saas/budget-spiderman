@@ -1,15 +1,25 @@
 Bloom sprite credits
 
 Current release
-Bloom's unified item art, cases, supply drop, weapon effects, enemy frames and
-death effects were created with built-in ImageGen and exported on a 32x32 grid.
+Bloom's unified item art, cases, supply drop, weapon effects, and death effects
+were created with built-in ImageGen and exported on a 32x32 grid.
 The illustrated weapon grip and Stamina Core use the same workflow.
 Bloom's earlier artwork informed the game silhouettes, motion and layout.
+The four bag patch shapes are original Bloom pixel art.
+The original zombie walk and drone rotor and collapse frames use their native grids.
 The original Hammer, Crowbar, Fire Axe and Shotgun images appear in the
 world and the inventory. The source credits for the supplied weapon art
 are listed below.
-The health, stamina and XP meter layers are extracted from the user-supplied
+The Pistol and Carbine use the original pixel gun icons credited below.
+The stamina and XP meter layers are extracted from the user-supplied
 Health & Stamina 1.2 archive.
+
+UI Buttons by Kicked-in-Teeth
+https://kicked-in-teeth.itch.io/button-ui
+Creative Commons Attribution-ShareAlike, as published by the creator.
+
+The supplied button UI.png atlas is included unchanged. Bloom samples its
+red blank and pause tiles and stretches or tints them in the game UI.
 
 Earlier releases and source references
 
@@ -34,6 +44,14 @@ https://creativecommons.org/licenses/by/4.0/
 
 Bloom crops one frame from shotgun_1.png and flips it horizontally to give the
 equipped sprite a right-facing default. The original colors are preserved.
+
+Tiny gun icons (16x16) by congusbongus (2015)
+https://opengameart.org/content/tiny-gun-icons-16x16
+Creative Commons Zero 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Bloom imports the unchanged jb007.png and poshlinov.png images as the Pistol
+and Carbine, respectively, using point-filtered Unity sprites.
 
 Optional local repair sprite
 Pixel art items part 1 by iPixl
