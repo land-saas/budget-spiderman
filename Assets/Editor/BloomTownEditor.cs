@@ -705,7 +705,7 @@ internal sealed class BloomTownEditor : EditorWindow
         Group.Roads => "Road",
         Group.Buildings => "Roof",
         Group.Hooks => "Hook",
-        Group.Cases => "Equipment Case",
+        Group.Cases => "Chest Candidate",
         _ => "Landmark"
     };
 

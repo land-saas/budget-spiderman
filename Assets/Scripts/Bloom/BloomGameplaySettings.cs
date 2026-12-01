@@ -13,6 +13,7 @@ namespace Bloom
         [SerializeField] private DashMovement dash = new();
         [SerializeField] private CombatTuning combat = new();
         [SerializeField] private FuelTuning fuel = new();
+        [SerializeField] private SupplyTuning supply = new();
         [SerializeField] private BackpackTuning backpack = new();
 
         private static BloomGameplaySettings defaults;
@@ -22,6 +23,7 @@ namespace Bloom
         internal DashMovement Dash => dash ??= new DashMovement();
         internal CombatTuning Combat => combat ??= new CombatTuning();
         internal FuelTuning Fuel => fuel ??= new FuelTuning();
+        internal SupplyTuning Supply => supply ??= new SupplyTuning();
         internal BackpackTuning Backpack => backpack ??= new BackpackTuning();
 
         internal static BloomGameplaySettings Resolve(BloomGameplaySettings supplied)
@@ -145,10 +147,18 @@ namespace Bloom
             [SerializeField, Range(1, 60)] private int eliteHealth = 6;
             [SerializeField, Range(1, 200)] private int wardenHealth = 38;
 
-            [Header("Crosswind Waves")]
+            [Header("Player Level")]
+            [SerializeField, Range(4, 60)] private int startingLevelExperience = 18;
+            [SerializeField, Range(1.1f, 2f)] private float levelExperienceGrowth = 1.5f;
+            [SerializeField, Range(60, 500)] private int maximumLevelExperience = 240;
+
+            [Header("Threat and Crosswind Waves")]
+            [SerializeField, Range(4, 40), Tooltip("Enemy kills required for each new threat tier.")]
+            private int killsPerThreat = 12;
             [SerializeField, Range(.25f, 2f)] private float townSpawnIntervalMultiplier = .78f;
             [SerializeField, Range(0, 12)] private int townExtraEnemies = 4;
-            [SerializeField, Range(1f, 1.65f)] private float townWaveGrowthPerLevel = 1.20f;
+            [FormerlySerializedAs("townWaveGrowthPerLevel"), SerializeField, Range(1f, 1.65f)]
+            private float townWaveGrowthPerThreat = 1.20f;
 
             [Header("Drones")]
             [SerializeField, Range(2f, 28f)] private float droneSightRange = 16f;
@@ -201,9 +211,17 @@ namespace Bloom
             internal int RegularHealth => Mathf.Clamp(regularHealth, 1, 30);
             internal int EliteHealth => Mathf.Clamp(eliteHealth, 1, 60);
             internal int WardenHealth => Mathf.Clamp(wardenHealth, 1, 200);
+            internal int ExperienceRequired(int level)
+            {
+                int start = Mathf.Clamp(startingLevelExperience, 4, 60);
+                float growth = Bounded(levelExperienceGrowth, 1.1f, 2f);
+                int cap = Mathf.Clamp(maximumLevelExperience, 60, 500);
+                return Mathf.CeilToInt(Mathf.Min(cap, start * Mathf.Pow(growth, Mathf.Max(0, level - 1))));
+            }
+            internal int KillsPerThreat => Mathf.Clamp(killsPerThreat, 4, 40);
             internal float TownSpawnIntervalMultiplier => Bounded(townSpawnIntervalMultiplier, .25f, 2f);
             internal int TownMaximumEnemies => Mathf.Min(24, MaximumEnemies + Mathf.Clamp(townExtraEnemies, 0, 12));
-            internal float TownWaveGrowthPerLevel => Bounded(townWaveGrowthPerLevel, 1f, 1.65f);
+            internal float TownWaveGrowthPerThreat => Bounded(townWaveGrowthPerThreat, 1f, 1.65f);
             internal float DroneSightRange => Bounded(droneSightRange, 2f, 28f);
             internal float DroneAttackRange => Mathf.Min(DroneSightRange, Bounded(droneAttackRange, 1f, 24f));
             internal int DroneShotDamage => Mathf.Clamp(droneShotDamage, 1, MaxConfigurableHealth);
@@ -238,6 +256,24 @@ namespace Bloom
                 maximumHealth = Math.Min(Math.Max(legacySuitHealth, 1), 20) * PointsPerLegacyPip;
                 legacySuitHealth = 0;
             }
+        }
+
+        [Serializable]
+        internal sealed class SupplyTuning
+        {
+            [SerializeField, Range(1, 4), Tooltip("Maximum number of active town chests selected from the authored sites per run.")]
+            private int maximumTownChests = 4;
+            [SerializeField, Range(0f, 1f), Tooltip("Chance for gear instead of a repair kit in the common town chest.")]
+            private float commonChestGearChance = .15f;
+            [SerializeField, Range(0f, 1f), Tooltip("Chance for gear instead of a repair kit in the supply chest.")]
+            private float supplyChestGearChance = .45f;
+            [SerializeField, Range(0f, 1f), Tooltip("Chance for gear instead of a repair kit in a level-up airdrop.")]
+            private float airdropGearChance = .25f;
+
+            internal int MaximumTownChests => Mathf.Clamp(maximumTownChests, 1, 4);
+            internal float CommonChestGearChance => Bounded(commonChestGearChance, 0f, 1f);
+            internal float SupplyChestGearChance => Bounded(supplyChestGearChance, 0f, 1f);
+            internal float AirdropGearChance => Bounded(airdropGearChance, 0f, 1f);
         }
 
         [Serializable]

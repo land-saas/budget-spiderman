@@ -174,8 +174,7 @@ namespace Bloom
 
             DrawExperienceProgress(left, combat.Experience, combat.ExperienceToNext);
             Text("LV " + combat.Level, left, 76, 70, 24, 17, game.Theme.Accent, FontStyle.Bold);
-            Text("THREAT " + combat.Threat, left + 95, 76, 168, 24, 15, combat.Threat >= 3 ? Alarm : Dim,
-                FontStyle.Bold, TextAnchor.MiddleRight);
+            DrawThreatProgress(left + 154, combat);
             if (hasPassives) InstalledGear(left, 111f);
             DrawWeaponHud(left, handY);
 
@@ -210,7 +209,7 @@ namespace Bloom
                     BloomCue.Boss => "WARDEN INBOUND",
                     BloomCue.MiniMapUnlocked => "MINIMAP UNLOCKED",
                     BloomCue.AreaMapUnlocked => "AREA MAP UNLOCKED",
-                    _ => street ? "AIRDROP INBOUND" : "LEVEL UP"
+                    _ => game.AirdropAnnounced ? "LEVEL UP  ·  AIRDROP INBOUND" : "LEVEL UP"
                 };
                 var color = game.Announcement == BloomCue.Boss ? Alarm : game.Theme.Accent;
                 color.a = game.AnnouncementOpacity;
@@ -304,9 +303,9 @@ namespace Bloom
 
         private void DrawExperienceProgress(float left, int experience, int nextLevel)
         {
-            int count = Mathf.Clamp(nextLevel, 1, 15);
+            int count = Mathf.Clamp(nextLevel, 1, 12);
             float filled = count * Mathf.Clamp01(experience / (float)Mathf.Max(nextLevel, 1));
-            float spacing = Mathf.Min(19f, 256f / count);
+            const float spacing = 11f;
             Color empty = ExperienceColor;
             empty.a *= .24f;
             for (int i = 0; i < count; i++)
@@ -316,6 +315,19 @@ namespace Bloom
                 if (filled > i)
                     Circle(x, 67f, 6f * Mathf.Sqrt(Mathf.Clamp01(filled - i)), ExperienceColor);
             }
+        }
+
+        private void DrawThreatProgress(float left, BloomCombat combat)
+        {
+            const float gaugeWidth = 109f;
+            float pulse = Mathf.Clamp01(combat.ThreatPulse * 1.5f);
+            Color tint = Color.Lerp(Color.Lerp(Dim, Alarm, combat.ThreatSeverity), Alarm, pulse);
+            Color fill = Color.Lerp(tint, game.Theme.Text, pulse * .55f);
+            Rule(left, 65f, gaugeWidth, 4f, Color.Lerp(game.Theme.Background, Guide, .42f));
+            if (combat.ThreatProgress > 0f)
+                Rule(left, 65f, gaugeWidth * combat.ThreatProgress, 4f, fill);
+            Text("THREAT " + combat.Threat, left, 76, gaugeWidth, 24, 15, fill,
+                FontStyle.Bold, TextAnchor.MiddleRight);
         }
 
         private void DrawExperiencePops()

@@ -60,9 +60,13 @@ MonoBehaviour:
     regularHealth: 2
     eliteHealth: 6
     wardenHealth: 38
+    startingLevelExperience: 18
+    levelExperienceGrowth: 1.5
+    maximumLevelExperience: 240
+    killsPerThreat: 12
     townSpawnIntervalMultiplier: 0.78
     townExtraEnemies: 4
-    townWaveGrowthPerLevel: 1.2
+    townWaveGrowthPerThreat: 1.2
     droneSightRange: 16
     droneAttackRange: 13
     droneShotDamage: 12
@@ -96,6 +100,11 @@ MonoBehaviour:
     groundRevealRadius: 11.75
     aerialRevealRadius: 21
     pickupRadius: 1.65
+  supply:
+    maximumTownChests: 4
+    commonChestGearChance: 0.15
+    supplyChestGearChance: 0.45
+    airdropGearChance: 0.25
   backpack:
     startingColumns: 3
     rows: 3

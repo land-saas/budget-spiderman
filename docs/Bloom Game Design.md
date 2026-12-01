@@ -15,13 +15,13 @@ Crosswind is the playable map. It is a top-down pixel-art town with fixed street
 
 ### Map and extraction
 
-Crosswind has a fixed street skeleton, central junction, lake, and landmarks. The seed varies building frontages, chest positions, and chest contents. House edges accept grapples, and the player can cross roofs while airborne. Separate chests near spawn hold the first module, first bag patch, and Shotgun. Chests around town hold a second patch, a Rank II Shotgun upgrade, a Repair Kit, and any navigation tools the player still needs.
+Crosswind has a fixed street skeleton, central junction, lake, and landmarks. The seed varies building frontages, selects up to four active chest sites, and rolls some chest contents. House edges accept grapples, and the player can cross roofs while airborne. A distant chest contains the Shotgun, a navigation chest offers the next permanent map, and other finds usually contain repairs. Modules, bag patches, and weapon duplicates are rarer finds.
 
 ### Crosswind layout
 
 ```mermaid
 flowchart LR
-    Main["Main Street<br/>Spawn and early cases"] --- Foundry["Foundry Square<br/>Central streets"]
+    Main["Main Street<br/>Spawn"] --- Foundry["Foundry Square<br/>Central streets"]
     Foundry --- Water["Waterworks<br/>Eastern blocks"]
     Water --- Depot["Depot<br/>Transport and extraction"]
     Foundry --- Shore["Lakeside<br/>Southern route around the water"]
@@ -62,10 +62,11 @@ Use these numbers to reproduce the current default balance. Update the table whe
 | Enemy health | Regular 2, elite 6. Enemy health uses its own damage scale. |
 | Hammer and hook | The starting Hammer’s light strike deals 2 damage with 0.38 seconds base recovery. Its Heavy Strike deals 4 with 0.56 seconds after unlock. A hook hit deals 1. Hammer strikes add 1 damage from level 4. |
 | Shotgun | Two-handed 2×1 weapon. Five pellets across a 28° spread with a range of 6.2 world units. The center pellet deals 2 damage and each outer pellet deals 1. The default magazine holds two shells. Rank I fires every 0.75 seconds and reloads in 1.70 seconds. Rank II fires every 0.62 seconds, reloads in 1.40 seconds, and adds 1 damage per enemy hit. |
-| Experience | Kills grant XP immediately and show yellow points. Riser 1, skimmer 2, elite 3. The first level takes 3 XP, then the threshold rises by 2 per level. Each level after the first adds 5.5 percentage points of swing power. |
-| Threat | Rises with level, town progress, and every 45 seconds. Crosswind spawns outside the view and scales enemy pressure by `1.20^(level - 1)`. The default cap is 18 active enemies, with a minimum 0.55-second spawn interval. |
+| Experience | Kills grant XP immediately and show yellow points. Riser 1, skimmer 2, elite 3. Level thresholds start at 18 XP and grow by 50% per level, rounded up to whole points and capped at 240 XP per level. Each level after the first adds 5.5 percentage points of swing power. |
+| Threat | Every 12 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. The default cap is 18 active enemies, with a minimum 0.55-second spawn interval. Elites enter at tier 3. |
 | Drones | Ranged drones spot the player within 16 world units, telegraph fire within 13 units, and deal 12 HP per hit. Explosive drones rush, telegraph for 0.62 seconds, and deal 30 HP within a 2.6-unit blast radius. Houses block attacks. Player kills can drop fuel. |
-| Supply drops | Each level-up calls one parachute drop onto nearby walkable ground. Opening and collecting are separate interactions. Drops supply equipment or repairs. |
+| Equipment chests | Up to four per run. The common chest has a 15% base chance for gear and the supply chest has a 45% base chance. The remaining outcomes are repair kits. |
+| Supply drops | A level-up calls a parachute drop onto nearby walkable ground if no earlier drop is unclaimed. The base gear chance is 25%. Opening and collecting are separate interactions. |
 | Fuel | Each enemy kill has a 5% chance to drop one unit. Pick it up on the ground. Extraction takes ten units, averaging about 200 kills if every drop is recovered. |
 
 ### Backpack and equipment
@@ -77,7 +78,7 @@ The starting 3×3 copper grid holds shaped parts. The player has two hands. The 
 | Reel | 2×2 | +12% swing power per rank, +6 percentage points when linked |
 | Coil | Three-cell L | +15% melee rate per rank, +7 percentage points when linked |
 | Capacitor | 3×1 | −12% dash cooldown per rank, a further −6 percentage points when linked |
-| Shotgun | 2×1 | Occupies both hands while packed by default. A chest farther into town provides its duplicate for Rank II. Changing the hand cost to one in Unity allows it to share the loadout with the Hammer. |
+| Shotgun | 2×1 | Occupies both hands while packed by default. Rare supply loot can contain its duplicate for Rank II. Changing the hand cost to one in Unity allows it to share the loadout with the Hammer. |
 | Bag patch | Three-cell L | Lift from the stash, rotate and attach to an empty edge. Each adds three usable slots. Attached patches stay in place for the trip. |
 
 The default expansion limit is two patches. You can carry one pending patch at a time. Patches can attach above, below, or beside the current grid. The default bounds can reach 5×5 while the number of usable cells depends on the actual attached shapes. Empty corners of the grid are unavailable for packing.
@@ -88,9 +89,9 @@ The default expansion limit is two patches. You can carry one pending patch at a
 | --- | --- | --- |
 | Fuel | Enemy kills are the source. Move through the gold drop to collect it. | Gates the transport at ten and resets each run. |
 | Equipment | Open a discovered case and interact again to claim its contents. | Consumes space while packed. Modules, ranks, bag patches, and repair kits reset on a new run. |
-| XP, level, threat | Enemy kills and progress through Crosswind. | Reset on a new run. |
+| XP, level, threat | Enemy kills award XP for player levels and count toward kill-based threat tiers. | Reset on a new run. |
 | Suit HP | Full at run start. Level-ups and repair kits restore health. | Spending a kit consumes one from the utility slot. |
-| Navigation unlocks | Find the Minimap and Area Map in cases. | Persist between runs. The maps show Crosswind and discovered resources. |
+| Navigation unlocks | The navigation chest offers the Minimap first and the Area Map on a later run. | Persist between runs. The maps show Crosswind and discovered resources. |
 | Heavy Strike | Collect ten fuel and extract successfully. | Persists between runs and can be selected from the title screen. |
 
 The current build uses cases for item progression and enemy drops for extraction. Permanent unlocks and sound preference are stored locally. Shops, currency, crafting, saved mid-run progress, and multiple save slots are outside the current build scope.
@@ -100,8 +101,9 @@ The current build uses cases for item progression and enemy drops for extraction
 | What to edit | Entry point | What to verify after editing |
 | --- | --- | --- |
 | Playable scene | **Bloom → Open Game Scene**, then **Play** | Start screen, spawn, case prompts, navigation, and end screen |
-| Crosswind | **Bloom → Edit Town Layout** | Move chest positions in Scene view. The starting loot pool shuffles among the first, second, and sixth authored sites. Run **Bloom → Validate Town Layout** after edits. |
+| Crosswind | **Bloom → Edit Town Layout** | Move candidate chest sites in Scene view. Verify their spacing and routes. Run **Bloom → Validate Town Layout** after edits. |
 | Movement and combat balance | **Bloom → Edit Gameplay Settings** | Grapple reach, swing release, dash cooldown, enemy HP, incoming damage, and recovery |
+| Progression and loot | **Bloom → Edit Gameplay Settings → Combat / Supply** | XP thresholds, kills per threat tier, wave pacing, chest cap, and gear odds |
 | Fuel economy | **Bloom → Edit Gameplay Settings → Fuel** | Enemy drop chance and extraction quota |
 | Backpack | **Bloom → Edit Gameplay Settings → Backpack** | Starter grid, module dimensions, Shotgun hand cost, patch limits, rotated placement, overlap, and edge links |
 | Art and UI | **Bloom → Edit Theme** | Backpack palette, weapon sprites, Shotgun muzzle frames, item sprites, fuel markers, fonts, and enemy sprites |

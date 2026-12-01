@@ -77,15 +77,13 @@ namespace Bloom
         public Vector2[] CustomAnchors = Array.Empty<Vector2>();
 
         [Header("Equipment cases")]
+        [Tooltip("Candidate chest locations. The run seed selects the active cases using the gameplay supply settings.")]
         public LootSite[] SupplySites = DefaultSupplySites();
-        [Tooltip("Vary the positions of equipment cases by run seed.")]
+        [Tooltip("Vary candidate chest positions by run seed.")]
         public bool JitterLoot = true;
 
         internal const float DefaultWidth = 80f;
         internal const float DefaultHeight = 68f;
-        internal const int ShotgunSupplyIndex = 5;
-        internal const int PatchUpgradeSupplyIndex = 6;
-        internal const int ShotgunUpgradeSupplyIndex = 7;
         internal static readonly Vector2 DefaultSpawn = new Vector2(-8.1f, 37f);
         internal static readonly Vector2 DefaultExit = new Vector2(32.65f, 26f);
 

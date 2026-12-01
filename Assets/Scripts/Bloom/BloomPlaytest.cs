@@ -90,18 +90,17 @@ namespace Bloom
             yield return Capture("Bloom-top-down-enemy.png", playerZoom: 5.4f);
 
             var firstHooks = (Vector2[])arena.Anchors.Clone();
-            var firstSupplies = (Vector2[])arena.SupplySites.Clone();
+            var firstSupplies = ReadCasePositions();
             var firstContents = ReadCaseContents();
             var mainRoad = arena.Street.Roads[0].Points;
             Vector2 firstExit = arena.Exit;
             game.StartRun(swingSeed + 1);
             Check(game.Stop == BloomStopKind.Town && SameLayout(mainRoad, arena.Street.Roads[0].Points)
-                && !SameLayout(firstSupplies, arena.SupplySites),
+                && !SameLayout(firstSupplies, ReadCasePositions()),
                 "A fresh seed changes case positions while preserving the street layout");
-            Check(!SameLayout(firstContents, ReadCaseContents()), "A fresh seed changes which items the chests contain");
             yield return null;
             game.StartRun(swingSeed);
-            Check(SameLayout(firstSupplies, arena.SupplySites) && SameLayout(firstHooks, arena.Anchors) && firstExit == arena.Exit,
+            Check(SameLayout(firstSupplies, ReadCasePositions()) && SameLayout(firstHooks, arena.Anchors) && firstExit == arena.Exit,
                 "The same seed recreates case positions, roof hooks and transport position");
             Check(SameLayout(firstContents, ReadCaseContents()), "Repeating a seed reproduces the chest contents in each location");
             Check(arena.Anchors.Length > 0 && arena.Anchors.Length == arena.Street.Buildings.Length &&
@@ -109,6 +108,7 @@ namespace Bloom
                 "The opening town has a walkable spawn and an editor guide for each house");
             Check(game.transform.Find("Bloom World/Town airspace/Grapple points") == null,
                 "Crosswind house edges have no visible grapple dots during play");
+            CheckChestScarcity(swingSeed);
 
             yield return CheckAutomaticHammer(swingSeed);
             yield return CheckSwingCombat(swingSeed);
@@ -121,7 +121,7 @@ namespace Bloom
             CheckStreetMomentum(swingSeed);
             yield return CheckFuelDrops(swingSeed);
             yield return CheckLevelAirdrop(swingSeed);
-            CheckTownWaveScaling(swingSeed);
+            yield return CheckTownWaveScaling(swingSeed);
 
             bool navigable = true;
             foreach (BloomStopKind kind in Enum.GetValues(typeof(BloomStopKind)))
@@ -243,13 +243,13 @@ namespace Bloom
 
             game.StartRun(37185);
             Check(game.Fuel.Count == 0 && combat.Fuel == 0, "A different seed also starts with no fuel on the ground");
-            int lootCase = Array.FindIndex(ReadCaseContents(), item => item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor);
-            Check(lootCase >= 0, "Crosswind always offers a combat module among its randomized chest contents");
-            if (lootCase < 0) yield break;
-            BloomItem firstPart = game.Gear.ItemAt(lootCase);
-            var loot = arena.SupplySites[lootCase];
-            player.EnterStop(loot, hitPoints, arena.Floor, streetMap: true);
-            for (int i = 0; i < 52; i++) Step(0, loot);
+            const BloomItem firstPart = BloomItem.Reel;
+            game.Gear.BuildTestCases(firstPart);
+            var loot = game.Gear.PositionAt(0);
+            Vector2 observation = ChestObservationPoint(loot);
+            Vector2 chestAim = observation + (observation - loot).normalized;
+            player.EnterStop(observation, hitPoints, arena.Floor, streetMap: true);
+            for (int i = 0; i < 52; i++) Step(0, chestAim);
             Check(game.Gear.NearbyAction == "OPEN CASE" && game.Gear.EquipmentCount == 0,
                 "A sealed equipment case can be reached in town");
             game.UpdateCamera(0f);
@@ -262,8 +262,8 @@ namespace Bloom
                 SpriteIsVisible(closedCase) && !SpriteIsVisible(openCase) && !VisibleItemSprite(firstPart),
                 "The authored chest renders its closed pixel sprite and hides the open sprite and reward");
             yield return Capture("Bloom-case-closed.png", playerZoom: 2.35f);
-            Step(0, loot, interact: true);
-            for (int i = 0; i < 28; i++) Step(0, loot);
+            Step(0, chestAim, interact: true);
+            for (int i = 0; i < 28; i++) Step(0, chestAim);
             Check(game.Gear.OpenedCount == 1 && game.Gear.UsedCount == 0 && game.Gear.EquipmentCount == 0
                 && game.Gear.NearbyAction != "OPEN CASE", "One interaction opens the case and reveals the equipment");
             CheckItemSprites(firstPart);
@@ -271,7 +271,7 @@ namespace Bloom
                 "Opening the authored chest swaps the closed sprite for the matching open sprite");
             CheckMeshArt("Town equipment uses sprites while fuel and other placeholders retain their meshes");
             yield return Capture("Bloom-case-open.png", playerZoom: 2.35f);
-            Step(0, loot, interact: true);
+            Step(0, chestAim, interact: true);
             Check(game.Gear.EquipmentCount == 1 && game.Gear.UsedCount == 1 &&
                 (game.Gear.SwingBonus > 0 || game.Gear.MeleeRateMultiplier > 1 || game.Gear.DashMultiplier < 1),
                 "A second interaction packs the item and applies its effect");
@@ -281,7 +281,7 @@ namespace Bloom
             player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
             Step(0, arena.Exit, interact: true);
             Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
-            yield return CheckInventory(firstPart, BloomRoute.CrosswindSeed(game.RunSeed));
+            yield return CheckInventory(firstPart);
 
             int previousTripSeed = game.RunSeed;
             for (int i = 0; i < 7 && game.State == BloomGame.Phase.Playing; i++)
@@ -400,12 +400,14 @@ namespace Bloom
             Vector2 origin = player.Position;
             int authoredCases = gear.Count;
 
-            DefeatRisersForExperience(2);
-            Check(combat.Level == 1 && gear.AirdropCount == 0 && !gear.LatestAirdropPosition.HasValue && !gear.LatestAirdropLanded,
+            Check(combat.ExperienceToNext == 18, "A fresh run requires eighteen enemy XP for level two");
+            DefeatRisersForExperience(17);
+            Check(combat.Level == 1 && combat.Experience == 17 && gear.AirdropCount == 0 &&
+                !gear.LatestAirdropPosition.HasValue && !gear.LatestAirdropLanded,
                 "Enemy XP below the level threshold calls no airdrop");
             DefeatRisersForExperience(1);
             Vector2? landing = gear.LatestAirdropPosition;
-            Check(combat.Level == 2 && gear.AirdropCount == 1 && landing.HasValue &&
+            Check(combat.Level == 2 && combat.ExperienceToNext == 27 && gear.AirdropCount == 1 && landing.HasValue &&
                 !gear.LatestAirdropLanded && gear.Count == authoredCases,
                 "Earned level two calls exactly one descending crate without replacing any authored cases");
             if (landing is not Vector2 site) yield break;
@@ -446,10 +448,10 @@ namespace Bloom
 
             int openedBefore = gear.OpenedCount;
             int usedBefore = gear.UsedCount;
-            int itemsBefore = gear.EquipmentCount + gear.RepairKits;
+            int itemsBefore = SupplyRewardCount();
             StepStreet(Vector2.zero, site, interact: true);
             Check(gear.OpenedCount == openedBefore + 1 && gear.UsedCount == usedBefore &&
-                gear.EquipmentCount + gear.RepairKits == itemsBefore,
+                SupplyRewardCount() == itemsBefore,
                 "The first interact opens the landed crate without equipping its contents");
             for (int i = 0; i < 20; i++) StepStreet(Vector2.zero, site);
             game.UpdateCamera(0f);
@@ -460,14 +462,18 @@ namespace Bloom
             Check(reward != null && reward.bounds.min.y > crate.bounds.max.y + .04f,
                 "The revealed loot is visibly separated above the open crate");
             yield return Capture("Bloom-airdrop-open.png", playerZoom: 4.4f);
+            DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
+            Check(combat.Level == 3 && combat.ExperienceToNext == 41 && gear.AirdropCount == 1 &&
+                gear.LatestAirdropLanded && gear.LatestAirdropPosition == landing,
+                "Leveling again keeps only the unclaimed crate and rounds the next XP threshold up");
             StepStreet(Vector2.zero, site, interact: true);
             game.UpdateCamera(0f);
-            Check(gear.UsedCount == usedBefore + 1 && gear.EquipmentCount + gear.RepairKits == itemsBefore + 1,
-                "The second interact claims the airdrop as ordinary equipment or a repair kit");
+            Check(gear.UsedCount == usedBefore + 1 && SupplyRewardCount() == itemsBefore + 1,
+                "The second interact adds the airdrop reward to the inventory");
 
             DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
-            Check(combat.Level == 3 && gear.AirdropCount == 2 && !gear.LatestAirdropLanded,
-                "Reaching the next level calls one additional crate");
+            Check(combat.Level == 4 && gear.AirdropCount == 2 && !gear.LatestAirdropLanded,
+                "A later level calls a new crate after the first is claimed");
             game.StartRun(seed);
             Check(gear.AirdropCount == 0 && !gear.LatestAirdropPosition.HasValue && !gear.LatestAirdropLanded &&
                 AirdropSprite("Airdrop Crate") == null,
@@ -484,56 +490,86 @@ namespace Bloom
             }
         }
 
-        private void CheckTownWaveScaling(int seed)
+        private int SupplyRewardCount()
+        {
+            var gear = game.Gear;
+            return gear.RepairKits + gear.Pouches + gear.OwnedRank(BloomItem.Reel) + gear.OwnedRank(BloomItem.Coil) +
+                gear.OwnedRank(BloomItem.Capacitor) + gear.OwnedRank(BloomItem.Shotgun);
+        }
+
+        private IEnumerator CheckTownWaveScaling(int seed)
         {
             game.StartRun(seed);
             var combat = game.Combat;
-            int levelOneLimit = combat.ActiveEnemyLimitForTest;
-            float levelOneInterval = combat.NextSpawnIntervalForTest;
-            DefeatRisersForExperience(combat.ExperienceToNext);
-            int levelTwoLimit = combat.ActiveEnemyLimitForTest;
-            float levelTwoInterval = combat.NextSpawnIntervalForTest;
-            DefeatRisersForExperience(combat.ExperienceToNext);
-            int levelThreeLimit = combat.ActiveEnemyLimitForTest;
-            float levelThreeInterval = combat.NextSpawnIntervalForTest;
-            // Divide out the base threat interval to isolate the additional per-level multiplier.
-            float normalizedOne = levelOneInterval / (3.23f - .24f);
-            float normalizedTwo = levelTwoInterval / (3.23f - .48f);
-            float normalizedThree = levelThreeInterval / (3.23f - .72f);
-            Check(levelOneLimit == 7 && levelTwoLimit == 10 && levelThreeLimit == 15 &&
+            int threatOneLimit = combat.ActiveEnemyLimitForTest;
+            float threatOneInterval = combat.NextSpawnIntervalForTest;
+            DefeatRisersForExperience(11);
+            Check(combat.Threat == 1, "Eleven kills leave Crosswind at the starting threat");
+            DefeatRisersForExperience(1);
+            int threatTwoLimit = combat.ActiveEnemyLimitForTest;
+            float threatTwoInterval = combat.NextSpawnIntervalForTest;
+            Check(combat.Kills == 12 && combat.Level == 1 && combat.Threat == 2,
+                "Twelve kills advance threat independently of XP level");
+            yield return Capture("Bloom-threat-two.png");
+            DefeatRisersForExperience(6);
+            Check(combat.Level == 2 && combat.Threat == 2,
+                "An XP level-up between kill milestones does not raise threat");
+            DefeatRisersForExperience(6);
+            int threatThreeLimit = combat.ActiveEnemyLimitForTest;
+            float threatThreeInterval = combat.NextSpawnIntervalForTest;
+            // Divide out the base threat interval to isolate the additional per-tier multiplier.
+            float normalizedOne = threatOneInterval / (3.23f - .24f);
+            float normalizedTwo = threatTwoInterval / (3.23f - .48f);
+            float normalizedThree = threatThreeInterval / (3.23f - .72f);
+            Check(combat.Kills == 24 && combat.Threat == 3 && threatOneLimit == 7 && threatTwoLimit == 10 && threatThreeLimit == 15 &&
                 Mathf.Abs(normalizedOne / normalizedTwo - 1.2f) < .002f &&
                 Mathf.Abs(normalizedTwo / normalizedThree - 1.2f) < .002f,
-                "Crosswind waves compound the 20 percent per-level growth in both cadence and active count");
+                "Crosswind waves compound the 20 percent per-threat growth in cadence and active count");
 
-            for (int level = 3; level < 7; level++) DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
-            Check(combat.Level == 7 && combat.ActiveEnemyLimitForTest == 18 && Mathf.Abs(combat.NextSpawnIntervalForTest - .55f) < .001f,
-                "High-level Crosswind waves respect the configured enemy cap and minimum spawn interval");
+            DefeatRisersForExperience(84 - combat.Kills);
+            Check(combat.Threat == 8 && combat.ActiveEnemyLimitForTest == 18 && Mathf.Abs(combat.NextSpawnIntervalForTest - .55f) < .001f,
+                "High-threat waves respect the tier and active-enemy caps and minimum spawn interval");
 
-            float actualOne = MeasureFirstWaveInterval(seed, 1);
-            float actualThree = MeasureFirstWaveInterval(seed, 3);
-            Check(Mathf.Abs(actualOne - levelOneInterval) < .05f && Mathf.Abs(actualThree - levelThreeInterval) < .05f &&
-                actualThree < actualOne,
-                "Actual offscreen spawns arrive faster after leveling, matching the scheduled intervals");
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var player = game.Player;
+            int exitArea = arena.AreaAt(arena.Exit.x);
+            game.View.orthographicSize = 100f;
+            player.EnterStop(arena.Exit, player.MaxHealth, arena.Floor, streetMap: true);
+            player.SetTestStreetInput(Vector2.zero, arena.Exit + Vector2.right, false);
+            for (int second = 0; second < 48; second++) game.StepRun(1f);
+            Check(game.Elapsed == 48f && exitArea != arena.AreaAt(arena.Spawn.x) && arena.AreaAt(player.Position.x) == exitArea &&
+                combat.EnemyCount == 0 && combat.Kills == 0 && combat.Threat == 1,
+                "Exploring another district and waiting 48 seconds without kills leaves threat unchanged");
+
+            var first = MeasureFirstWaveInterval(seed, 0);
+            var third = MeasureFirstWaveInterval(seed, 24);
+            Check(Mathf.Abs(first.Interval - threatOneInterval) < .05f && Mathf.Abs(third.Interval - threatThreeInterval) < .05f &&
+                third.Interval < first.Interval,
+                "Actual offscreen spawns arrive faster at higher threat, matching the scheduled intervals");
+            Check(!first.EliteFirst && third.EliteFirst, "The first wave at threat three guarantees an elite");
         }
 
-        private float MeasureFirstWaveInterval(int seed, int level)
+        private (float Interval, bool EliteFirst) MeasureFirstWaveInterval(int seed, int kills)
         {
             game.StartRun(seed);
             var combat = game.Combat;
             var player = game.Player;
-            for (int reached = 1; reached < level; reached++) DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
+            DefeatRisersForExperience(kills);
+            game.Fuel.Reset(game.Arena.Seed);
             float firstSpawn = -1f;
-            float interval = float.PositiveInfinity;
+            bool eliteFirst = false;
             for (int i = 0; i < 1000; i++)
             {
                 StepStreet(Vector2.zero, player.Position + Vector2.right);
-                if (firstSpawn < 0f && combat.EnemyCount == 1) firstSpawn = game.Elapsed;
-                if (firstSpawn < 0f || combat.EnemyCount < 2) continue;
-
-                interval = game.Elapsed - firstSpawn;
-                break;
+                if (firstSpawn < 0f && combat.EnemyCount == 1)
+                {
+                    firstSpawn = game.Elapsed;
+                    eliteFirst = combat.EliteCount == 1;
+                }
+                if (firstSpawn >= 0f && combat.EnemyCount >= 2) return (game.Elapsed - firstSpawn, eliteFirst);
             }
-            return interval;
+            return (float.PositiveInfinity, eliteFirst);
         }
 
         private SpriteRenderer AirdropSprite(string name)
@@ -1393,12 +1429,13 @@ namespace Bloom
             var player = game.Player;
             var gear = game.Gear;
             var combat = game.Combat;
+            gear.BuildTestCases(BloomItem.Shotgun, BloomItem.Shotgun);
             int index = FindGearCase(BloomItem.Shotgun);
             Check(index >= 0 && gear.MainHand == BloomItem.Hammer && gear.OffHand == null,
                 "Crosswind starts with a main-hand hammer and an empty off hand");
             if (index < 0) yield break;
 
-            Vector2 site = arena.SupplySites[index];
+            Vector2 site = gear.PositionAt(index);
             player.EnterStop(site, player.MaxHealth, arena.Floor, streetMap: true);
             OpenAndUse(site);
             Check(gear.OwnedRank(BloomItem.Shotgun) == 1 && gear.MainHand == BloomItem.Hammer && gear.OffHand == null,
@@ -1521,7 +1558,7 @@ namespace Bloom
             Check(upgrade >= 0, "Crosswind has a separate case for the shotgun upgrade");
             if (upgrade < 0) yield break;
 
-            Vector2 upgradeSite = arena.SupplySites[upgrade];
+            Vector2 upgradeSite = gear.PositionAt(upgrade);
             player.EnterStop(upgradeSite, player.Health, arena.Floor, streetMap: true);
             OpenAndUse(upgradeSite);
             Check(gear.OwnedRank(BloomItem.Shotgun) == 2 && gear.HasHammer,
@@ -2005,56 +2042,45 @@ namespace Bloom
                 "Drops from kills over a roof move to walkable ground");
         }
 
-        private IEnumerator CheckInventory(BloomItem firstPart, int lootSeed)
+        private IEnumerator CheckInventory(BloomItem firstPart)
         {
             var arena = game.Arena;
             var gear = game.Gear;
             var player = game.Player;
             var parts = new[] { BloomItem.Reel, BloomItem.Coil, BloomItem.Capacitor };
-            var partSeeds = new int[parts.Length];
             Check(gear.BackpackWidth == 3 && gear.BackpackHeight == 3 &&
                 gear.TryGetPlacement(firstPart, out _, out _), "A new backpack has a three-by-three gear grid");
 
-            gear.BeginStop(lootSeed);
-            OpenGearCase(FindGearCase(firstPart));
+            gear.BuildTestCases(firstPart);
+            OpenGearCase(0);
             Check(gear.EquipmentCount == 1 && gear.OwnedRank(firstPart) == 2 &&
                 gear.TryGetPlacement(firstPart, out _, out _), "A duplicate upgrades a packed part without occupying more cells");
-            gear.BeginStop(lootSeed);
-            OpenGearCase(FindGearCase(firstPart));
+            gear.BuildTestCases(firstPart);
+            OpenGearCase(0);
             Check(gear.OwnedRank(firstPart) == 2 && gear.UsedCount == 0,
                 "A rank II part leaves further duplicates in their cases");
 
             gear.TryGetPlacement(firstPart, out Vector2Int initialPosition, out int initialRotation);
-            for (int i = 1; i <= 25 && !Array.TrueForAll(parts, item => gear.OwnedRank(item) > 0); i++)
-            {
-                gear.BeginStop(lootSeed + i);
-                for (int part = 0; part < parts.Length; part++)
-                {
-                    BloomItem item = parts[part];
-                    if (gear.OwnedRank(item) > 0) continue;
-                    OpenGearCase(FindGearCase(item));
-                    if (gear.OwnedRank(item) > 0) partSeeds[part] = lootSeed + i;
-                }
-            }
+            gear.BuildTestCases(parts);
+            foreach (BloomItem part in parts)
+                if (gear.OwnedRank(part) == 0) OpenGearCase(FindGearCase(part));
             int stashedIndex = Array.FindIndex(parts, item => gear.OwnedRank(item) > 0 && !gear.IsEquipped(item));
             Check(Array.TrueForAll(parts, item => gear.OwnedRank(item) > 0) && stashedIndex >= 0 &&
                 gear.TryGetPlacement(firstPart, out Vector2Int packedPosition, out int packedRotation) &&
                 packedPosition == initialPosition && packedRotation == initialRotation,
                 "Parts that do not fit are stashed without moving existing gear");
-            if (stashedIndex < 0 || partSeeds[stashedIndex] == 0) yield break;
+            if (stashedIndex < 0) yield break;
 
             BloomItem stashedPart = parts[stashedIndex];
-            gear.BeginStop(partSeeds[stashedIndex]);
-            OpenGearCase(FindGearCase(stashedPart));
+            gear.BuildTestCases(stashedPart);
+            OpenGearCase(0);
             Check(gear.OwnedRank(stashedPart) == 2 && !gear.IsEquipped(stashedPart),
                 "A duplicate merges into a stashed part and preserves its status");
 
             for (int i = 1; i <= 4; i++)
             {
-                gear.BeginStop(lootSeed);
-                int repair = FindGearCase(BloomItem.Repair);
-                if (repair < 0) break;
-                OpenGearCase(repair);
+                gear.BuildTestCases(BloomItem.Repair);
+                OpenGearCase(0);
                 if (i == 1)
                     Check(gear.RepairKits == 1 && player.Health == player.MaxHealth && !gear.CanUseRepair,
                         "A repair case adds a kit even when the suit is full");
@@ -2135,6 +2161,7 @@ namespace Bloom
             yield return Capture("Bloom-inventory.png");
             game.CloseInventory();
 
+            gear.BuildTestCases(BloomItem.Pouch, BloomItem.Pouch);
             yield return CheckBackpackPouch();
         }
 
@@ -2147,7 +2174,7 @@ namespace Bloom
             Check(pouch >= 0 && arena.IsStreetMap, "A randomized Crosswind chest offers the first bag patch");
             if (pouch < 0 || !arena.IsStreetMap) yield break;
 
-            Vector2 position = arena.SupplySites[pouch];
+            Vector2 position = gear.PositionAt(pouch);
             player.EnterStop(position, player.Health, arena.Floor, streetMap: true);
             OpenAndUse(position);
             bool capacitorPacked = gear.TryGetPlacement(BloomItem.Capacitor, out Vector2Int capacitorCell,
@@ -2212,7 +2239,7 @@ namespace Bloom
             Check(second >= 0, "Crosswind has a second bag patch case");
             if (second < 0) yield break;
 
-            position = arena.SupplySites[second];
+            position = gear.PositionAt(second);
             player.EnterStop(position, player.Health, arena.Floor, streetMap: true);
             OpenAndUse(position);
             game.OpenInventory();
@@ -2239,29 +2266,26 @@ namespace Bloom
                 "A new pilot has neither map tool and cannot open the area map");
             if (game.State != BloomGame.Phase.Playing) yield break;
 
-            int miniMapCase = FindGearCase(BloomItem.MiniMap);
-            int areaMapCase = FindGearCase(BloomItem.AreaMap);
-            Check(miniMapCase >= 0 && areaMapCase >= 0 && miniMapCase != areaMapCase,
-                "Crosswind has separate cases for both map tools");
-            Check(Array.Exists(ReadCaseContents(), item => item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor) &&
-                FindGearCase(BloomItem.Repair) >= 0, "The randomized map tools still leave a combat part and repair in Crosswind");
-            if (miniMapCase < 0 || areaMapCase < 0) yield break;
-
-            var caseIndices = new[] { miniMapCase, areaMapCase };
-            for (int i = 0; i < caseIndices.Length; i++)
+            for (int i = 0; i < 2; i++)
             {
-                int index = caseIndices[i];
                 bool isMiniMap = i == 0;
+                if (!isMiniMap) game.StartRun(seed + 1);
+                BloomItem expected = isMiniMap ? BloomItem.MiniMap : BloomItem.AreaMap;
+                BloomItem other = isMiniMap ? BloomItem.AreaMap : BloomItem.MiniMap;
                 string tool = isMiniMap ? "minimap" : "area map";
-                Vector2 position = arena.SupplySites[index];
+                int index = FindGearCase(expected);
+                Check(index >= 0 && FindGearCase(other) < 0, $"A fresh Crosswind run offers only the next map tool, the {tool}");
+                if (index < 0) yield break;
+
+                Vector2 position = gear.PositionAt(index);
                 player.EnterStop(position, player.Health, arena.Floor, streetMap: true);
                 StepStreet(Vector2.zero, position, interact: true);
-                Check(gear.OpenedCount == i + 1 && gear.UsedCount == i && !gear.HasAreaMap &&
+                Check(gear.OpenedCount == 1 && gear.UsedCount == 0 && !gear.HasAreaMap &&
                     gear.HasMiniMap == !isMiniMap, $"Opening the {tool} case reveals the tool without granting it");
 
                 StepStreet(Vector2.zero, position);
                 StepStreet(Vector2.zero, position, interact: true);
-                Check(gear.HasMiniMap && gear.HasAreaMap == !isMiniMap && gear.UsedCount == i + 1 &&
+                Check(gear.HasMiniMap && gear.HasAreaMap == !isMiniMap && gear.UsedCount == 1 &&
                     !gear.PositionAt(index, discoveredOnly: false).HasValue && gear.EquipmentCount == 0,
                     $"A second interaction unlocks the {tool} without using an equipment slot");
 
@@ -2299,9 +2323,10 @@ namespace Bloom
                 game.Resume();
             }
 
-            game.StartRun(seed + 1);
-            Check(gear.HasMiniMap && gear.HasAreaMap && gear.EquipmentCount == 0,
-                "Both map tools remain unlocked on a new trip");
+            game.StartRun(seed + 2);
+            Check(gear.HasMiniMap && gear.HasAreaMap && gear.EquipmentCount == 0 &&
+                FindGearCase(BloomItem.MiniMap) < 0 && FindGearCase(BloomItem.AreaMap) < 0,
+                "Both map tools stay unlocked and do not consume a chest on the next trip");
             game.OpenMap();
             Check(game.State == BloomGame.Phase.Map, "A new trip can open the area map without finding it again");
             game.CloseMap();
@@ -2324,6 +2349,45 @@ namespace Bloom
             return contents;
         }
 
+        private Vector2[] ReadCasePositions()
+        {
+            var positions = new Vector2[game.Gear.Count];
+            for (int i = 0; i < positions.Length; i++) positions[i] = game.Gear.PositionAt(i);
+            return positions;
+        }
+
+        private void CheckChestScarcity(int seed)
+        {
+            var layouts = new HashSet<string>();
+            bool allWalkable = true;
+            bool allSparse = true;
+            bool someGear = false, someWithoutGear = false;
+            for (int run = 0; run < 16; run++)
+            {
+                game.StartRun(seed + run);
+                var contents = ReadCaseContents();
+                var positions = ReadCasePositions();
+                layouts.Add(string.Join(",", contents));
+                int commonGear = 0;
+                int shotguns = 0;
+                int navigation = 0;
+                foreach (BloomItem item in contents)
+                {
+                    if (item is BloomItem.Reel or BloomItem.Coil or BloomItem.Capacitor) commonGear++;
+                    if (item == BloomItem.Shotgun) shotguns++;
+                    if (item is BloomItem.MiniMap or BloomItem.AreaMap) navigation++;
+                }
+                allSparse &= contents.Length == 4 && shotguns == 1 && navigation == 1 && commonGear <= 2;
+                someGear |= commonGear > 0;
+                someWithoutGear |= commonGear == 0;
+                allWalkable &= new HashSet<Vector2>(positions).Count == positions.Length &&
+                    Array.TrueForAll(positions, site => game.Arena.Street.Walkable(site, BloomPlayer.Radius));
+            }
+            Check(allWalkable && allSparse, "Default Crosswind runs offer four distinct walkable chests with one weapon and one map tool");
+            Check(layouts.Count > 1 && someGear && someWithoutGear,
+                "Seeded chest contents vary and passive modules are possible without being guaranteed");
+        }
+
         private int FindGearCase(BloomItem item, int excluded = -1)
         {
             int nearest = -1;
@@ -2332,7 +2396,7 @@ namespace Bloom
             for (int i = 0; i < game.Gear.Count; i++)
             {
                 if (i == excluded || game.Gear.ItemAt(i) != item) continue;
-                float distance = (game.Arena.SupplySites[i] - spawn).sqrMagnitude;
+                float distance = (game.Gear.PositionAt(i) - spawn).sqrMagnitude;
                 if (distance >= bestDistance) continue;
 
                 nearest = i;
@@ -2344,7 +2408,7 @@ namespace Bloom
         private void OpenGearCase(int index)
         {
             if (index < 0) return;
-            Vector2 site = game.Arena.SupplySites[index];
+            Vector2 site = game.Gear.PositionAt(index);
             game.Player.EnterStop(site, game.Player.MaxHealth, game.Arena.Floor, streetMap: true);
             OpenAndUse(site);
         }
@@ -2354,7 +2418,7 @@ namespace Bloom
             int shotgunCase = FindGearCase(BloomItem.Shotgun);
             if (shotgunCase < 0) return false;
 
-            Vector2 site = game.Arena.SupplySites[shotgunCase];
+            Vector2 site = game.Gear.PositionAt(shotgunCase);
             game.Player.EnterStop(site, game.Player.MaxHealth, game.Arena.Floor, streetMap: true);
             OpenAndUse(site);
             game.OpenInventory();
@@ -2418,7 +2482,8 @@ namespace Bloom
                 if (sprite.name == "Crosswind pixel map" ||
                     IsEquipmentCaseSprite(sprite) ||
                     (sprite.transform.parent?.name == "Airdrop" && sprite.transform.parent.parent?.name == "Airdrops" &&
-                        sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or "Repair Kit") ||
+                        sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or
+                            "Repair Kit" or "Bag patch" or "Shotgun") ||
                     (sprite.name == "Drone Sprite" && sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone") ||
                     (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Shotgun" or "Shotgun Muzzle Flash")) continue;
                 bool regularEnemy = false;
@@ -2476,6 +2541,19 @@ namespace Bloom
                         (Vector2)candidate.localPosition == position) return candidate;
             }
             return null;
+        }
+
+        private Vector2 ChestObservationPoint(Vector2 chest)
+        {
+            var street = game.Arena.Street;
+            for (float distance = 1.3f; distance >= .8f; distance -= .15f)
+            {
+                Vector2 left = chest + Vector2.left * distance;
+                if (street.Walkable(left, BloomPlayer.Radius) && street.ClearPath(left, chest)) return left;
+                Vector2 right = chest + Vector2.right * distance;
+                if (street.Walkable(right, BloomPlayer.Radius) && street.ClearPath(right, chest)) return right;
+            }
+            return chest;
         }
 
         private bool IsEquipmentCaseSprite(SpriteRenderer renderer)

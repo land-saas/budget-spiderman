@@ -93,6 +93,7 @@ namespace Bloom
         internal Camera View => view;
         internal bool HasAnnouncement => announcementTime > 0f;
         internal BloomCue Announcement => announcement;
+        internal bool AirdropAnnounced { get; private set; }
         internal float AnnouncementOpacity => Mathf.Clamp01(announcementTime * 2.5f);
         internal bool DriveTest { get; set; }
 
@@ -525,11 +526,11 @@ namespace Bloom
                 if (action != BloomCaseAction.None)
                 {
                     boardInput = 0f;
-                    if (action == BloomCaseAction.Opened)
+                    if (action is BloomCaseAction.Opened or BloomCaseAction.Dismissed)
                         sound.Play(BloomCue.Case);
                     else if (action == BloomCaseAction.Unlocked)
                         OnCue(hadAreaMap || !Gear.HasAreaMap ? BloomCue.MiniMapUnlocked : BloomCue.AreaMapUnlocked);
-                    else
+                    else if (action == BloomCaseAction.Used)
                     {
                         ApplyRunBonuses();
                         sound.Play(BloomCue.Level);
@@ -586,7 +587,7 @@ namespace Bloom
             if (cue == BloomCue.Level)
             {
                 ApplyRunBonuses();
-                if (State == Phase.Playing && Arena.IsStreetMap) Gear.CallAirdrop(Combat.Level);
+                AirdropAnnounced = State == Phase.Playing && Arena.IsStreetMap && Gear.CallAirdrop(Combat.Level);
             }
         }
 

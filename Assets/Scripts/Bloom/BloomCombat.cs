@@ -19,6 +19,8 @@ namespace Bloom
         private const float DroneAimLock = .22f;
         private const float DroneAttackPose = .19f;
         private const float ExplosiveDroneTrigger = 2.0f;
+        private const int MaximumThreat = 8;
+        private const float ThreatPulseDuration = 1.3f;
         internal const float ShotgunRange = 6.2f;
         private enum EnemyKind { Riser, Skimmer, EliteRiser, EliteSkimmer, Boss, RangedDrone, ExplosiveDrone }
 
@@ -125,9 +127,9 @@ namespace Bloom
         private float bossDelay;
         private int spawned;
         private int simulationStep;
-        private int depth;
+        private float threatPulseTime;
         private int reachedTownArea;
-        private int nextEliteLevel;
+        private int nextEliteThreat;
         private Enemy boss;
         private BloomStopKind stop;
         private StopRules rules;
@@ -137,7 +139,10 @@ namespace Bloom
         public int Level { get; private set; }
         public int Threat { get; private set; }
         public int Experience { get; private set; }
-        public int ExperienceToNext => 3 + (Level - 1) * 2;
+        public int ExperienceToNext => Tuning.ExperienceRequired(Level);
+        internal float ThreatSeverity => (Threat - 1) / (float)(MaximumThreat - 1);
+        internal float ThreatProgress => Threat >= MaximumThreat ? 1f : (Kills % Tuning.KillsPerThreat) / (float)Tuning.KillsPerThreat;
+        internal float ThreatPulse => threatPulseTime / ThreatPulseDuration;
         internal IReadOnlyList<ExperiencePop> ExperiencePops => experiencePops;
         public int Fuel { get; private set; }
         public bool StopCleared => stop == BloomStopKind.Warden ? BossDefeated : Fuel >= FuelRequired;
@@ -216,7 +221,7 @@ namespace Bloom
 
         public void Reset(int seed)
         {
-            nextEliteLevel = 3;
+            nextEliteThreat = 3;
             Kills = 0;
             Level = 1;
             Experience = 0;
@@ -229,7 +234,6 @@ namespace Bloom
 
         public void BeginStop(int seed, int depth, BloomStopKind kind)
         {
-            this.depth = Mathf.Max(0, depth);
             stop = kind;
             rules = RulesFor(kind);
             int stopSeed = unchecked(seed + depth * 839 + (int)kind * 1327);
@@ -253,7 +257,8 @@ namespace Bloom
             spawned = 0;
             simulationStep = 0;
             reachedTownArea = 0;
-            Threat = RisingThreat();
+            Threat = ThreatForKills();
+            threatPulseTime = 0f;
             Fuel = 0;
             boss = null;
             BossDefeated = false;
@@ -273,7 +278,7 @@ namespace Bloom
             }
         }
 
-        private int RisingThreat() => Mathf.Clamp(Level + depth + reachedTownArea + Mathf.FloorToInt(time / 45f), 1, 8);
+        private int ThreatForKills() => Mathf.Min(MaximumThreat, 1 + Kills / Tuning.KillsPerThreat);
 
         private void ClearFrameEvents()
         {
@@ -289,6 +294,7 @@ namespace Bloom
             ClearFrameEvents();
             simulationStep++;
             time += dt;
+            threatPulseTime = Mathf.Max(0f, threatPulseTime - dt);
             StepWeapons(dt, shotgunRank, hammerEquipped);
             if (!BossDefeated && player.Health > 0)
                 TryHitWithHook();
@@ -296,7 +302,6 @@ namespace Bloom
             {
                 if (stop == BloomStopKind.Town)
                     reachedTownArea = Mathf.Max(reachedTownArea, arena.AreaAt(player.Position.x));
-                Threat = RisingThreat();
                 UpdateSpawning(dt);
                 UpdateEnemies(dt);
                 if (!BossDefeated && player.Health > 0)
@@ -555,7 +560,7 @@ namespace Bloom
             if (spawnTime > 0f || enemies.Count >= ActiveEnemyLimit)
                 return;
 
-            bool elite = Level >= nextEliteLevel || (Threat >= 3 && Next(0f, 1f) < rules.EliteChance);
+            bool elite = Threat >= nextEliteThreat || (Threat >= 3 && Next(0f, 1f) < rules.EliteChance);
             float skimmerChance = rules.SkimmerChance + reachedTownArea * .05f;
             bool ranged = boss != null || spawned >= 1 && (spawned == 2 || Next(0f, 1f) < skimmerChance);
             EnemyKind kind = ranged
@@ -573,13 +578,13 @@ namespace Bloom
                 return;
             }
             spawnTime = NextSpawnInterval;
-            if (Level >= nextEliteLevel)
-                nextEliteLevel = Level + 2;
+            if (Threat >= nextEliteThreat)
+                nextEliteThreat = Threat + (Threat % 2 == 0 ? 1 : 2);
             enemies.Add(MakeEnemy(kind, spawn));
             spawned++;
         }
 
-        private float TownWaveGrowth => Mathf.Pow(Tuning.TownWaveGrowthPerLevel, Mathf.Clamp(Level - 1, 0, 32));
+        private float TownWaveGrowth => Mathf.Pow(Tuning.TownWaveGrowthPerThreat, Threat - 1);
 
         private int ActiveEnemyLimit => stop == BloomStopKind.Town
             ? Mathf.FloorToInt(Mathf.Min(Tuning.TownMaximumEnemies, (5 + Threat * 2) * TownWaveGrowth))
@@ -1251,6 +1256,7 @@ namespace Bloom
             }
 
             Kills++;
+            UpdateThreatAfterKill();
             Cue?.Invoke(BloomCue.Kill);
             Burst(enemy.Position, enemy.IsBoss ? 9 : 4, enemy.IsBoss ? .50f : .26f);
             enemies.RemoveAt(index);
@@ -1268,6 +1274,16 @@ namespace Bloom
             }
         }
 
+        private void UpdateThreatAfterKill()
+        {
+            int increasedThreat = ThreatForKills();
+            if (increasedThreat <= Threat) return;
+            Threat = increasedThreat;
+            threatPulseTime = ThreatPulseDuration;
+            spawnTime = Mathf.Min(spawnTime, NextSpawnInterval);
+            Cue?.Invoke(BloomCue.Threat);
+        }
+
         private void AwardExperience(int amount)
         {
             Experience += amount;
@@ -1275,11 +1291,9 @@ namespace Bloom
             {
                 Experience -= ExperienceToNext;
                 Level++;
-                Threat = RisingThreat();
                 LeveledUp = true;
                 player.Restore(player.StandardRecovery);
                 Cue?.Invoke(BloomCue.Level);
-                spawnTime = Mathf.Min(spawnTime, 1.2f);
             }
         }
 

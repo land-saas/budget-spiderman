@@ -26,32 +26,32 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 
 Aim and press grapple to fire the hook in that direction. In Crosswind, the hook catches wherever it reaches a house edge. It deals 1 damage to the first enemy it hits and can still latch on the same throw. After a miss, release and press again. Keep holding after a catch to build speed and watch the rope turn gold. Steer along the arc to build speed faster, then let go to launch along the tangent.
 
-Crosswind keeps its streets and landmarks between runs. Building frontages, chest positions and contents, and enemy fuel drops vary with the seed. The **Minimap** adds a small HUD map. The **Area Map** opens a larger view of Crosswind with discovered drops and cases. Find both tools in equipment cases to unlock them for future runs.
+Crosswind keeps its streets and landmarks between runs. Building frontages, active chest positions and contents, and enemy fuel drops vary with the seed. The **Minimap** adds a small HUD map. The **Area Map** opens a larger view of Crosswind with discovered drops and cases. A navigation chest unlocks the Minimap first and the Area Map on a later run. Both unlocks persist.
 
 Build speed on the rope and swing through enemies. A fast impact defeats regular enemies and damages tougher ones. The starting Hammer swings automatically when an enemy comes within reach. An equipped Shotgun aims at nearby enemies with a clear shot and reloads automatically after two shots by default. While holding the rope or carrying its momentum, attacks require a clear target in range. An aimed dash can also hit on contact. Enemy kills award XP immediately and show it as yellow dots.
 
-Ranged drones spot the player from a distance, hang back, and telegraph their shots. Explosive drones rush in and flash before detonating. Crosswind’s waves start off-screen and ramp up with each level until they reach the spawn cap. Each level-up calls a parachute drop nearby. Once it lands, press **E** to open it and **E** again to collect the loot.
+Ranged drones spot the player from a distance, hang back, and telegraph their shots. Explosive drones rush in and flash before detonating. Every 12 kills raises threat. Each tier compounds Crosswind’s off-screen spawn pressure until it reaches its cap. Player levels follow a separate XP curve that starts at 18 XP and grows by 50% per level up to 240 XP per level. A level-up can call a parachute drop nearby when the previous one has been collected. Once it lands, press **E** to open it and **E** again to collect the loot.
 
 Each enemy kill has a **5%** chance to drop **one fuel**. Move through the gold marker to collect it. Collect **10 fuel**, reach the Depot, and press **E** or **X** inside the extraction ring to win. Enemies enter from off-screen and keep coming until you board.
 
-Press **E** beside a closed case to reveal its item, then press **E** again to take it. New modules pack into the backpack if they fit, and overflow goes to the stash. Matching parts upgrade to rank II.
+Crosswind contains up to four seeded chests. Press **E** beside a chest to reveal its item, then press **E** again to take it. New modules pack into the backpack if they fit, and overflow goes to the stash. Matching parts upgrade to rank II.
 
 Carry up to three Repair Kits. Open **Inventory → Utilities → Repair Kit** and select **Use Repair** to restore up to 40 HP. Each level-up restores up to 20 HP. Healing stops at 100 HP.
 
 Open **Inventory** from the HUD or pause menu, or press **I**. Drag modules between the grid and stash, or use **Space / A** to lift and place them. Only packed modules grant bonuses. Modules that share an edge gain a link bonus for swing power, melee speed, or dash recharge. Repair kits and maps have their own utility slots. The backpack, ranks, and repair kits reset on a new run. The first successful extraction unlocks Heavy Strike for future runs.
 
-One bag patch is in a chest near spawn, and another is farther into town. Bag patches wait in the stash one at a time. Lift one, rotate it, and attach it along an empty edge. The default backpack starts with nine slots, and each L-shaped patch adds three usable slots for the run.
+Bag patches are rare gear drops. They wait in the stash one at a time. Lift one, rotate it, and attach it along an empty edge. The default backpack starts with nine slots, and each L-shaped patch adds three usable slots for the run.
 
 The Reel adds 12% swing power per rank, the Coil adds 15% melee speed, and the Capacitor cuts dash cooldown by 12%. Sharing an edge with another module adds 6, 7, or 6 percentage points respectively. See the current rank and link effects when inspecting a module.
 
-Find the Shotgun in a chest near spawn and search farther into town for its Rank II upgrade. Open the backpack, lift the Shotgun from the stash, and pack it into two adjacent slots. The Shotgun uses both hands by default. Stash it to bring the Hammer back. Edit capacity and reload timing under **Bloom → Edit Gameplay Settings → Combat → Shotgun**, and hand cost under **Backpack**. Edit the muzzle sprites under **Bloom → Edit Theme → Weapon effects**.
+Find the Shotgun in a chest farther into town. A rare duplicate can upgrade it to Rank II. Open the backpack, lift the Shotgun from the stash, and pack it into two adjacent slots. The Shotgun uses both hands by default. Stash it to bring the Hammer back. Edit capacity and reload timing under **Bloom → Edit Gameplay Settings → Combat → Shotgun**, and hand cost under **Backpack**. Edit the muzzle sprites under **Bloom → Edit Theme → Weapon effects**.
 
 ## Edit the Unity project
 
 Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity Hub with **6000.6.9f1**. In Unity, choose **Bloom → Open Game Scene**.
 
-- **Bloom → Edit Town Layout** opens Crosswind’s layout asset and Scene view tools. Drag its handles to edit roads, the lake, authored houses, spawn, transport, and equipment cases. Press **Cmd/Ctrl+Z** to undo scene handle edits.
-- **Bloom → Edit Gameplay Settings** opens the balance asset. **Combat** contains Crosswind wave and drone settings. **Fuel** contains the extraction quota and enemy drop chance. **Backpack** contains the starting grid, bag patch footprint and limits, module footprints, and rank and link bonuses.
+- **Bloom → Edit Town Layout** opens Crosswind’s layout asset and Scene view tools. Drag its handles to edit roads, the lake, authored houses, spawn, transport, and candidate chest sites. Press **Cmd/Ctrl+Z** to undo scene handle edits.
+- **Bloom → Edit Gameplay Settings** opens the balance asset. **Combat** contains XP, threat, wave, and drone settings. **Supply** contains the chest cap and gear odds. **Fuel** contains the extraction quota and enemy drop chance. **Backpack** contains the starting grid, bag patch footprint and limits, module footprints, and rank and link bonuses.
 - **Bloom → Edit Theme** opens the visual asset. Set the menu and HUD fonts, camera color, interface colors, and **Backpack Palette**. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
 
 The full outline of every house in Crosswind is grappleable. Suggested aim points are visible in the town editor. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake guides as extra point anchors. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.

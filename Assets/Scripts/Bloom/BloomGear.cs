@@ -6,12 +6,15 @@ using Object = UnityEngine.Object;
 namespace Bloom
 {
     internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch, Shotgun, Hammer }
-    internal enum BloomCaseAction { None, Opened, Used, Unlocked }
+    internal enum BloomCaseAction { None, Opened, Used, Unlocked, Dismissed }
 
     internal sealed class BloomGear
     {
         private const float RevealRange = 10.5f;
         private const float UseRange = 2.15f;
+        private const float TownChestSpacing = 3.2f;
+        private const float ShotgunDistanceFromSpawn = 12f;
+        private const float AirdropShotgunUpgradeChance = .10f;
         private static readonly Vector2 CaseVisualSize = new Vector2(1.24f, .96f);
         private const float RevealedSpriteSize = 1.50f;
         private const float RevealedPlaceholderSize = 1.30f;
@@ -25,12 +28,13 @@ namespace Bloom
         private const string NavigationKey = "Bloom.NavigationTools";
 
         [Flags]
-        private enum Maps { None = 0, MiniMap = 1, AreaMap = 2, Both = MiniMap | AreaMap }
+        private enum Maps { None = 0, MiniMap = 1, AreaMap = 2 }
 
         private readonly BloomPaint paint;
         private readonly BloomArena arena;
         private readonly BloomPlayer player;
         private readonly Func<bool> isPlaytest;
+        private readonly BloomGameplaySettings.SupplyTuning supplyTuning;
         private readonly BloomBackpack backpack;
         private readonly int[] ownedRanks = new int[ModuleCount];
         private readonly List<Pickup> airdrops = new List<Pickup>();
@@ -38,7 +42,7 @@ namespace Bloom
         private Transform field, airdropField;
         private Pickup nearby;
         private Maps? storedMaps;
-        private Maps testMaps, deferredMaps;
+        private Maps testMaps;
 
         private sealed class Pickup
         {
@@ -82,6 +86,8 @@ namespace Bloom
         internal int AirdropCount => airdrops.Count;
         internal Vector2? LatestAirdropPosition => airdrops.Count == 0 ? null : airdrops[airdrops.Count - 1].Position;
         internal bool LatestAirdropLanded => airdrops.Count > 0 && airdrops[airdrops.Count - 1].Landed;
+
+        internal void BuildTestCases(params BloomItem[] items) => BuildSupplies(arena.SupplySites, items);
 #endif
         internal bool HasMiniMap => (UnlockedMaps & Maps.MiniMap) != 0;
         internal bool HasAreaMap => (UnlockedMaps & Maps.AreaMap) != 0;
@@ -107,7 +113,9 @@ namespace Bloom
             this.arena = arena;
             this.player = player;
             this.isPlaytest = isPlaytest;
-            backpack = new BloomBackpack(BloomGameplaySettings.Resolve(settings));
+            settings = BloomGameplaySettings.Resolve(settings);
+            supplyTuning = settings.Supply;
+            backpack = new BloomBackpack(settings);
         }
 
         internal void ResetRun()
@@ -115,32 +123,37 @@ namespace Bloom
             backpack.Reset();
             Array.Clear(ownedRanks, 0, ModuleCount);
             RepairKits = 0;
-            deferredMaps = Maps.None;
         }
 
         internal void BeginStop(int seed)
         {
-            if (field != null)
-            {
-                field.gameObject.SetActive(false);
-                Object.Destroy(field.gameObject);
-            }
             if (airdropField != null)
             {
                 airdropField.gameObject.SetActive(false);
                 Object.Destroy(airdropField.gameObject);
             }
 
-            field = paint.Group(paint.Root, "Equipment cases");
             airdropField = paint.Group(paint.Root, "Airdrops");
             airdrops.Clear();
-            nearby = null;
-            UsedCount = OpenedCount = 0;
             var random = new System.Random(seed ^ 0x2C383795);
-            Vector2[] sites = arena.SupplySites;
-            BloomItem[] loot = GenerateCaseLoot(sites.Length, random);
-            supplies = new Pickup[sites.Length];
-            for (int i = 0; i < sites.Length; i++)
+            IReadOnlyList<Vector2> sites = arena.IsStreetMap ? ChooseTownSupplySites(random) : arena.SupplySites;
+            BloomItem[] loot = arena.IsStreetMap ? GenerateTownCaseLoot(sites.Count, random) : GenerateSideCaseLoot(sites.Count, random);
+            BuildSupplies(sites, loot);
+        }
+
+        private void BuildSupplies(IReadOnlyList<Vector2> sites, IReadOnlyList<BloomItem> loot)
+        {
+            if (loot.Count > sites.Count) throw new ArgumentException("Every item needs a supply site.", nameof(loot));
+            if (field != null)
+            {
+                field.gameObject.SetActive(false);
+                Object.Destroy(field.gameObject);
+            }
+
+            field = paint.Group(paint.Root, "Equipment cases");
+            UsedCount = OpenedCount = 0;
+            supplies = new Pickup[loot.Count];
+            for (int i = 0; i < loot.Count; i++)
             {
                 Transform root = paint.Group(field, "Equipment case");
                 root.localPosition = sites[i];
@@ -150,17 +163,20 @@ namespace Bloom
             UpdateNearby();
         }
 
-        internal void CallAirdrop(int level)
+        internal bool CallAirdrop(int level)
         {
-            if (!arena.IsStreetMap || airdropField == null) return;
+            if (!arena.IsStreetMap || airdropField == null ||
+                (airdrops.Count > 0 && !airdrops[airdrops.Count - 1].Used)) return false;
 
             var random = new System.Random(unchecked(arena.Seed ^ (level * 16777619) ^ 0x51D04C57));
             Vector2 position = ChooseAirdropSite(random);
             Transform root = paint.Group(airdropField, "Airdrop");
             root.localPosition = position;
-            var drop = BuildCase(root, position, ChooseAirdropItem(random), new BloomAirdropView(paint, root));
+            BloomItem item = RollSupplyItem(random, supplyTuning.AirdropGearChance, allowShotgunUpgrade: true);
+            var drop = BuildCase(root, position, item, new BloomAirdropView(paint, root));
             drop.ItemVisual.enabled = false;
             airdrops.Add(drop);
+            return true;
         }
 
         internal bool Step(float dt)
@@ -221,94 +237,126 @@ namespace Bloom
             return spacing;
         }
 
-        private BloomItem ChooseAirdropItem(System.Random random)
+        private List<Vector2> ChooseTownSupplySites(System.Random random)
         {
-            var options = new List<BloomItem>(4);
-            for (int part = (int)BloomItem.Reel; part <= (int)BloomItem.Capacitor; part++)
-                if (CanUse((BloomItem)part)) options.Add((BloomItem)part);
-            if (CanUse(BloomItem.Repair) || options.Count == 0) options.Add(BloomItem.Repair);
-            return options[random.Next(options.Count)];
+            const float vanClearance = BloomGame.ExitRange + UseRange;
+            const float farDistanceSquared = ShotgunDistanceFromSpawn * ShotgunDistanceFromSpawn;
+            const float spacingSquared = TownChestSpacing * TownChestSpacing;
+            BloomStreetLayout street = arena.Street;
+            var candidates = new List<Vector2>(arena.SupplySites.Length);
+            var distant = new List<int>();
+            int farthest = 0;
+            float farthestDistance = -1f;
+            foreach (Vector2 site in arena.SupplySites)
+            {
+                if ((site - arena.Exit).sqrMagnitude <= vanClearance * vanClearance ||
+                    !street.Walkable(site, BloomPlayer.Radius) ||
+                    street.NextWaypoint(arena.Spawn, site, BloomPlayer.Radius) == arena.Spawn)
+                    continue;
+
+                float distance = (site - arena.Spawn).sqrMagnitude;
+                if (distance >= farDistanceSquared) distant.Add(candidates.Count);
+                if (distance > farthestDistance)
+                {
+                    farthest = candidates.Count;
+                    farthestDistance = distance;
+                }
+                candidates.Add(site);
+            }
+
+            int count = supplyTuning.MaximumTownChests;
+            var selected = new List<Vector2>(count);
+            if (candidates.Count == 0) return selected;
+
+            int shotgun = distant.Count > 0 ? distant[random.Next(distant.Count)] : farthest;
+            selected.Add(candidates[shotgun]);
+            candidates.RemoveAt(shotgun);
+            while (selected.Count < count)
+            {
+                int best = -1;
+                float bestScore = -1f;
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    float nearest = float.PositiveInfinity;
+                    foreach (Vector2 site in selected)
+                        nearest = Mathf.Min(nearest, (candidates[i] - site).sqrMagnitude);
+                    if (nearest < spacingSquared) continue;
+
+                    float score = Mathf.Sqrt(nearest) * (.30f + 1.40f * (float)random.NextDouble());
+                    if (score <= bestScore) continue;
+                    best = i;
+                    bestScore = score;
+                }
+                if (best < 0) break;
+                selected.Add(candidates[best]);
+                candidates.RemoveAt(best);
+            }
+
+            for (int i = selected.Count - 1; i > 1; i--)
+            {
+                int j = random.Next(1, i + 1);
+                (selected[i], selected[j]) = (selected[j], selected[i]);
+            }
+            return selected;
         }
 
-        private BloomItem[] GenerateCaseLoot(int count, System.Random random)
+        private BloomItem[] GenerateTownCaseLoot(int count, System.Random random)
         {
             var loot = new BloomItem[count];
-            Maps mapsToPlace = (arena.IsStreetMap ? Maps.Both : deferredMaps) & ~UnlockedMaps;
-            int mapsNeeded = mapsToPlace == Maps.Both ? 2 : mapsToPlace == Maps.None ? 0 : 1;
-            int townSpecialCases = arena.IsStreetMap
-                ? Mathf.Clamp(count - BloomTownDefinition.ShotgunSupplyIndex, 0, 3)
-                : 0;
-            int ordinaryCaseCount = count - townSpecialCases;
-            bool offerRoadShotgun = !arena.IsStreetMap && OwnedRank(BloomItem.Shotgun) < 2;
-            bool offerPouch = backpack.CanCollectPouch;
-            bool reserveTownPatch = arena.IsStreetMap && offerPouch && ordinaryCaseCount >= mapsNeeded + 3;
-            int repairStart = reserveTownPatch ? 2 : 1;
-            int repairIndex = ordinaryCaseCount > repairStart ? random.Next(repairStart, ordinaryCaseCount) : -1;
-            if (repairIndex >= BloomTownDefinition.ShotgunSupplyIndex) repairIndex += townSpecialCases;
-            // A sparse authored town can defer tools. Use the later stop's repair slot only if needed.
-            bool useRepairSlot = !arena.IsStreetMap && mapsNeeded > ordinaryCaseCount - 2;
+            bool pouchOffered = false;
             for (int i = 0; i < count; i++)
             {
-                BloomItem kind = i == repairIndex ? BloomItem.Repair : (BloomItem)random.Next(1, 4);
-                if (arena.IsStreetMap && (i == BloomTownDefinition.ShotgunSupplyIndex ||
-                    i == BloomTownDefinition.ShotgunUpgradeSupplyIndex))
+                BloomItem item = i switch
                 {
-                    kind = BloomItem.Shotgun;
-                }
-                else if (arena.IsStreetMap && i == BloomTownDefinition.PatchUpgradeSupplyIndex)
-                {
-                    if (backpack.MaximumPouches > 1 && backpack.CanCollectPouch)
-                        kind = BloomItem.Pouch;
-                }
-                else if (i > 0 && i != repairIndex && offerPouch && (reserveTownPatch || mapsToPlace == Maps.None))
-                {
-                    kind = BloomItem.Pouch;
-                    offerPouch = false;
-                }
-                else if (i > 0 && (i != repairIndex || useRepairSlot) && mapsToPlace != Maps.None)
-                {
-                    kind = (mapsToPlace & Maps.MiniMap) != 0 ? BloomItem.MiniMap : BloomItem.AreaMap;
-                    mapsToPlace &= ~MapFor(kind);
-                }
-                else if (i > 0 && i != repairIndex && offerRoadShotgun)
-                {
-                    kind = BloomItem.Shotgun;
-                    offerRoadShotgun = false;
-                }
-                loot[i] = kind;
-            }
-            if (arena.IsStreetMap)
-            {
-                deferredMaps = mapsToPlace;
-                ShuffleTownLoot(loot, random);
+                    0 => BloomItem.Shotgun,
+                    1 when !HasMiniMap => BloomItem.MiniMap,
+                    1 when !HasAreaMap => BloomItem.AreaMap,
+                    2 => RollSupplyItem(random, supplyTuning.CommonChestGearChance, allowPouch: !pouchOffered),
+                    _ => RollSupplyItem(random, supplyTuning.SupplyChestGearChance, allowPouch: !pouchOffered)
+                };
+                pouchOffered |= item == BloomItem.Pouch;
+                loot[i] = item;
             }
             return loot;
         }
 
-        private static void ShuffleTownLoot(BloomItem[] loot, System.Random random)
+        private BloomItem[] GenerateSideCaseLoot(int count, System.Random random)
         {
-            // Keep starting equipment close to the player when the full opening case group is available.
-            var opening = new List<int>(3);
-            var remaining = new List<int>(loot.Length);
-            bool hasOpeningShotgun = loot.Length > BloomTownDefinition.ShotgunSupplyIndex;
-            for (int i = 0; i < loot.Length; i++)
+            var loot = new BloomItem[count];
+            int repairIndex = count > 1 ? random.Next(1, count) : -1;
+            bool offerPouch = backpack.CanCollectPouch;
+            bool offerShotgun = CanUse(BloomItem.Shotgun);
+            for (int i = 0; i < count; i++)
             {
-                if (hasOpeningShotgun && (i == 0 || i == 1 || i == BloomTownDefinition.ShotgunSupplyIndex))
-                    opening.Add(i);
-                else
-                    remaining.Add(i);
+                loot[i] = i == repairIndex ? BloomItem.Repair : (BloomItem)random.Next((int)BloomItem.Reel, (int)BloomItem.Capacitor + 1);
+                if (i == 0 || i == repairIndex) continue;
+                if (offerPouch)
+                {
+                    loot[i] = BloomItem.Pouch;
+                    offerPouch = false;
+                }
+                else if (offerShotgun)
+                {
+                    loot[i] = BloomItem.Shotgun;
+                    offerShotgun = false;
+                }
             }
-            ShuffleCases(loot, opening, random);
-            ShuffleCases(loot, remaining, random);
+            return loot;
         }
 
-        private static void ShuffleCases(BloomItem[] loot, List<int> cases, System.Random random)
+        private BloomItem RollSupplyItem(System.Random random, float gearChance, bool allowPouch = true,
+            bool allowShotgunUpgrade = false)
         {
-            for (int i = cases.Count - 1; i > 0; i--)
-            {
-                int j = random.Next(i + 1);
-                (loot[cases[i]], loot[cases[j]]) = (loot[cases[j]], loot[cases[i]]);
-            }
+            if (random.NextDouble() >= gearChance && CanUse(BloomItem.Repair)) return BloomItem.Repair;
+            if (allowShotgunUpgrade && OwnedRank(BloomItem.Shotgun) == 1 &&
+                random.NextDouble() < AirdropShotgunUpgradeChance)
+                return BloomItem.Shotgun;
+
+            var options = new List<BloomItem>(4);
+            for (int part = (int)BloomItem.Reel; part <= (int)BloomItem.Capacitor; part++)
+                if (CanUse((BloomItem)part)) options.Add((BloomItem)part);
+            if (allowPouch && CanUse(BloomItem.Pouch)) options.Add(BloomItem.Pouch);
+            return options.Count == 0 ? BloomItem.Repair : options[random.Next(options.Count)];
         }
 
         internal string NearbyAction
@@ -318,6 +366,7 @@ namespace Bloom
                 if (nearby == null) return null;
                 if (!nearby.Opened) return nearby.Airdrop != null ? "OPEN AIRDROP" : "OPEN CASE";
                 BloomItem item = nearby.Item;
+                if (nearby.Airdrop != null && !CanUse(item)) return "DISMISS AIRDROP";
                 if (MapFor(item) != Maps.None)
                     return (CanUse(item) ? "UNLOCK " : "UNLOCKED  •  ") + Name(item).ToUpperInvariant();
                 if (item == BloomItem.Repair)
@@ -335,7 +384,7 @@ namespace Bloom
             }
         }
 
-        internal bool NearbyCanInteract => nearby != null && (!nearby.Opened || CanUse(nearby.Item));
+        internal bool NearbyCanInteract => nearby != null && (!nearby.Opened || nearby.Airdrop != null || CanUse(nearby.Item));
 
         internal BloomItem? At(int slot) => backpack.ItemAt(slot);
         internal int RankAt(int slot) => At(slot) is BloomItem item ? OwnedRank(item) : 0;
@@ -392,6 +441,8 @@ namespace Bloom
             return true;
         }
 
+        internal Vector2 PositionAt(int index) => supplies[index].Position;
+
         internal Vector2? PositionAt(int index, bool discoveredOnly)
         {
             var pickup = supplies[index];
@@ -433,7 +484,13 @@ namespace Bloom
                 OpenedCount++;
                 return BloomCaseAction.Opened;
             }
-            if (!CanUse(nearby.Item)) return BloomCaseAction.None;
+            if (!CanUse(nearby.Item))
+            {
+                if (nearby.Airdrop == null) return BloomCaseAction.None;
+                nearby.Used = true;
+                nearby = null;
+                return BloomCaseAction.Dismissed;
+            }
             BloomItem item = nearby.Item;
             Maps map = MapFor(item);
             if (map != Maps.None)
