@@ -54,7 +54,7 @@ namespace Bloom
             hudFont = game.Theme.HudFont ? game.Theme.HudFont : menuFont;
             disc = MakeCircle(false);
             ring = MakeCircle(true);
-            toolbarTray = MakeToolbarTray();
+            toolbarTray = MakeToolbarTray(game.Theme.ToolbarFillOpacity);
             filledHeart = MakeHealthHeart(true, Alarm);
             emptyHeart = MakeHealthHeart(false, Dim);
         }
@@ -366,33 +366,41 @@ namespace Bloom
                 if (enabled && button.Contains(Event.current.mousePosition))
                     Rule(button.x + ToolbarPixelScale, button.y + ToolbarPixelScale,
                         button.width - 2f * ToolbarPixelScale, button.height - 2f * ToolbarPixelScale,
-                        new Color32(255, 229, 185, 76));
+                        new Color32(255, 229, 185, 42));
 
-                Color keyColor = enabled ? ToolbarColor(0x432815) : ToolbarColor(0x765331);
+                Color keyColor = enabled ? ToolbarColor(0xFFE7BF) : ToolbarColor(0xCAB598);
                 string key = controller ? slot.ControllerKey : slot.Key;
-                Text(key, button.x + 7f, button.y + 3f, button.width - 14f, 18f, 11, keyColor, FontStyle.Bold);
+                DrawToolbarLabel(key, new Rect(button.x + 7f, button.y + 3f, button.width - 14f, 18f),
+                    keyColor, TextAnchor.MiddleLeft);
                 Vector2 icon = new Vector2(button.center.x, button.center.y + 6f);
                 InventoryGlyph(slot.Item, icon, keyColor, enabled ? 1f : .48f, 29f);
                 if (repair || count > 1)
-                    Text(count.ToString(), button.xMax - 27f, button.yMax - 20f, 20f, 16f, 11,
-                        keyColor, FontStyle.Bold, TextAnchor.MiddleRight);
+                    DrawToolbarLabel(count.ToString(), new Rect(button.xMax - 27f, button.yMax - 20f, 20f, 16f),
+                        keyColor, TextAnchor.MiddleRight);
             }
         }
 
-        private static Texture2D MakeToolbarTray()
+        private void DrawToolbarLabel(string value, Rect rect, Color color, TextAnchor alignment)
+        {
+            Text(value, rect.x + 1f, rect.y + 1f, rect.width, rect.height, 11,
+                ToolbarColor(0x1E150F), FontStyle.Bold, alignment);
+            Text(value, rect.x, rect.y, rect.width, rect.height, 11, color, FontStyle.Bold, alignment);
+        }
+
+        private static Texture2D MakeToolbarTray(float fillOpacity)
         {
             var pixels = new Color32[ToolbarFramePixelsWide * ToolbarFramePixelsHigh];
-            PaintToolbarBand(pixels, 0, 5, ToolbarColor(0x542B0B));
-            PaintToolbarBand(pixels, 1, 4, ToolbarColor(0x964D0D));
-            PaintToolbarBand(pixels, 2, 3, ToolbarColor(0xB66B1C));
-            PaintToolbarBand(pixels, 3, 2, ToolbarColor(0xD78C2F));
-            PaintToolbarBand(pixels, 4, 2, ToolbarColor(0xB86E1B));
-            PaintToolbarBand(pixels, 5, 1, ToolbarColor(0x9F5A12));
-            PaintToolbarBand(pixels, 6, 1, ToolbarColor(0xAF7E4A));
-            PaintToolbarBand(pixels, 7, 1, ToolbarColor(0xCEA16C));
+            PaintToolbarBand(pixels, 0, 5, ToolbarColor(0x542B0B, 196));
+            PaintToolbarBand(pixels, 1, 4, ToolbarColor(0x964D0D, 176));
+            PaintToolbarBand(pixels, 2, 3, ToolbarColor(0xB66B1C, 170));
+            PaintToolbarBand(pixels, 3, 2, ToolbarColor(0xD78C2F, 186));
+            PaintToolbarBand(pixels, 4, 2, ToolbarColor(0xB86E1B, 160));
+            PaintToolbarBand(pixels, 5, 1, ToolbarColor(0x9F5A12, 150));
+            PaintToolbarBand(pixels, 6, 1, ToolbarColor(0xAF7E4A, 116));
+            PaintToolbarBand(pixels, 7, 1, ToolbarColor(0xCEA16C, (byte)Mathf.RoundToInt(fillOpacity * 255f)));
 
-            Color32 light = ToolbarColor(0xF6C996);
-            Color32 shade = ToolbarColor(0xAB7C46);
+            Color32 light = ToolbarColor(0xF6C996, 156);
+            Color32 shade = ToolbarColor(0xAB7C46, 144);
             for (int cell = 0; cell < ToolbarCellCount; cell++)
             {
                 int left = ToolbarCellPixelX(cell);
@@ -435,8 +443,8 @@ namespace Bloom
         private static void SetToolbarPixel(Color32[] pixels, int x, int y, Color32 color) =>
             pixels[(ToolbarFramePixelsHigh - 1 - y) * ToolbarFramePixelsWide + x] = color;
 
-        private static Color32 ToolbarColor(int hex) =>
-            new Color32((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex, 255);
+        private static Color32 ToolbarColor(int hex, byte alpha = 255) =>
+            new Color32((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex, alpha);
 
         private void DrawToolbarVitals(Rect panel)
         {

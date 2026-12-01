@@ -68,6 +68,8 @@ namespace Bloom
         [SerializeField] private Color warning = new Color32(255, 115, 124, 255);
         [SerializeField] private Color reward = new Color32(255, 192, 96, 255);
         [SerializeField] private Color overlay = new Color(.024f, .038f, .07f, .89f);
+        [SerializeField, Range(0f, 1f), Tooltip("Opacity of the toolbar slot background. Zero makes the slot fill clear.")]
+        private float toolbarFillOpacity = .2f;
         [SerializeField] private BloomBackpackPalette backpackPalette = BloomBackpackPalette.Copper;
         [SerializeField, Tooltip("Use imported local art for repair kits when available.")]
         private bool useLocalRepairSprite;
@@ -116,6 +118,7 @@ namespace Bloom
         internal Color Warning => warning;
         internal Color Reward => reward;
         internal Color Overlay => overlay;
+        internal float ToolbarFillOpacity => Mathf.Clamp01(toolbarFillOpacity);
         internal BloomBackpackPalette BackpackPalette => backpackPalette;
         internal bool UseLocalRepairSprite => useLocalRepairSprite;
         internal Sprite MeterFrame => meterFrame;

@@ -17,6 +17,7 @@ internal sealed class BloomThemeInspector : Editor
         var palette = new Foldout { text = "Interface colors", value = false };
         foreach (string name in new[] { "text", "muted", "guide", "accent", "warning", "reward", "overlay" })
             palette.Add(new PropertyField(serializedObject.FindProperty(name)));
+        palette.Add(new PropertyField(serializedObject.FindProperty("toolbarFillOpacity"), "Toolbar fill opacity"));
         root.Add(palette);
 
         var vitals = new Foldout { text = "Stamina and XP artwork", value = false };
