@@ -5,14 +5,14 @@ namespace Bloom
 {
     internal sealed class BloomDroneVisual
     {
-        internal const float DeathDuration = .36f;
+        internal const float DeathDuration = .48f;
         private const float RotorFramesPerSecond = 22f;
 
         private readonly bool explosive;
-        private readonly float width;
+        private readonly float width, referenceSpriteWidth;
         private readonly Color identityColor, hullColor, warningColor;
-        private readonly SpriteRenderer sprite;
-        private readonly Sprite[] rotors, death;
+        private readonly SpriteRenderer sprite, fire;
+        private readonly Sprite[] rotors, death, fireFrames;
         private readonly Sprite replacementSprite;
         private readonly BloomShape fallback, status, warning, burst;
         private readonly Vector3 fallbackScale;
@@ -32,9 +32,17 @@ namespace Bloom
             Root = paint.Group(parent, explosive ? "Explosive Drone" : "Ranged Drone");
             sprite = paint.Group(Root, "Drone Sprite").gameObject.AddComponent<SpriteRenderer>();
             sprite.sortingOrder = order;
+            fire = paint.Group(Root, "Drone Fire").gameObject.AddComponent<SpriteRenderer>();
+            fire.sortingOrder = order + 1;
+            fire.enabled = false;
             rotors = UsableFrames(paint.Theme.DroneRotorFrames);
             death = UsableFrames(paint.Theme.DroneDeathFrames);
+            fireFrames = UsableFrames(paint.Theme.DroneFireExplosionFrames);
             replacementSprite = style.Sprite;
+            Sprite reference = replacementSprite != null ? replacementSprite : rotors.Length > 0 ? rotors[0] :
+                death.Length > 0 ? death[0] : null;
+            Vector3 referenceSize = reference != null ? BloomItemArt.ContentBounds(reference).size : Vector3.one;
+            referenceSpriteWidth = Mathf.Max(referenceSize.x, referenceSize.y);
             if (style.Prefab != null || replacementSprite == null && rotors.Length == 0)
             {
                 fallback = paint.Placeholder(Root, "Drone Hull", kind, Vector2.zero, new Vector2(width, width * .67f), order);
@@ -53,6 +61,7 @@ namespace Bloom
             if (!active) return;
 
             Root.position = position;
+            fire.enabled = false;
             direction = direction.sqrMagnitude < .0001f ? Vector2.right : direction.normalized;
             float heading = Angle(direction);
             Vector2 side = new Vector2(-direction.y, direction.x);
@@ -119,6 +128,16 @@ namespace Bloom
                 Sprite frame = replacementSprite != null ? replacementSprite : rotors.Length > 0 ? rotors[0] : null;
                 DrawHull(frame, drift, heading, size, tint);
             }
+
+            fire.enabled = fireFrames.Length > 0;
+            if (fire.enabled)
+            {
+                int frame = Mathf.Min(fireFrames.Length - 1, Mathf.FloorToInt(progress * fireFrames.Length));
+                fire.sprite = fireFrames[frame];
+                fire.color = Alpha(Color.white, 1f - Mathf.InverseLerp(.78f, 1f, progress));
+                float fireScale = (explosive ? 2.7f : 1.9f) * bodyScale;
+                fire.transform.localScale = new Vector3(fireScale, fireScale, 1f);
+            }
         }
 
         private void DrawHull(Sprite frame, Vector2 offset, float heading, float size, Color tint)
@@ -146,8 +165,7 @@ namespace Bloom
             sprite.color = tint;
             sprite.transform.localPosition = offset;
             sprite.transform.localRotation = Quaternion.Euler(0f, 0f, heading);
-            Vector3 frameSize = frame.bounds.size;
-            float scale = size / Mathf.Max(frameSize.x, frameSize.y);
+            float scale = size / referenceSpriteWidth;
             sprite.transform.localScale = new Vector3(scale, scale, 1f);
         }
 

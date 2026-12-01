@@ -19,6 +19,8 @@ namespace Bloom
         private const float DroneAimLock = .22f;
         private const float DroneAttackPose = .19f;
         private const float ExplosiveDroneTrigger = 2.0f;
+        private const float ZombieDeathDuration = .52f;
+        private const int MaximumDeathVisuals = 28;
         private const int MaximumThreat = 8;
         private const float ThreatPulseDuration = 1.3f;
         internal const float ShotgunRange = 6.2f;
@@ -57,7 +59,7 @@ namespace Bloom
             public float RouteTime;
             public float DroneTelegraphDuration;
             public float DroneAnimation;
-            public float DroneDeathAge;
+            public float DeathAge;
             public int LastDashStrike = -1;
             public int LastCloseRangeHitStep = -1;
             public bool InSwingContact;
@@ -73,7 +75,10 @@ namespace Bloom
             public bool IsElite => Kind == EnemyKind.EliteRiser || Kind == EnemyKind.EliteSkimmer;
             public bool IsRiser => Kind == EnemyKind.Riser || Kind == EnemyKind.EliteRiser;
             public bool IsDrone => Kind is EnemyKind.RangedDrone or EnemyKind.ExplosiveDrone;
+            public bool IsZombie => Kind is EnemyKind.Riser or EnemyKind.Skimmer;
             public bool IsExplosiveDrone => Kind == EnemyKind.ExplosiveDrone;
+            public int ImpactDamage => IsElite || IsBoss || IsExplosiveDrone ? 2 : 1;
+            public float DeathDuration => IsDrone ? BloomDroneVisual.DeathDuration : ZombieDeathDuration;
         }
 
         private struct Bolt
@@ -95,7 +100,7 @@ namespace Bloom
         }
 
         private readonly List<Enemy> enemies = new List<Enemy>(24);
-        private readonly List<Enemy> droneDeaths = new List<Enemy>(8);
+        private readonly List<Enemy> deaths = new List<Enemy>(12);
         private readonly List<Bolt> bolts = new List<Bolt>(56);
         private readonly List<Spark> sparks = new List<Spark>(160);
         private readonly List<ExperiencePop> experiencePops = new List<ExperiencePop>(16);
@@ -246,7 +251,7 @@ namespace Bloom
             spawnRandom = new System.Random(unchecked(stopSeed + 1439));
             effectsRandom = new System.Random(unchecked(stopSeed + 269));
             enemies.Clear();
-            droneDeaths.Clear();
+            deaths.Clear();
             bolts.Clear();
             sparks.Clear();
             experiencePops.Clear();
@@ -315,10 +320,11 @@ namespace Bloom
             }
             UpdateSparks(dt);
             UpdateExperiencePops(dt);
-            for (int i = droneDeaths.Count - 1; i >= 0; i--)
+            for (int i = deaths.Count - 1; i >= 0; i--)
             {
-                droneDeaths[i].DroneDeathAge += dt;
-                if (droneDeaths[i].DroneDeathAge >= BloomDroneVisual.DeathDuration) droneDeaths.RemoveAt(i);
+                Enemy enemy = deaths[i];
+                enemy.DeathAge += dt;
+                if (enemy.DeathAge >= enemy.DeathDuration) deaths.RemoveAt(i);
             }
         }
 
@@ -384,7 +390,7 @@ namespace Bloom
 
         public void Render(Vector2? shotgunMuzzle = null)
         {
-            art.Draw(enemies, droneDeaths, bolts, sparks, time, arena, Tuning.ExplosiveDroneBlastRadius,
+            art.Draw(enemies, deaths, bolts, sparks, time, arena, Tuning.ExplosiveDroneBlastRadius,
                 player.Position, meleeDirection, meleeVisualReach, MeleeAttackProgress, meleeWeapon, HeavyMelee);
             if (shotgunPelletTime > 0f && (!shotgunVisualMuzzle.HasValue ||
                 shotgunMuzzle.HasValue && !shotgunHasPresentedMuzzle))
@@ -448,7 +454,8 @@ namespace Bloom
         internal bool TestDroneHasSight(int index) => enemies[index].DroneSeesPlayer;
         internal Vector2 TestDroneDirection(int index) => enemies[index].ShotDirection;
         internal Vector2 TestDronePosition(int index) => enemies[index].Position;
-        internal int TestDroneDeathCount => droneDeaths.Count;
+        internal int TestDroneDeathCount => deaths.FindAll(enemy => enemy.IsDrone).Count;
+        internal int TestZombieDeathCount => deaths.FindAll(enemy => enemy.IsZombie).Count;
 
         internal int TestEnemyHealth(int index) => enemies[index].Health;
         internal float TestEnemyRadius(int index) => enemies[index].Radius;
@@ -861,7 +868,7 @@ namespace Bloom
                 else if (!enemy.IsExplosiveDrone && separation < touchRadius * touchRadius && enemy.ContactDelay <= 0f)
                 {
                     enemy.ContactDelay = .75f / EnemyAttackRate;
-                    if (player.Hurt(IncomingDamage(Tuning.ContactDamage), enemy.Position))
+                    if (player.Hurt(enemy.ImpactDamage, enemy.Position))
                         Cue?.Invoke(BloomCue.Hurt);
                 }
             }
@@ -909,7 +916,7 @@ namespace Bloom
                 if (arena.ClearPath(enemy.Position, player.Position))
                 {
                     enemy.DroneAnimation = DroneAttackPose;
-                    AddEnemyBolt(enemy, enemy.ShotDirection, 9.8f, Tuning.DroneShotDamage);
+                    AddEnemyBolt(enemy, enemy.ShotDirection, 9.8f);
                     Cue?.Invoke(BloomCue.DroneFire);
                 }
                 return false;
@@ -966,12 +973,12 @@ namespace Bloom
         {
             enemies.RemoveAt(index);
             enemy.DroneDetonated = true;
-            droneDeaths.Add(enemy);
+            TrackDeath(enemy);
             Burst(enemy.Position, 12, .35f);
             Cue?.Invoke(BloomCue.DroneBlast);
             float radius = Tuning.ExplosiveDroneBlastRadius;
             if ((player.Position - enemy.Position).sqrMagnitude <= radius * radius &&
-                arena.ClearPath(enemy.Position, player.Position) && player.Hurt(IncomingDamage(Tuning.ExplosiveDroneBlastDamage), enemy.Position))
+                arena.ClearPath(enemy.Position, player.Position) && player.Hurt(enemy.ImpactDamage, enemy.Position))
                 Cue?.Invoke(BloomCue.Hurt);
         }
 
@@ -1159,7 +1166,7 @@ namespace Bloom
             AddEnemyBolt(enemy, enemy.ShotDirection, 7.1f);
         }
 
-        private void AddEnemyBolt(Enemy enemy, Vector2 direction, float speed, int? damage = null)
+        private void AddEnemyBolt(Enemy enemy, Vector2 direction, float speed)
         {
             bolts.Add(new Bolt
             {
@@ -1167,11 +1174,9 @@ namespace Bloom
                 Velocity = direction * speed,
                 Life = 3.1f,
                 Radius = enemy.IsBoss ? .18f : .13f,
-                Damage = IncomingDamage(damage ?? Tuning.ProjectileDamage)
+                Damage = enemy.ImpactDamage
             });
         }
-
-        private int IncomingDamage(int baseDamage) => Mathf.RoundToInt(baseDamage * Tuning.EnemyDamageFactor(Threat));
 
         private void StrikeMelee(Vector2 direction)
         {
@@ -1318,7 +1323,7 @@ namespace Bloom
             Cue?.Invoke(BloomCue.Kill);
             Burst(enemy.Position, enemy.IsBoss ? 9 : 4, enemy.IsBoss ? .50f : .26f);
             enemies.RemoveAt(index);
-            if (enemy.IsDrone) droneDeaths.Add(enemy);
+            if (enemy.IsDrone || enemy.IsZombie) TrackDeath(enemy);
             int amount = enemy.IsBoss ? 8 : enemy.IsElite ? 3 : enemy.IsRiser ? 1 : 2;
             if (experiencePops.Count == 16) experiencePops.RemoveAt(0);
             experiencePops.Add(new ExperiencePop { Position = enemy.Position, Amount = amount, Life = 1f });
@@ -1330,6 +1335,12 @@ namespace Bloom
                 BossDefeated = true;
                 ClearHazards();
             }
+        }
+
+        private void TrackDeath(Enemy enemy)
+        {
+            if (deaths.Count >= MaximumDeathVisuals) deaths.RemoveAt(0);
+            deaths.Add(enemy);
         }
 
         private void UpdateThreatAfterKill()
@@ -1503,6 +1514,7 @@ namespace Bloom
             private readonly Transform enemyLayer;
             private readonly Transform projectileLayer;
             private readonly Transform effectsLayer;
+            private readonly Sprite[] riserDeathFrames, skimmerDeathFrames;
             private readonly Dictionary<EnemyKind, EnemyPool> enemyPools = new Dictionary<EnemyKind, EnemyPool>();
             private readonly List<BloomShape> shots = new List<BloomShape>();
             private readonly List<BloomShape> impacts = new List<BloomShape>();
@@ -1516,20 +1528,25 @@ namespace Bloom
                 enemyLayer = paint.Group(paint.Root, "Enemies");
                 projectileLayer = paint.Group(paint.Root, "Enemy shots");
                 effectsLayer = paint.Group(paint.Root, "Combat effects");
+                riserDeathFrames = UsableDeathFrames(paint.Theme.RiserDeathFrames);
+                skimmerDeathFrames = UsableDeathFrames(paint.Theme.SkimmerDeathFrames);
             }
 
+            private static Sprite[] UsableDeathFrames(Sprite[] frames) =>
+                frames == null ? Array.Empty<Sprite>() : Array.FindAll(frames, frame => frame != null);
+
             public void Draw(
-                List<Enemy> enemies, List<Enemy> droneDeaths, List<Bolt> bolts, List<Spark> sparks,
+                List<Enemy> enemies, List<Enemy> deaths, List<Bolt> bolts, List<Spark> sparks,
                 float time, BloomArena arena, float blastRadius,
                 Vector2 meleeOrigin, Vector2 meleeDirection, float meleeReach, float meleeProgress, BloomItem? meleeWeapon, bool heavyMelee)
             {
-                DrawEnemies(enemies, droneDeaths, time, arena, blastRadius);
+                DrawEnemies(enemies, deaths, time, arena, blastRadius);
                 DrawShots(bolts);
                 DrawImpacts(sparks);
                 DrawMelee(meleeOrigin, meleeDirection, meleeReach, meleeProgress, meleeWeapon, heavyMelee);
             }
 
-            private void DrawEnemies(List<Enemy> enemies, List<Enemy> droneDeaths, float time, BloomArena arena, float blastRadius)
+            private void DrawEnemies(List<Enemy> enemies, List<Enemy> deaths, float time, BloomArena arena, float blastRadius)
             {
                 foreach (EnemyPool pool in enemyPools.Values)
                     pool.Used = 0;
@@ -1539,8 +1556,13 @@ namespace Bloom
                     BloomVisualKind kind = VisualKindFor(enemy.Kind);
                     DrawEnemy(AcquireEnemyArt(enemy, kind), enemy, kind, time, arena, blastRadius);
                 }
-                foreach (Enemy enemy in droneDeaths)
-                    DrawDroneDeath(AcquireEnemyArt(enemy, VisualKindFor(enemy.Kind)), enemy, blastRadius);
+                foreach (Enemy enemy in deaths)
+                {
+                    BloomVisualKind kind = VisualKindFor(enemy.Kind);
+                    EnemyArt art = AcquireEnemyArt(enemy, kind);
+                    if (enemy.IsDrone) DrawDroneDeath(art, enemy, blastRadius);
+                    else DrawZombieDeath(art, enemy, kind);
+                }
 
                 foreach (EnemyPool pool in enemyPools.Values)
                     for (int i = pool.Used; i < pool.Art.Count; i++)
@@ -1657,15 +1679,32 @@ namespace Bloom
             private void DrawDroneDeath(EnemyArt art, Enemy enemy, float blastRadius)
             {
                 art.HealthTrack.enabled = art.Health.enabled = false;
-                art.DroneView.ShowDeath(enemy.Position, enemy.DroneFacing, enemy.DroneDeathAge, visible: true, enemy.Radius / enemy.BaseRadius);
+                art.DroneView.ShowDeath(enemy.Position, enemy.DroneFacing, enemy.DeathAge, visible: true, enemy.Radius / enemy.BaseRadius);
                 art.Warning.enabled = enemy.DroneDetonated;
                 if (enemy.DroneDetonated)
                 {
-                    float progress = Mathf.Clamp01(enemy.DroneDeathAge / BloomDroneVisual.DeathDuration);
+                    float progress = Mathf.Clamp01(enemy.DeathAge / BloomDroneVisual.DeathDuration);
                     Color tint = Color.Lerp(paint.Theme.Warning, paint.Theme.Reward, progress);
                     PlaceGlyph(art.Warning, Vector2.zero, blastRadius * 2f * Mathf.Lerp(.30f, 1f, progress),
                         Opacity(tint, 1f - progress));
                 }
+            }
+
+            private void DrawZombieDeath(EnemyArt art, Enemy enemy, BloomVisualKind kind)
+            {
+                Sprite[] frames = kind == BloomVisualKind.Riser ? riserDeathFrames : skimmerDeathFrames;
+                if (art.SpriteView == null || frames.Length == 0)
+                {
+                    SetVisible(art.Root, false);
+                    return;
+                }
+                art.Root.localPosition = enemy.Position;
+                art.HealthTrack.enabled = art.Health.enabled = art.Warning.enabled = false;
+                PlaceGlyph(art.Body, Vector2.zero, enemy.Radius * 2f, paint.Theme.GetColor(kind));
+                float progress = Mathf.Clamp01(enemy.DeathAge / ZombieDeathDuration);
+                int frame = Mathf.Min(frames.Length - 1, Mathf.FloorToInt(progress * frames.Length));
+                float opacity = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.82f, 1f, progress));
+                art.SpriteView.PresentDeath(frames[frame], enemy.Velocity.x > .05f, opacity);
             }
 
             private void DrawShots(List<Bolt> bolts)

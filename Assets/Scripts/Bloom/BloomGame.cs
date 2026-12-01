@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Bloom
 {
-    internal enum BloomToolbarAction { None, Repair, MiniMap, AreaMap, Inventory }
+    internal enum BloomToolbarAction { None, Repair, MiniMap, AreaMap, Pouch, Inventory }
 
     [DisallowMultipleComponent]
     public sealed class BloomGame : MonoBehaviour
@@ -169,7 +169,7 @@ namespace Bloom
             if (State == Phase.Playing && Input.GetMouseButtonDown(0))
             {
                 toolbar = ui.ToolbarActionAt(Input.mousePosition);
-                toolbarMouseCaptured = toolbar != BloomToolbarAction.None;
+                toolbarMouseCaptured = ui.IsToolbarPointer(Input.mousePosition);
             }
             else if (toolbarMouseCaptured && !Input.GetMouseButton(0))
                 toolbarMouseCaptured = false;
@@ -516,6 +516,7 @@ namespace Bloom
             if (Player.InventoryPressed) return BloomToolbarAction.Inventory;
             if (Player.MapPressed) return BloomToolbarAction.AreaMap;
             if (Player.MinimapPressed) return BloomToolbarAction.MiniMap;
+            if (Player.PouchPressed) return BloomToolbarAction.Pouch;
             return Player.RepairPressed ? BloomToolbarAction.Repair : BloomToolbarAction.None;
         }
 
@@ -529,6 +530,9 @@ namespace Bloom
                 case BloomToolbarAction.AreaMap when Gear.HasAreaMap:
                     OpenMap();
                     return true;
+                case BloomToolbarAction.Pouch when Gear.TryFindPouchPlacement(out _, out _):
+                    OpenInventory();
+                    return BeginPacking(BloomItem.Pouch);
                 case BloomToolbarAction.Inventory:
                     OpenInventory();
                     return true;

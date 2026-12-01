@@ -10,6 +10,7 @@ namespace Bloom
         private const float DustDuration = .34f;
         private const float OpenDuration = .16f;
         private const float CrateWidth = 1.36f;
+        private const float CanopyWidth = 2.55f;
         private const float FallbackCrateHeight = .76f;
         private const float CrateBounceHeight = .17f;
 
@@ -17,13 +18,14 @@ namespace Bloom
         private readonly Sprite[] canopyFrames, collapseFrames, crateFrames;
         private readonly BloomShape shadow, dust, closedFallback, openFallback;
         private readonly Color dustColor;
+        private readonly float canopyScale;
 
         internal float OpenedCrateTop
         {
             get
             {
                 if (crateFrames.Length == 0) return FallbackCrateHeight * .5f + CrateBounceHeight;
-                Bounds opened = crateFrames[crateFrames.Length - 1].bounds;
+                Bounds opened = BloomItemArt.ContentBounds(crateFrames[crateFrames.Length - 1]);
                 return opened.max.y * (CrateWidth / opened.size.x) + CrateBounceHeight;
             }
         }
@@ -33,6 +35,8 @@ namespace Bloom
             canopyFrames = UsableFrames(paint.Theme.AirdropCanopyFrames);
             collapseFrames = UsableFrames(paint.Theme.AirdropCollapseFrames);
             crateFrames = UsableFrames(paint.Theme.AirdropCrateFrames);
+            Sprite[] canopySamples = canopyFrames.Length > 0 ? canopyFrames : collapseFrames;
+            canopyScale = canopySamples.Length > 0 ? CanopyWidth / BloomItemArt.ContentBounds(canopySamples[0]).size.x : 1f;
             parachute = paint.Group(root, "Airdrop Parachute").gameObject.AddComponent<SpriteRenderer>();
             parachute.sortingOrder = 29;
             crate = paint.Group(root, "Airdrop Crate").gameObject.AddComponent<SpriteRenderer>();
@@ -97,7 +101,7 @@ namespace Bloom
             int step = opened ? FrameAtTime(openElapsed, OpenDuration, crateFrames.Length) : 0;
             crate.enabled = true;
             crate.sprite = crateFrames[step];
-            float scale = CrateWidth / crate.sprite.bounds.size.x;
+            float scale = CrateWidth / BloomItemArt.ContentBounds(crate.sprite).size.x;
             crate.transform.localScale = new Vector3(scale * (1f + .23f * contact), scale * (1f - .27f * contact), 1f);
             crate.transform.localPosition = position + Vector2.down * (.10f * contact);
             crate.transform.localRotation = Quaternion.Euler(0f, 0f, swing);
@@ -116,9 +120,8 @@ namespace Bloom
                 : collapseFrames[FrameAtTime(landedTime, CollapseDuration, collapseFrames.Length)];
             float fold = collapsing ? Mathf.Clamp01(landedTime / CollapseDuration) : 0f;
             // Source tiles reserve space for the folded canopy and share the suspension line pivot.
-            float scale = 4.55f / parachute.sprite.bounds.size.x;
             parachute.transform.localPosition = position + new Vector2(fold * .34f, Mathf.Lerp(.38f, -.20f, fold));
-            parachute.transform.localScale = new Vector3(scale, scale * (1f - fold * .17f), 1f);
+            parachute.transform.localScale = new Vector3(canopyScale, canopyScale * (1f - fold * .17f), 1f);
             parachute.transform.localRotation = Quaternion.Euler(0f, 0f, -swing - fold * 9f);
             parachute.color = new Color(1f, 1f, 1f, 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, 1f, fold)));
         }

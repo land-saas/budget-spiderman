@@ -5,7 +5,7 @@ using Object = UnityEngine.Object;
 
 namespace Bloom
 {
-    internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch, Shotgun, Hammer, Crowbar, FireAxe }
+    internal enum BloomItem { Repair, Reel, Coil, Capacitor, MiniMap, AreaMap, Pouch, Shotgun, Hammer, Crowbar, FireAxe, HeartCore }
     internal enum BloomCaseAction { None, Opened, Used, Unlocked, Dismissed }
 
     internal sealed class BloomGear
@@ -35,6 +35,7 @@ namespace Bloom
         private readonly BloomPlayer player;
         private readonly Func<bool> isPlaytest;
         private readonly BloomGameplaySettings.SupplyTuning supplyTuning;
+        private readonly int startingHearts;
         private readonly BloomBackpack backpack;
         private readonly int[] ownedRanks = new int[PackableItemCount];
         private readonly List<Pickup> airdrops = new List<Pickup>();
@@ -121,6 +122,7 @@ namespace Bloom
             this.isPlaytest = isPlaytest;
             settings = BloomGameplaySettings.Resolve(settings);
             supplyTuning = settings.Supply;
+            startingHearts = settings.Combat.StartingHearts;
             backpack = new BloomBackpack(settings);
         }
 
@@ -178,7 +180,8 @@ namespace Bloom
             Vector2 position = ChooseAirdropSite(random);
             Transform root = paint.Group(airdropField, "Airdrop");
             root.localPosition = position;
-            BloomItem item = RollSupplyItem(random, supplyTuning.AirdropGearChance, allowShotgunUpgrade: true);
+            BloomItem item = player.MaxHealth == startingHearts && CanUse(BloomItem.HeartCore) ? BloomItem.HeartCore :
+                RollSupplyItem(random, supplyTuning.AirdropGearChance, allowShotgunUpgrade: true);
             var drop = BuildCase(root, position, item, new BloomAirdropView(paint, root));
             drop.ItemVisual.enabled = false;
             airdrops.Add(drop);
@@ -358,12 +361,13 @@ namespace Bloom
                 random.NextDouble() < AirdropShotgunUpgradeChance)
                 return BloomItem.Shotgun;
 
-            var options = new List<BloomItem>(PackableItemCount);
+            var options = new List<BloomItem>(PackableItemCount + 1);
             for (int part = (int)BloomItem.Reel; part <= (int)BloomItem.Capacitor; part++)
                 if (CanUse((BloomItem)part)) options.Add((BloomItem)part);
             if (allowPouch && CanUse(BloomItem.Pouch)) options.Add(BloomItem.Pouch);
             if (CanUse(BloomItem.Crowbar)) options.Add(BloomItem.Crowbar);
             if (CanUse(BloomItem.FireAxe)) options.Add(BloomItem.FireAxe);
+            if (CanUse(BloomItem.HeartCore)) options.Add(BloomItem.HeartCore);
             return options.Count == 0 ? BloomItem.Repair : options[random.Next(options.Count)];
         }
 
@@ -379,6 +383,8 @@ namespace Bloom
                     return (CanUse(item) ? "UNLOCK " : "UNLOCKED  •  ") + Name(item).ToUpperInvariant();
                 if (item == BloomItem.Repair)
                     return CanUse(item) ? $"TAKE REPAIR KIT  •  {RepairKits}/{RepairCapacity}" : "REPAIR KIT  •  BAG FULL";
+                if (item == BloomItem.HeartCore)
+                    return CanUse(item) ? "TAKE HEART CORE  •  +1 MAX HEALTH" : "HEART CORE  •  MAX HEALTH";
                 if (item == BloomItem.Pouch)
                     return CanUse(item) ? "TAKE BAG PATCH" : "BAG PATCH  •  NO ROOM";
                 string name = Name(item).ToUpperInvariant();
@@ -520,6 +526,8 @@ namespace Bloom
                 UnlockMap(map);
             else if (item == BloomItem.Repair)
                 RepairKits++;
+            else if (item == BloomItem.HeartCore)
+                player.IncreaseHealthCapacity();
             else if (item == BloomItem.Pouch)
                 backpack.CollectPouch();
             else
@@ -584,6 +592,7 @@ namespace Bloom
             BloomItem.Hammer => "Hammer",
             BloomItem.Crowbar => "Crowbar",
             BloomItem.FireAxe => "Fire Axe",
+            BloomItem.HeartCore => "Heart Core",
             _ => "Repair Kit"
         };
 
@@ -600,6 +609,7 @@ namespace Bloom
             BloomItem.Hammer => "Aimed melee",
             BloomItem.Crowbar => "Fast melee sweeps",
             BloomItem.FireAxe => "Heavy melee sweeps",
+            BloomItem.HeartCore => "Adds one heart to your health limit",
             _ => string.Empty
         };
 
@@ -621,6 +631,7 @@ namespace Bloom
         private bool CanUse(BloomItem item) => item switch
         {
             BloomItem.Repair => RepairKits < RepairCapacity,
+            BloomItem.HeartCore => player.CanIncreaseHealthCapacity,
             BloomItem.MiniMap => !HasMiniMap,
             BloomItem.AreaMap => !HasAreaMap,
             BloomItem.Pouch => backpack.CanCollectPouch,
@@ -650,14 +661,14 @@ namespace Bloom
                 ? paint.Placeholder(root, "Open Case", BloomVisualKind.OpenCase, offset, CaseVisualSize, 25) : null;
             float containerTop = airdrop?.OpenedCrateTop ?? CaseVisualSize.y * .5f;
             if (open != null && open.transform.TryGetComponent(out SpriteRenderer chestRenderer))
-                containerTop = chestRenderer.sprite.bounds.max.y * open.transform.localScale.y;
+                containerTop = BloomItemArt.ContentBounds(chestRenderer.sprite).max.y * open.transform.localScale.y;
 
             BloomVisualKind visual = BloomItemArt.VisualFor(kind);
             float itemSize = BloomItemArt.SpriteFor(kind, paint.Theme) == null ? RevealedPlaceholderSize : RevealedSpriteSize;
             BloomShape item = paint.Placeholder(root, Name(kind), visual, offset, Vector2.one * itemSize, 26);
             float itemBottom = -itemSize * .5f;
             if (item.transform.TryGetComponent(out SpriteRenderer renderer))
-                itemBottom = renderer.sprite.bounds.min.y * item.transform.localScale.y;
+                itemBottom = BloomItemArt.ContentBounds(renderer.sprite).min.y * item.transform.localScale.y;
             item.transform.localPosition += Vector3.up * (containerTop + ItemCaseGap - itemBottom);
 
             return new Pickup

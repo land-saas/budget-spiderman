@@ -124,19 +124,24 @@ namespace Bloom
             [SerializeField, Range(.04f, .55f)] private float duration = .145f;
             [SerializeField, Range(.12f, 4f)] private float cooldown = .72f;
             [SerializeField, Range(0f, .9f)] private float invulnerability = .21f;
+            [SerializeField, Range(1, 5)] private int maximumStamina = 3;
+            [SerializeField, Range(0f, 3f)] private float staminaRechargeDelay = .9f;
+            [SerializeField, Range(.2f, 5f)] private float staminaPerSecond = 1f;
 
             internal float LaunchSpeed => Bounded(launchSpeed, 3f, 24f);
             internal float MaximumSpeed => Bounded(maximumSpeed, LaunchSpeed, 24f);
             internal float Duration => Bounded(duration, .04f, .55f);
             internal float Cooldown => Bounded(cooldown, Mathf.Max(.12f, Duration), 4f);
             internal float Invulnerability => Bounded(invulnerability, 0f, .9f);
+            internal int MaximumStamina => Mathf.Clamp(maximumStamina, 1, 5);
+            internal float StaminaRechargeDelay => Bounded(staminaRechargeDelay, 0f, 3f);
+            internal float StaminaPerSecond => Bounded(staminaPerSecond, .2f, 5f);
         }
 
         [Serializable]
-        internal sealed class CombatTuning : ISerializationCallbackReceiver
+        internal sealed class CombatTuning
         {
-            private const int PointsPerLegacyPip = 20;
-            private const int MaxConfigurableHealth = 400;
+            internal const int HeartLimit = 5;
 
             [Header("Enemies")]
             [SerializeField, Range(.25f, 4f)] private float spawnIntervalMultiplier = 1f;
@@ -160,33 +165,24 @@ namespace Bloom
             [FormerlySerializedAs("townWaveGrowthPerLevel"), SerializeField, Range(1f, 1.65f)]
             private float townWaveGrowthPerThreat = 1.20f;
             [SerializeField, Range(0f, .10f)] private float enemySizePerThreat = .05f;
-            [SerializeField, Range(0f, .30f)] private float enemyDamagePerThreat = .18f;
             [SerializeField, Range(0f, .25f)] private float enemyAttackRatePerThreat = .10f;
 
             [Header("Drones")]
             [SerializeField, Range(2f, 28f)] private float droneSightRange = 16f;
             [SerializeField, Range(1f, 24f)] private float droneAttackRange = 13f;
-            [SerializeField, Range(1, MaxConfigurableHealth)] private int droneShotDamage = 6;
             [SerializeField, Range(.5f, 5f)] private float droneShotRecovery = 2.25f;
             [SerializeField, Range(.2f, 2f)] private float explosiveDroneFuse = .62f;
             [SerializeField, Range(.8f, 5f)] private float explosiveDroneBlastRadius = 2.6f;
-            [SerializeField, Range(1, MaxConfigurableHealth)] private int explosiveDroneBlastDamage = 16;
 
             [Header("Grapple")]
             [SerializeField, Range(0, 30), Tooltip("Damage to the first enemy touched by a flying hook. Set to 0 to disable.")]
             private int hookDamage = 1;
 
             [Header("Suit")]
-            [SerializeField, Range(1, MaxConfigurableHealth)] private int maximumHealth = 100;
-            [SerializeField, Range(0, MaxConfigurableHealth)] private int contactDamage = 8;
-            [SerializeField, Range(0, MaxConfigurableHealth)] private int projectileDamage = 8;
-            [SerializeField, Range(0, MaxConfigurableHealth), Tooltip("Health restored on a level-up or at a recovery stop.")]
-            private int standardRecovery = 20;
-            [SerializeField, Range(1, MaxConfigurableHealth), Tooltip("Health restored by a repair kit or the Reservoir reward.")]
-            private int repairHealing = 40;
+            [SerializeField, Range(1, HeartLimit)] private int startingHearts = 3;
+            [SerializeField, Range(0, HeartLimit), Tooltip("Hearts restored on a level-up.")]
+            private int levelUpHearts = 1;
             [SerializeField, Range(.1f, 4f)] private float hitProtectionTime = 1f;
-            [FormerlySerializedAs("suitHealth"), SerializeField, HideInInspector]
-            private int legacySuitHealth;
 
             [Header("Swing Momentum")]
             [FormerlySerializedAs("swingMeleeSpeed"), SerializeField, Range(.5f, 20f)] private float swingTravelSpeed = 3.5f;
@@ -238,21 +234,15 @@ namespace Bloom
             internal int TownMaximumEnemies => Mathf.Min(24, MaximumEnemies + Mathf.Clamp(townExtraEnemies, 0, 12));
             internal float TownWaveGrowthPerThreat => Bounded(townWaveGrowthPerThreat, 1f, 1.65f);
             internal float EnemySizeFactor(int threat) => 1f + (threat - 1) * Bounded(enemySizePerThreat, 0f, .10f);
-            internal float EnemyDamageFactor(int threat) => 1f + (threat - 1) * Bounded(enemyDamagePerThreat, 0f, .30f);
             internal float EnemyAttackRate(int threat) => 1f + (threat - 1) * Bounded(enemyAttackRatePerThreat, 0f, .25f);
             internal float DroneSightRange => Bounded(droneSightRange, 2f, 28f);
             internal float DroneAttackRange => Mathf.Min(DroneSightRange, Bounded(droneAttackRange, 1f, 24f));
-            internal int DroneShotDamage => Mathf.Clamp(droneShotDamage, 1, MaxConfigurableHealth);
             internal float DroneShotRecovery => Bounded(droneShotRecovery, .5f, 5f);
             internal float ExplosiveDroneFuse => Bounded(explosiveDroneFuse, .2f, 2f);
             internal float ExplosiveDroneBlastRadius => Bounded(explosiveDroneBlastRadius, .8f, 5f);
-            internal int ExplosiveDroneBlastDamage => Mathf.Clamp(explosiveDroneBlastDamage, 1, MaxConfigurableHealth);
             internal int HookDamage => Mathf.Clamp(hookDamage, 0, 30);
-            internal int MaximumHealth => Mathf.Clamp(maximumHealth, 1, MaxConfigurableHealth);
-            internal int ContactDamage => Mathf.Clamp(contactDamage, 0, MaxConfigurableHealth);
-            internal int ProjectileDamage => Mathf.Clamp(projectileDamage, 0, MaxConfigurableHealth);
-            internal int StandardRecovery => Mathf.Clamp(standardRecovery, 0, MaxConfigurableHealth);
-            internal int RepairHealing => Mathf.Clamp(repairHealing, 1, MaxConfigurableHealth);
+            internal int StartingHearts => Mathf.Clamp(startingHearts, 1, HeartLimit);
+            internal int StandardRecovery => Mathf.Clamp(levelUpHearts, 0, HeartLimit);
             internal float HitProtectionTime => Bounded(hitProtectionTime, .1f, 4f);
             internal float SwingTravelSpeed => Bounded(swingTravelSpeed, .5f, 20f);
             internal float LightReach => Bounded(lightReach, .2f, 8f);
@@ -275,14 +265,6 @@ namespace Bloom
             internal float ShotgunInterval(int rank) => Bounded(rank > 1 ? shotgunRankTwoInterval : shotgunInterval, .15f, 3f);
             internal float ShotgunReload(int rank) => Bounded(rank > 1 ? shotgunRankTwoReload : shotgunReload, .25f, 6f);
 
-            public void OnBeforeSerialize() { }
-
-            public void OnAfterDeserialize()
-            {
-                if (legacySuitHealth == 0) return;
-                maximumHealth = Math.Min(Math.Max(legacySuitHealth, 1), 20) * PointsPerLegacyPip;
-                legacySuitHealth = 0;
-            }
         }
 
         [Serializable]

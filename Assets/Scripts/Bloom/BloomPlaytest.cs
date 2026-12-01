@@ -56,6 +56,7 @@ namespace Bloom
             CheckThemeReplacement();
             CheckMeshArt("The default scene limits sprites to the town map, regular enemies, equipment and weapons");
             CheckEnemySpriteAssignments();
+            CheckUnifiedSpriteArt();
             yield return Capture("Bloom-title.png");
 
             var player = game.Player;
@@ -69,6 +70,7 @@ namespace Bloom
                 "Start enters the top-down Crosswind map directly");
             Check(arena.CacheSites.Length == 0 && game.Fuel.Count == 0 && combat.Fuel == 0 && combat.FuelRequired == 10,
                 "Crosswind starts with zero fuel and no authored caches, and requires ten drops");
+            Check(player.Health == 3 && player.MaxHealth == 3, "The player starts a new run with three full hearts");
             yield return Capture("Bloom-town-street.png");
             yield return Capture("Bloom-town.png", overview: true);
             CheckBasicPlayer();
@@ -112,12 +114,14 @@ namespace Bloom
 
             yield return CheckAutomaticHammer(swingSeed);
             yield return CheckSwingCombat(swingSeed);
+            yield return CheckDashStamina(swingSeed);
             yield return CheckRoofFlight(swingSeed);
             CheckStreetHooks(swingSeed);
             yield return CheckFreelyAimedRope(swingSeed);
             CheckHookDamage(swingSeed);
             CheckHiddenSpawns(swingSeed);
             yield return CheckDrones(swingSeed);
+            yield return CheckZombieDeath(swingSeed);
             CheckStreetMomentum(swingSeed);
             yield return CheckFuelDrops(swingSeed);
             yield return CheckLevelAirdrop(swingSeed);
@@ -270,6 +274,10 @@ namespace Bloom
             CheckItemSprites(firstPart);
             Check(SpriteIsVisible(openCase) && !SpriteIsVisible(closedCase),
                 "Opening the authored chest swaps the closed sprite for the matching open sprite");
+            var revealedGear = caseRoot?.Find(BloomGear.Name(firstPart))?.GetComponent<SpriteRenderer>();
+            Check(revealedGear != null && openCase != null &&
+                VisibleSpriteBounds(revealedGear).yMin > VisibleSpriteBounds(openCase).yMax + .04f,
+                "The loot clears the visible edge of the open chest");
             CheckMeshArt("Town equipment uses sprites while fuel and other placeholders retain their meshes");
             yield return Capture("Bloom-case-open.png", playerZoom: 2.35f);
             Step(0, chestAim, interact: true);
@@ -287,14 +295,14 @@ namespace Bloom
             int previousTripSeed = game.RunSeed;
             for (int i = 0; i < 7 && game.State == BloomGame.Phase.Playing; i++)
             {
-                player.Hurt(20, player.Position + Vector2.right);
+                player.Hurt(1, player.Position + Vector2.right);
                 for (int j = 0; j < 125 && game.State == BloomGame.Phase.Playing; j++)
                     Step(0, player.Position + Vector2.up);
             }
             Check(game.State == BloomGame.Phase.Lost, "A depleted suit triggers the loss screen");
             game.StartRun();
             Check(game.State == BloomGame.Phase.Playing && game.Stop == BloomStopKind.Town
-                && player.Health == 100 && player.Health == player.MaxHealth && player.HealthFraction == 1f &&
+                && player.Health == 3 && player.Health == player.MaxHealth && player.HealthFraction == 1f &&
                 combat.Kills == 0 && game.Gear.EquipmentCount == 0
                 && game.Gear.OpenedCount == 0 && game.RunSeed != previousTripSeed && game.Fuel.Count == 0,
                 "Retry returns to Crosswind with a fresh seed and clears fuel, enemies and equipment");
@@ -312,6 +320,7 @@ namespace Bloom
             yield return CheckMapTools(swingSeed);
             yield return CheckUtilityToolbar(swingSeed);
             yield return CheckOwnedStash(swingSeed);
+            yield return CheckHeartCores(swingSeed);
 
             Debug.Log(failures == 0 ? "BLOOM_PLAYTEST_OK" : $"BLOOM_PLAYTEST_FAILED ({failures} checks)");
             AudioListener.pause = false;
@@ -532,17 +541,18 @@ namespace Bloom
             var gear = game.Gear;
             Vector2 origin = player.Position;
             int authoredCases = gear.Count;
+            player.EnterStop(origin, 1, arena.Floor, streetMap: true);
 
             Check(combat.ExperienceToNext == 18, "A fresh run requires eighteen enemy XP for level two");
             DefeatRisersForExperience(17);
             Check(combat.Level == 1 && combat.Experience == 17 && gear.AirdropCount == 0 &&
-                !gear.LatestAirdropPosition.HasValue && !gear.LatestAirdropLanded,
+                !gear.LatestAirdropPosition.HasValue && !gear.LatestAirdropLanded && player.Health == 1,
                 "Enemy XP below the level threshold calls no airdrop");
             DefeatRisersForExperience(1);
             Vector2? landing = gear.LatestAirdropPosition;
             Check(combat.Level == 2 && combat.ExperienceToNext == 29 && gear.AirdropCount == 1 && landing.HasValue &&
-                !gear.LatestAirdropLanded && gear.Count == authoredCases,
-                "Earned level two calls exactly one descending crate without replacing any authored cases");
+                !gear.LatestAirdropLanded && gear.Count == authoredCases && player.Health == 2 && player.MaxHealth == 3,
+                "Earned level two restores one heart and calls one crate without replacing any authored cases");
             if (landing is not Vector2 site) yield break;
 
             Vector2 waypoint = arena.Street.NextWaypoint(origin, site, BloomPlayer.Radius);
@@ -561,6 +571,14 @@ namespace Bloom
             Vector3 fallingPose = crate != null ? crate.transform.localPosition : Vector3.zero;
             Check(crate != null && canopy != null && !gear.LatestAirdropLanded,
                 "The falling crate and animated canopy render before landing");
+            if (crate != null && canopy != null)
+            {
+                Rect crateArt = VisibleSpriteBounds(crate);
+                Rect canopyArt = VisibleSpriteBounds(canopy);
+                Check(canopyArt.width > crateArt.width * 1.2f && canopyArt.width < crateArt.width * 3.5f &&
+                    canopyArt.yMax > crateArt.yMax && canopyArt.yMin < crateArt.yMax + 1.1f,
+                    "The unified parachute art covers a proportionate width and hangs above its crate");
+            }
             yield return Capture("Bloom-airdrop-descending.png", playerZoom: 5.2f);
 
             float beforePause = game.Elapsed;
@@ -592,8 +610,10 @@ namespace Bloom
                 "The landed crate shows its open frame before the reward is claimed");
             var reward = crate == null ? null : Array.Find(crate.transform.parent.GetComponentsInChildren<SpriteRenderer>(),
                 sprite => sprite.enabled && sprite.sortingOrder == 26);
-            Check(reward != null && reward.bounds.min.y > crate.bounds.max.y + .04f,
+            Check(reward != null && VisibleSpriteBounds(reward).yMin > VisibleSpriteBounds(crate).yMax + .04f,
                 "The revealed loot is visibly separated above the open crate");
+            Check(reward != null && reward.sprite == BloomItemArt.SpriteFor(BloomItem.HeartCore, game.Theme) &&
+                player.MaxHealth == 3, "The first eligible airdrop reveals a Heart Core before it is claimed");
             yield return Capture("Bloom-airdrop-open.png", playerZoom: 4.4f);
             DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
             Check(combat.Level == 3 && combat.ExperienceToNext == 47 && gear.AirdropCount == 1 &&
@@ -601,8 +621,9 @@ namespace Bloom
                 "Leveling again keeps only the unclaimed crate and rounds the next XP threshold up");
             StepStreet(Vector2.zero, site, interact: true);
             game.UpdateCamera(0f);
-            Check(gear.UsedCount == usedBefore + 1 && SupplyRewardCount() == itemsBefore + 1,
-                "The second interact adds the airdrop reward to the inventory");
+            Check(gear.UsedCount == usedBefore + 1 && SupplyRewardCount() == itemsBefore + 1 &&
+                player.MaxHealth == 4 && player.Health == 4,
+                "The second interact claims the core, adding and filling a fourth heart");
 
             DefeatRisersForExperience(combat.ExperienceToNext - combat.Experience);
             Check(combat.Level == 4 && gear.AirdropCount == 2 && !gear.LatestAirdropLanded,
@@ -625,6 +646,49 @@ namespace Bloom
                 "A fresh run removes both claimed and descending airdrops");
         }
 
+        private IEnumerator CheckDashStamina(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            game.View.orthographicSize = 100f;
+            Check(Mathf.Approximately(player.Stamina, 3f) && Mathf.Approximately(player.StaminaFraction, 1f),
+                "A new run begins with three full stamina segments");
+
+            bool spentOnLaunch = true;
+            for (int dash = 1; dash <= 3; dash++)
+            {
+                StepStreet(Vector2.zero, player.Position + Vector2.right * 4f, dash: true);
+                spentOnLaunch &= player.StrikeId == dash && Mathf.Abs(player.Stamina - (3 - dash)) < .01f;
+                for (int i = 0; i < 90; i++) StepStreet(Vector2.zero, player.Position + Vector2.right);
+            }
+            Check(spentOnLaunch && player.Stamina < .01f,
+                "Each launch spends one stamina segment and repeated dashes can empty all three");
+
+            int beforeFailedDash = player.StrikeId;
+            StepStreet(Vector2.zero, player.Position + Vector2.right * 4f, dash: true);
+            Check(player.StrikeId == beforeFailedDash && player.Stamina < .01f,
+                "A dash request at empty stamina cannot launch or spend energy");
+            yield return Capture("Bloom-stamina-empty.png", playerZoom: 7f);
+
+            game.Pause();
+            float pausedAt = game.Elapsed;
+            for (int i = 0; i < 180; i++) game.StepRun(Tick);
+            Check(game.State == BloomGame.Phase.Paused && Mathf.Approximately(game.Elapsed, pausedAt) &&
+                player.Stamina < .01f, "Stamina recovery pauses with the run");
+            game.Resume();
+
+            int recoveryTicks = 0;
+            for (; recoveryTicks < 240 && player.Stamina < 1f; recoveryTicks++)
+                StepStreet(Vector2.zero, player.Position + Vector2.right);
+            float refilled = player.Stamina;
+            Check(recoveryTicks * Tick > 1f && recoveryTicks * Tick < 1.3f &&
+                refilled >= 1f && player.StrikeId == beforeFailedDash,
+                "Stamina refills after its delay and a denied dash does not launch later by itself");
+            StepStreet(Vector2.zero, player.Position + Vector2.right * 4f, dash: true);
+            Check(player.StrikeId == beforeFailedDash + 1 && player.Stamina < .04f,
+                "One restored segment allows the next dash");
+        }
+
         private void DefeatRisersForExperience(int count)
         {
             var combat = game.Combat;
@@ -638,7 +702,7 @@ namespace Bloom
         private int SupplyRewardCount()
         {
             var gear = game.Gear;
-            return gear.RepairKits + gear.Pouches + gear.OwnedRank(BloomItem.Reel) + gear.OwnedRank(BloomItem.Coil) +
+            return game.Player.MaxHealth + gear.RepairKits + gear.Pouches + gear.OwnedRank(BloomItem.Reel) + gear.OwnedRank(BloomItem.Coil) +
                 gear.OwnedRank(BloomItem.Capacitor) + gear.OwnedRank(BloomItem.Shotgun) +
                 gear.OwnedRank(BloomItem.Crowbar) + gear.OwnedRank(BloomItem.FireAxe);
         }
@@ -766,27 +830,33 @@ namespace Bloom
 
             player.EnterStop(outsideBaseContact, player.MaxHealth, arena.Floor, streetMap: true);
             combat.Step(Tick, hidden, melee: null);
-            Check(player.Health == player.MaxHealth - 18,
-                "The wider threat-eight zombie reaches across the comparison gap and deals 18 HP");
+            Check(player.Health == player.MaxHealth - 1,
+                "The wider threat-eight zombie hits across the comparison gap for one heart");
 
             game.StartRun(seed);
             player.EnterStop(riserSite - direction * .6f, player.MaxHealth, arena.Floor, streetMap: true);
             combat.AddTestRiser(riserSite);
             combat.Step(Tick, hidden, melee: null);
-            Check(player.Health == player.MaxHealth - 8, "A starting zombie contact deals 8 HP");
+            Check(player.Health == player.MaxHealth - 1, "A starting zombie contact deals one heart");
+
+            game.StartRun(seed);
+            player.EnterStop(riserSite - direction * .6f, player.MaxHealth, arena.Floor, streetMap: true);
+            combat.AddTestRiser(riserSite, elite: true);
+            combat.Step(Tick, hidden, melee: null);
+            Check(player.Health == player.MaxHealth - 2, "An elite contact deals two hearts");
 
             var startingShot = MeasureTrackingDrone(seed, 0, hidden);
             var lateShot = MeasureTrackingDrone(seed, 56, hidden);
-            Check(startingShot.Damage == 6 && lateShot.Damage == 14,
-                "Live tracking projectiles increase from 6 to 14 HP as threat rises");
+            Check(startingShot.Damage == 1 && lateShot.Damage == 1,
+                "Tracking shots deal one heart at both the starting and maximum threat");
             Check(startingShot.Interval > 0f && lateShot.Interval > 0f &&
                 Mathf.Abs(startingShot.Interval - lateShot.Interval - (2.25f - 2.25f / 1.7f)) < .07f,
                 "Tracking drones repeat their attacks sooner as threat rises");
 
             var startingBlast = MeasureRushDrone(seed, 0, hidden);
             var lateBlast = MeasureRushDrone(seed, 56, hidden);
-            Check(startingBlast.Damage == 16 && lateBlast.Damage == 36,
-                "Live rush drone blasts increase from 16 to 36 HP as threat rises");
+            Check(startingBlast.Damage == 2 && lateBlast.Damage == 2,
+                "Rush drones deal two hearts at both the starting and maximum threat");
             Check(startingBlast.Fuse > .5f && Mathf.Abs(startingBlast.Fuse - lateBlast.Fuse) < Tick * 1.5f,
                 "The stronger rush drone keeps the same warning time for dodging");
         }
@@ -1503,6 +1573,42 @@ namespace Bloom
             yield return CheckRushDrone(seed);
         }
 
+        private IEnumerator CheckZombieDeath(int seed)
+        {
+            game.StartRun(seed);
+            var player = game.Player;
+            var combat = game.Combat;
+            Vector2 position = game.Arena.Spawn + Vector2.right * 2f;
+            combat.AddTestRiser(position);
+            game.UpdateCamera(0f);
+            combat.DefeatTestEnemy(0);
+            game.UpdateCamera(0f);
+            SpriteRenderer corpse = VisibleFrame(game.Theme.RiserDeathFrames);
+            Sprite first = corpse == null ? null : corpse.sprite;
+            Check(combat.EnemyCount == 0 && combat.Kills == 1 && combat.TestZombieDeathCount == 1 &&
+                first != null && first == game.Theme.RiserDeathFrames[0],
+                "A defeated zombie stops fighting and presents its first themed death pose");
+            for (int i = 0; i < 24; i++) StepStreet(Vector2.zero, player.Position + Vector2.right);
+            game.UpdateCamera(0f);
+            bool advanced = SpriteIsVisible(corpse) && corpse.sprite != first &&
+                Array.IndexOf(game.Theme.RiserDeathFrames, corpse.sprite) > 0;
+            Check(advanced, "The visible zombie corpse progresses through its death frames");
+            yield return Capture("Bloom-zombie-death.png", playerZoom: 4.5f);
+            for (int i = 0; i < 49; i++) StepStreet(Vector2.zero, player.Position + Vector2.right);
+            game.UpdateCamera(0f);
+            Check(combat.TestZombieDeathCount == 0 && VisibleFrame(game.Theme.RiserDeathFrames) == null,
+                "The zombie death clears its sprite after finishing");
+        }
+
+        private SpriteRenderer VisibleFrame(Sprite[] frames)
+        {
+            if (frames == null || frames.Length == 0) return null;
+            foreach (var renderer in game.GetComponentsInChildren<SpriteRenderer>())
+                if (renderer.enabled && renderer.sprite != null && Array.IndexOf(frames, renderer.sprite) >= 0)
+                    return renderer;
+            return null;
+        }
+
         private IEnumerator CheckRangedDrone(int seed)
         {
             game.StartRun(seed);
@@ -1587,11 +1693,22 @@ namespace Bloom
 
             float fuseStart = game.Elapsed;
             for (int i = 0; i < 130 && combat.ExplosiveDroneCount > 0; i++) StepStreet(Vector2.zero, droneSite);
-            Check(combat.ExplosiveDroneCount == 0 && game.Elapsed - fuseStart > .45f && player.Health == player.MaxHealth - 16,
+            Check(combat.ExplosiveDroneCount == 0 && game.Elapsed - fuseStart > .45f && player.Health == player.MaxHealth - 2,
                 "A completed rush fuse deals area damage to the player standing near the drone");
             Check(combat.Kills == 0 && combat.ExperiencePops.Count == 0 && game.Fuel.Count == 0,
                 "A self-detonating drone awards neither kills, XP, nor fuel");
+            game.UpdateCamera(0f);
+            SpriteRenderer fire = VisibleFrame(game.Theme.DroneFireExplosionFrames);
+            Sprite firstFire = fire == null ? null : fire.sprite;
+            Check(firstFire != null && firstFire == game.Theme.DroneFireExplosionFrames[0],
+                "A self-detonating drone starts the separate pixel fire animation");
             yield return Capture("Bloom-explosive-drone-blast.png", playerZoom: 4.5f);
+            int fireFrameTicks = Mathf.CeilToInt(BloomDroneVisual.DeathDuration / (4f * Tick)) + 1;
+            for (int i = 0; i < fireFrameTicks; i++) StepStreet(Vector2.zero, droneSite);
+            game.UpdateCamera(0f);
+            Check(SpriteIsVisible(fire) && fire.sprite != firstFire &&
+                Array.IndexOf(game.Theme.DroneFireExplosionFrames, fire.sprite) > 0,
+                "The visible drone fire advances to another explosion frame");
 
             game.StartRun(seed);
             player.EnterStop(standingSite, player.MaxHealth, arena.Floor, streetMap: true);
@@ -1625,11 +1742,12 @@ namespace Bloom
                 "A player-defeated drone awards XP and presents its first death frame");
             yield return Capture("Bloom-explosive-drone-death.png", playerZoom: 4.5f);
 
-            for (int i = 0; i < 24; i++) StepStreet(Vector2.zero, droneSite);
+            int wreckFrameTicks = Mathf.CeilToInt(BloomDroneVisual.DeathDuration / (2f * Tick)) + 1;
+            for (int i = 0; i < wreckFrameTicks; i++) StepStreet(Vector2.zero, droneSite);
             game.UpdateCamera(0f);
             bool secondFrame = wreck != null && wreck.enabled && wreck.sprite != null &&
                 wreck.sprite != firstDeath && wreck.sprite.name.Contains("Death");
-            for (int i = 0; i < 25; i++) StepStreet(Vector2.zero, droneSite);
+            for (int i = 0; i < wreckFrameTicks; i++) StepStreet(Vector2.zero, droneSite);
             game.UpdateCamera(0f);
             Check(secondFrame && combat.TestDroneDeathCount == 0 && VisibleDroneSprite("Explosive Drone") == null,
                 "The drone death animation advances and then clears its sprite");
@@ -1902,6 +2020,8 @@ namespace Bloom
                     Check(firingMuzzle.HasValue && combat.ShotgunPelletOriginForTest == firingMuzzle &&
                         muzzle != null && Vector2.Distance(muzzle.transform.position, firingMuzzle.Value) < .01f,
                         "Shotgun pellets and the flash originate at the visible barrel");
+                    Check(shotgun != null && firingMuzzle.HasValue && MuzzleAlignedToBarrel(shotgun, firingMuzzle.Value),
+                        "The firing point meets the front edge of the painted shotgun barrel");
                     yield return Capture("Bloom-shotgun-auto-fire.png", playerZoom: 2.3f);
                     for (int i = 0; i < 8; i++) StepStreet(Vector2.zero, aimAway);
                     game.UpdateCamera(0f);
@@ -2424,16 +2544,16 @@ namespace Bloom
             Check(game.State == BloomGame.Phase.Playing && game.Elapsed > elapsed,
                 "Closing the inventory resumes the run");
 
-            player.EnterStop(inventoryPosition, 34, arena.Floor, streetMap: true);
-            Check(player.MaxHealth == 100 && Mathf.Approximately(player.HealthFraction, .34f),
-                "The suit uses a proportional 100 HP scale");
+            player.EnterStop(inventoryPosition, 1, arena.Floor, streetMap: true);
+            Check(player.MaxHealth == 3 && Mathf.Approximately(player.HealthFraction, 1f / 3f),
+                "The health HUD represents current and maximum hearts");
             yield return Capture("Bloom-hp-hud.png");
             game.OpenInventory();
             game.InspectInventory(BloomGame.InventoryIndexOf(BloomItem.Repair));
             Check(gear.CanUseRepair, "A damaged suit can use a stored repair kit");
             game.ActivateInventoryItem();
-            Check(gear.RepairKits == 2 && player.Health == 74 && Mathf.Approximately(player.HealthFraction, .74f),
-                "Using a repair kit from inventory restores 40 HP and consumes one kit");
+            Check(gear.RepairKits == 2 && player.Health == 2 && Mathf.Approximately(player.HealthFraction, 2f / 3f),
+                "Using a repair kit from inventory restores one heart and consumes one kit");
             yield return Capture("Bloom-inventory.png");
             game.CloseInventory();
 
@@ -2543,7 +2663,9 @@ namespace Bloom
             bool usedLockedMap = game.ActivateToolbar(BloomToolbarAction.AreaMap);
             bool usedLockedMinimap = game.ActivateToolbar(BloomToolbarAction.MiniMap);
             bool usedMissingRepair = game.ActivateToolbar(BloomToolbarAction.Repair);
-            Check(!usedLockedMap && !usedLockedMinimap && !usedMissingRepair && game.State == BloomGame.Phase.Playing,
+            bool usedMissingPatch = game.ActivateToolbar(BloomToolbarAction.Pouch);
+            Check(!usedLockedMap && !usedLockedMinimap && !usedMissingRepair && !usedMissingPatch &&
+                game.State == BloomGame.Phase.Playing && game.HeldInventoryItem == null,
                 "Toolbar shortcuts leave unavailable utilities inactive");
             CheckToolbarTargets("Only the inventory button has a toolbar target before any utility is collected",
                 BloomToolbarAction.Inventory);
@@ -2630,21 +2752,50 @@ namespace Bloom
             game.StartRun(seed);
             var gear = game.Gear;
             var player = game.Player;
-            gear.BuildTestCases(BloomItem.Repair, BloomItem.Repair);
+            gear.BuildTestCases(BloomItem.Repair, BloomItem.Repair, BloomItem.Pouch);
             OpenGearCase(0);
             OpenGearCase(1);
-            CheckToolbarTargets("Collected utilities and inventory all occupy clickable bottom toolbar slots",
-                BloomToolbarAction.Repair, BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap, BloomToolbarAction.Inventory);
+            OpenGearCase(2);
+            CheckToolbarTargets("The five collected shortcuts occupy their clickable bottom toolbar slots",
+                BloomToolbarAction.Repair, BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap,
+                BloomToolbarAction.Pouch, BloomToolbarAction.Inventory);
 
             bool repairAtFullHealth = game.ActivateToolbar(BloomToolbarAction.Repair);
             Check(!repairAtFullHealth && gear.RepairKits == 2 && player.Health == player.MaxHealth,
                 "Using the repair shortcut at full health preserves both kits");
 
-            player.EnterStop(player.Position, 43, game.Arena.Floor, streetMap: true);
+            player.EnterStop(player.Position, 1, game.Arena.Floor, streetMap: true);
             bool repaired = game.ActivateToolbar(BloomToolbarAction.Repair);
-            Check(repaired && gear.RepairKits == 1 && player.Health == 83 && game.State == BloomGame.Phase.Playing,
-                "A repair shortcut heals forty HP and uses one kit during active play");
+            Check(repaired && gear.RepairKits == 1 && player.Health == 2 && game.State == BloomGame.Phase.Playing,
+                "A repair shortcut heals one heart and uses one kit during active play");
             yield return Capture("Bloom-utility-toolbar.png");
+
+            int beforePatch = gear.BackpackCellCount;
+            bool liftedPatch = game.ActivateToolbar(BloomToolbarAction.Pouch);
+            Check(liftedPatch && game.State == BloomGame.Phase.Inventory && game.HeldInventoryItem == BloomItem.Pouch &&
+                game.InventoryOnGrid && game.InventoryPlacementValid && gear.Pouches == 1 &&
+                gear.BackpackCellCount == beforePatch,
+                "The bag patch shortcut lifts the pending patch in inventory and suggests a valid fit");
+            if (liftedPatch)
+            {
+                yield return Capture("Bloom-toolbar-bag-patch.png");
+                game.CloseInventory();
+            }
+            Check(game.State == BloomGame.Phase.Playing && game.HeldInventoryItem == null &&
+                gear.Pouches == 1 && gear.BackpackCellCount == beforePatch,
+                "Closing a shortcut-opened inventory returns the unplaced patch to the stash");
+            bool reopenedForPatch = game.ActivateToolbar(BloomToolbarAction.Pouch);
+            bool attachedPatch = reopenedForPatch && game.DropInventoryAt(game.InventoryCell);
+            Check(attachedPatch && gear.Pouches == 0 && gear.BackpackCellCount > beforePatch,
+                "A patch lifted from the toolbar expands the backpack when placed");
+            game.CloseInventory();
+            bool reusedPatchShortcut = game.ActivateToolbar(BloomToolbarAction.Pouch);
+            Check(!reusedPatchShortcut && game.State == BloomGame.Phase.Playing,
+                "The spent bag patch shortcut leaves the run in progress");
+            bool openedInventory = game.ActivateToolbar(BloomToolbarAction.Inventory);
+            Check(openedInventory && game.State == BloomGame.Phase.Inventory && game.HeldInventoryItem == null,
+                "The separate inventory shortcut opens the regular backpack view");
+            game.CloseInventory();
 
             bool visibleBefore = game.MinimapVisible;
             bool toggledOffOrOn = game.ActivateToolbar(BloomToolbarAction.MiniMap);
@@ -2658,9 +2809,9 @@ namespace Bloom
             Check(openedAreaMap && game.State == BloomGame.Phase.Map,
                 "The area map shortcut opens the unlocked map");
             game.CloseMap();
-            player.EnterStop(player.Position, 55, game.Arena.Floor, streetMap: true);
+            player.EnterStop(player.Position, 2, game.Arena.Floor, streetMap: true);
             bool usedLastKit = game.ActivateToolbar(BloomToolbarAction.Repair);
-            Check(usedLastKit && gear.RepairKits == 0 && player.Health == 95,
+            Check(usedLastKit && gear.RepairKits == 0 && player.Health == 3,
                 "Using the last stored repair kit clears the toolbar slot");
             CheckToolbarTargets("The toolbar removes the depleted repair target and keeps the other utilities clickable",
                 BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap, BloomToolbarAction.Inventory);
@@ -2670,22 +2821,26 @@ namespace Bloom
         {
             var hud = game.InterfaceForTest;
             float scale = Mathf.Min(Screen.width / 1280f, Screen.height / 780f);
-            bool matches = hud.ToolbarActionAt(Vector2.zero) == BloomToolbarAction.None;
+            Rect vitals = hud.ToolbarVitalsBounds();
+            Rect previousSlot = default;
+            bool matches = hud.ToolbarActionAt(Vector2.zero) == BloomToolbarAction.None &&
+                !hud.IsToolbarPointer(Vector2.zero) && vitals.width > 0f && vitals.height > 0f;
             foreach (var action in new[] { BloomToolbarAction.Repair, BloomToolbarAction.MiniMap,
-                BloomToolbarAction.AreaMap, BloomToolbarAction.Inventory })
+                BloomToolbarAction.AreaMap, BloomToolbarAction.Pouch, BloomToolbarAction.Inventory })
             {
+                Rect slot = hud.ToolbarSlotBounds(action);
                 Rect bounds = hud.ToolbarBounds(action);
-                if (Array.IndexOf(visible, action) < 0)
-                {
-                    matches &= bounds.width == 0f;
-                    continue;
-                }
-
-                var pointer = new Vector2(bounds.center.x * scale, Screen.height - bounds.center.y * scale);
-                matches &= bounds.width > 0f && bounds.yMax * scale <= Screen.height &&
-                    Screen.height / scale - bounds.yMin < 75f && hud.ToolbarActionAt(pointer) == action;
+                var pointer = new Vector2(slot.center.x * scale, Screen.height - slot.center.y * scale);
+                bool available = Array.IndexOf(visible, action) >= 0;
+                matches &= slot.width > 0f && slot.yMax * scale <= Screen.height &&
+                    Screen.height / scale - slot.yMin < 75f && vitals.yMax < slot.yMin && hud.IsToolbarPointer(pointer) &&
+                    (available ? bounds == slot && hud.ToolbarActionAt(pointer) == action :
+                        bounds.width == 0f && hud.ToolbarActionAt(pointer) == BloomToolbarAction.None);
+                matches &= previousSlot.width == 0f ? Mathf.Abs(vitals.xMin - slot.xMin) < .1f :
+                    previousSlot.xMax <= slot.xMin && Mathf.Abs(previousSlot.yMin - slot.yMin) < .1f;
+                previousSlot = slot;
             }
-            Check(matches, description);
+            Check(matches && Mathf.Abs(vitals.xMax - previousSlot.xMax) < .1f, description);
         }
 
         private IEnumerator CheckOwnedStash(int seed)
@@ -2731,6 +2886,35 @@ namespace Bloom
             Check(attached && gear.Pouches == 0 && game.StashCount == 1 && !gear.IsStashed(BloomItem.Pouch),
                 "Attaching a bag patch removes its row from the stash");
             game.CloseInventory();
+        }
+
+        private IEnumerator CheckHeartCores(int seed)
+        {
+            game.StartRun(seed);
+            var gear = game.Gear;
+            var player = game.Player;
+            var arena = game.Arena;
+            gear.BuildTestCases(BloomItem.HeartCore, BloomItem.HeartCore, BloomItem.HeartCore);
+            OpenGearCase(0);
+            Check(gear.UsedCount == 1 && player.MaxHealth == 4 && player.Health == 4 &&
+                gear.EquipmentCount == 0 && game.StashCount == 0,
+                "A heart core adds a filled fourth heart without taking a storage cell");
+
+            Vector2 second = gear.PositionAt(1);
+            player.EnterStop(second, 2, arena.Floor, streetMap: true);
+            OpenAndUse(second);
+            Check(gear.UsedCount == 2 && player.MaxHealth == 5 && player.Health == 3,
+                "A second core reaches five hearts and fills only the new heart");
+            yield return Capture("Bloom-heart-cores.png", playerZoom: 7f);
+
+            OpenGearCase(2);
+            Check(player.Health == 5 && player.MaxHealth == 5 && gear.UsedCount == 2 &&
+                gear.PositionAt(2, discoveredOnly: false).HasValue,
+                "A third heart core stays in its case at the five-heart cap");
+
+            game.StartRun(seed);
+            Check(player.MaxHealth == 3 && player.Health == 3,
+                "Starting another run resets heart upgrades");
         }
 
         private BloomItem[] ReadCaseContents()
@@ -2876,8 +3060,9 @@ namespace Bloom
                     IsEquipmentCaseSprite(sprite) ||
                     (sprite.transform.parent?.name == "Airdrop" && sprite.transform.parent.parent?.name == "Airdrops" &&
                         sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or
-                            "Repair Kit" or "Bag patch" or "Shotgun" or "Crowbar" or "Fire Axe") ||
-                    (sprite.name == "Drone Sprite" && sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone") ||
+                            "Repair Kit" or "Bag patch" or "Shotgun" or "Crowbar" or "Fire Axe" or "Heart Core") ||
+                    ((sprite.name is "Drone Sprite" or "Drone Fire") &&
+                        (sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone")) ||
                     (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Crowbar" or
                         "Equipped Fire Axe" or "Equipped Shotgun" or "Shotgun Muzzle Flash")) continue;
                 bool regularEnemy = false;
@@ -2911,6 +3096,147 @@ namespace Bloom
             Check(filtered && VisibleItemSprite(visibleItem),
                 "Editable item sprites are distinct and pixel-filtered, and case contents appear when opened");
             Check(game.Fuel.Count == 0 && game.Combat.Fuel == 0, "Opening an equipment case produces gear without fuel");
+        }
+
+        private void CheckUnifiedSpriteArt()
+        {
+            bool identifiable = true;
+            foreach (BloomItem item in Enum.GetValues(typeof(BloomItem)))
+            {
+                Sprite sprite = BloomItemArt.SpriteFor(item, game.Theme);
+                RectInt shape = OpaquePixelBounds(sprite);
+                bool inFrame = Mathf.Max(shape.width, shape.height) >= 15 && Mathf.Min(shape.width, shape.height) >= 4;
+                identifiable &= UsesUnifiedSpriteGrid(sprite) && inFrame &&
+                    BloomItemArt.ContentRect(sprite) == new Rect(shape.position, shape.size);
+                if (item is BloomItem.Shotgun or BloomItem.Crowbar or BloomItem.FireAxe)
+                    identifiable &= shape.width > shape.height;
+            }
+            Check(identifiable, "Equipment shares the pixel grid and uses visible proportions for the inventory");
+
+            Sprite closed = game.Theme.GetStyle(BloomVisualKind.ClosedCase).Sprite;
+            Sprite opened = game.Theme.GetStyle(BloomVisualKind.OpenCase).Sprite;
+            RectInt closedShape = OpaquePixelBounds(closed);
+            RectInt openShape = OpaquePixelBounds(opened);
+            Check(UsesUnifiedSpriteGrid(closed) && UsesUnifiedSpriteGrid(opened) && closed != opened &&
+                Mathf.Abs(openShape.yMin - closedShape.yMin) <= 1 && closedShape.width >= 17 && openShape.width >= 17 &&
+                Mathf.Abs(openShape.width - closedShape.width) <= 3 && openShape.height > closedShape.height,
+                "Matching chest sprites have a common width and ground baseline and a visibly raised lid");
+
+            var theme = game.Theme;
+            var chute = theme.AirdropCanopyFrames;
+            var fold = theme.AirdropCollapseFrames;
+            var flash = theme.ShotgunMuzzleFrames;
+            Check(HasUnifiedAnimation(theme.DroneRotorFrames, 2) && HasUnifiedAnimation(theme.DroneDeathFrames, 2) &&
+                HasUnifiedAnimation(theme.AirdropCrateFrames, 3) && HasUnifiedAnimation(chute, 4) &&
+                HasUnifiedAnimation(fold, 3) && HasUnifiedAnimation(flash, 3),
+                "Drone, airdrop and muzzle animations share the same sprite import settings throughout");
+            Check(HasUnifiedAnimation(theme.DroneFireExplosionFrames, 4) && HasUnifiedAnimation(theme.RiserDeathFrames, 4) &&
+                HasUnifiedAnimation(theme.SkimmerDeathFrames, 4),
+                "Drone fire and both zombie death sequences use the same four-frame pixel grid");
+            Check(chute is { Length: > 0 } && chute[0] != null && fold != null &&
+                Array.TrueForAll(chute, frame => frame != null && frame.pivot == chute[0].pivot) &&
+                Array.TrueForAll(fold, frame => frame != null && frame.pivot == chute[0].pivot) &&
+                flash != null && Array.TrueForAll(flash, frame => frame != null && Mathf.Abs(frame.pivot.x) < .01f &&
+                    Mathf.Abs(frame.pivot.y - 16f) < .01f),
+                "The animated chute shares its suspension pivot and every flash is anchored left-center");
+
+            Check(HasUnifiedEnemyWalk(BloomVisualKind.Riser) && HasUnifiedEnemyWalk(BloomVisualKind.Skimmer),
+                "Both regular enemies walk through every themed directional frame and mirror their side pose");
+        }
+
+        private bool HasUnifiedEnemyWalk(BloomVisualKind kind)
+        {
+            GameObject prefab = game.Theme.GetStyle(kind).Prefab;
+            if (prefab == null) return false;
+            var sample = Instantiate(prefab);
+            sample.SetActive(false);
+            var view = sample.GetComponentInChildren<BloomEnemySpriteView>(true);
+            var renderer = sample.GetComponentInChildren<SpriteRenderer>(true);
+            bool valid = view != null && renderer != null;
+            if (valid)
+            {
+                var allFrames = new HashSet<Sprite>();
+                foreach (Vector2 direction in new[] { Vector2.down, Vector2.left, Vector2.up })
+                {
+                    var frames = new HashSet<Sprite>();
+                    for (int step = 0; step < 30; step++)
+                    {
+                        view.Present(direction, true, false, false, step * .05f, 0f);
+                        frames.Add(renderer.sprite);
+                    }
+                    valid &= frames.Count == 3;
+                    allFrames.UnionWith(frames);
+                }
+                view.Present(Vector2.left, false, false, false, 0f, 0f);
+                Sprite side = renderer.sprite;
+                bool leftMirrored = renderer.flipX;
+                view.Present(Vector2.right, false, false, false, 0f, 0f);
+                valid &= allFrames.Count == 9 && renderer.sprite == side && renderer.flipX != leftMirrored;
+                foreach (Sprite frame in allFrames)
+                    valid &= UsesUnifiedSpriteGrid(frame) && frame.pivot == new Vector2(16f, 16f);
+            }
+            Destroy(sample);
+            return valid;
+        }
+
+        private static bool HasUnifiedAnimation(Sprite[] frames, int expectedCount)
+        {
+            if (frames == null || frames.Length != expectedCount) return false;
+            var unique = new HashSet<Sprite>();
+            foreach (Sprite frame in frames)
+                if (!UsesUnifiedSpriteGrid(frame) || !unique.Add(frame)) return false;
+            return true;
+        }
+
+        private static bool UsesUnifiedSpriteGrid(Sprite sprite) => sprite != null &&
+            sprite.rect.size == new Vector2(32f, 32f) && Mathf.Abs(sprite.pixelsPerUnit - 32f) < .001f &&
+            sprite.texture != null && sprite.texture.filterMode == FilterMode.Point && sprite.texture.mipmapCount == 1;
+
+        private static bool MuzzleAlignedToBarrel(SpriteRenderer shotgun, Vector2 muzzle)
+        {
+            if (!UsesUnifiedSpriteGrid(shotgun.sprite)) return false;
+            RectInt pixels = OpaquePixelBounds(shotgun.sprite);
+            Vector3 localMuzzle = shotgun.transform.InverseTransformPoint(muzzle);
+            float barrelTip = (pixels.xMax - shotgun.sprite.pivot.x) / shotgun.sprite.pixelsPerUnit;
+            return pixels.width > 0 && Mathf.Abs(barrelTip - localMuzzle.x) * Mathf.Abs(shotgun.transform.lossyScale.x) < .09f;
+        }
+
+        private static Rect VisibleSpriteBounds(SpriteRenderer renderer)
+        {
+            Sprite sprite = renderer.sprite;
+            RectInt pixels = OpaquePixelBounds(sprite);
+            if (pixels.width == 0) return default;
+            Vector2 min = ((Vector2)pixels.min - sprite.pivot) / sprite.pixelsPerUnit;
+            Vector2 max = ((Vector2)pixels.max - sprite.pivot) / sprite.pixelsPerUnit;
+            Vector2 low = renderer.transform.TransformPoint(min);
+            Vector2 high = low;
+            foreach (Vector2 corner in new[] { new Vector2(min.x, max.y), new Vector2(max.x, min.y), max })
+            {
+                Vector2 position = renderer.transform.TransformPoint(corner);
+                low = Vector2.Min(low, position);
+                high = Vector2.Max(high, position);
+            }
+            return Rect.MinMaxRect(low.x, low.y, high.x, high.y);
+        }
+
+        private static RectInt OpaquePixelBounds(Sprite sprite)
+        {
+            if (!UsesUnifiedSpriteGrid(sprite) || sprite.packed || !sprite.texture.isReadable ||
+                sprite.texture.width != 32 || sprite.texture.height != 32)
+                return default;
+
+            Color32[] colors = sprite.texture.GetPixels32();
+            int left = 32, bottom = 32, right = 0, top = 0;
+            for (int i = 0; i < colors.Length; i++)
+            {
+                if (colors[i].a < 128) continue;
+                int x = i % 32, y = i / 32;
+                left = Mathf.Min(left, x);
+                bottom = Mathf.Min(bottom, y);
+                right = Mathf.Max(right, x + 1);
+                top = Mathf.Max(top, y + 1);
+            }
+            return right > left && top > bottom ? new RectInt(left, bottom, right - left, top - bottom) : default;
         }
 
         private bool VisibleItemSprite(BloomItem item)

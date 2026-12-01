@@ -7,9 +7,13 @@ namespace Bloom
     internal sealed class BloomInterface
     {
         private const int BackpackModules = BloomGame.InventoryModuleCount;
+        private const float ToolbarSlotWidth = 128f;
+        private const float ToolbarSlotGap = 6f;
+        private const float ToolbarWidth = 5f * ToolbarSlotWidth + 4f * ToolbarSlotGap;
         private static readonly BloomToolbarAction[] ToolbarOrder =
         {
-            BloomToolbarAction.Inventory, BloomToolbarAction.AreaMap, BloomToolbarAction.MiniMap, BloomToolbarAction.Repair
+            BloomToolbarAction.Repair, BloomToolbarAction.MiniMap, BloomToolbarAction.AreaMap,
+            BloomToolbarAction.Pouch, BloomToolbarAction.Inventory
         };
         private Color Dim => game.Theme.Muted;
         private Color Guide => game.Theme.Guide;
@@ -89,45 +93,61 @@ namespace Bloom
 
         internal BloomToolbarAction ToolbarActionAt(Vector2 inputPointer)
         {
-            if (game.State != BloomGame.Phase.Playing) return BloomToolbarAction.None;
-            float scale = InterfaceScale();
-            if (scale <= 0f) return BloomToolbarAction.None;
-
-            var pointer = new Vector2(inputPointer.x, Screen.height - inputPointer.y) / scale;
-            float screenWidth = Screen.width / scale;
-            float screenHeight = Screen.height / scale;
+            if (!TryToolbarPointer(inputPointer, out Vector2 pointer, out Rect bar)) return BloomToolbarAction.None;
             foreach (BloomToolbarAction action in ToolbarOrder)
-                if (ToolbarBounds(action, screenWidth, screenHeight).Contains(pointer)) return action;
+                if (ToolbarSlotBounds(action, bar).Contains(pointer) && ToolbarAvailable(action)) return action;
             return BloomToolbarAction.None;
         }
 
-        internal Rect ToolbarBounds(BloomToolbarAction action)
+        internal bool IsToolbarPointer(Vector2 inputPointer) => TryToolbarPointer(inputPointer, out _, out _);
+
+        private bool TryToolbarPointer(Vector2 inputPointer, out Vector2 pointer, out Rect bar)
         {
+            pointer = Vector2.zero;
+            bar = default;
+            if (game.State != BloomGame.Phase.Playing) return false;
             float scale = InterfaceScale();
-            return scale > 0 ? ToolbarBounds(action, Screen.width / scale, Screen.height / scale) : default;
+            if (scale <= 0f) return false;
+            pointer = new Vector2(inputPointer.x, Screen.height - inputPointer.y) / scale;
+            bar = ToolbarFrame(Screen.width / scale, Screen.height / scale);
+            return bar.Contains(pointer);
         }
 
-        private Rect ToolbarBounds(BloomToolbarAction action, float screenWidth, float screenHeight)
+        internal Rect ToolbarBounds(BloomToolbarAction action) => ToolbarAvailable(action) ? ToolbarSlotBounds(action) : default;
+
+        internal Rect ToolbarSlotBounds(BloomToolbarAction action) =>
+            ToolbarSlotBounds(action, ScreenToolbarFrame());
+
+        internal Rect ToolbarVitalsBounds() => VitalsBounds(ScreenToolbarFrame());
+
+        private static Rect ScreenToolbarFrame()
         {
-            float nextRight = screenWidth - 44f;
-            foreach (BloomToolbarAction slot in ToolbarOrder)
-            {
-                float slotWidth = slot switch
-                {
-                    BloomToolbarAction.Inventory => 149f,
-                    BloomToolbarAction.AreaMap when game.Gear.HasAreaMap => 131f,
-                    BloomToolbarAction.MiniMap when game.Gear.HasMiniMap && game.Arena.IsStreetMap => 131f,
-                    BloomToolbarAction.Repair when game.Gear.RepairKits > 0 => 137f,
-                    _ => 0f
-                };
-                if (slotWidth == 0f) continue;
-                float left = nextRight - slotWidth;
-                if (slot == action)
-                    return new Rect(left, screenHeight - 57f, slotWidth, 38f);
-                nextRight = left - 5f;
-            }
-            return default;
+            float scale = InterfaceScale();
+            return scale > 0f ? ToolbarFrame(Screen.width / scale, Screen.height / scale) : default;
         }
+
+        private static Rect ToolbarSlotBounds(BloomToolbarAction action, Rect bar)
+        {
+            int slot = System.Array.IndexOf(ToolbarOrder, action);
+            if (slot < 0 || bar.width <= 0f) return default;
+            return new Rect(bar.x + slot * (ToolbarSlotWidth + ToolbarSlotGap), bar.y, ToolbarSlotWidth, bar.height);
+        }
+
+        private static Rect ToolbarFrame(float screenWidth, float screenHeight) =>
+            new Rect((screenWidth - ToolbarWidth) * .5f, screenHeight - 58f, ToolbarWidth, 39f);
+
+        private static Rect VitalsBounds(Rect bar) =>
+            new Rect(bar.x, bar.y - 42f, bar.width, 35f);
+
+        private bool ToolbarAvailable(BloomToolbarAction action) => action switch
+        {
+            BloomToolbarAction.Repair => game.Gear.RepairKits > 0,
+            BloomToolbarAction.MiniMap => game.Gear.HasMiniMap && game.Arena.IsStreetMap,
+            BloomToolbarAction.AreaMap => game.Gear.HasAreaMap,
+            BloomToolbarAction.Pouch => game.Gear.TryFindPouchPlacement(out _, out _),
+            BloomToolbarAction.Inventory => true,
+            _ => false
+        };
 
         private static bool PointerPress(out Vector2 pointer, out Vector2 view)
         {
@@ -190,7 +210,7 @@ namespace Bloom
             DrawExperiencePops();
             bool street = game.Arena.IsStreetMap;
             bool hasPassives = game.Gear.PassiveCount > 0;
-            float handY = hasPassives ? 141f : 109f;
+            float handY = hasPassives ? 91f : 70f;
             Color streetPanel = game.Theme.Background;
             streetPanel.a = .84f;
             if (street)
@@ -198,17 +218,14 @@ namespace Bloom
                 Texture(Texture2D.whiteTexture, new Rect(left - 12, 25, 288, handY + 13f), streetPanel);
                 Texture(Texture2D.whiteTexture, new Rect(width - 352, 25, 208, 65), streetPanel);
             }
-            SuitHealth(left, 29, 166);
 
-            float dashX = left + 207;
+            float dashX = left + 9f;
             Circle(dashX, 43, 18, player.DashReady ? game.Theme.Accent : Guide, true);
             Circle(dashX, 43, 11 * player.DashCharge, game.Theme.Accent);
             Text("DASH", dashX + 16, 33, 62, 21, 13, Dim, FontStyle.Bold);
 
-            DrawExperienceProgress(left, combat.Experience, combat.ExperienceToNext);
-            Text("LV " + combat.Level, left, 76, 53, 24, 17, game.Theme.Accent, FontStyle.Bold);
-            DrawThreatProgress(left + 154, combat);
-            if (hasPassives) InstalledGear(left, 111f);
+            DrawThreatProgress(left + 154f, 27f, combat);
+            if (hasPassives) InstalledGear(left, 63f);
             DrawWeaponHud(left, handY);
 
             Rect pause = PauseBounds(width);
@@ -292,18 +309,6 @@ namespace Bloom
             }
         }
 
-        private void SuitHealth(float x, float y, float barWidth)
-        {
-            var player = game.Player;
-            float fraction = player.HealthFraction;
-            Color tint = fraction <= .25f ? Alarm : fraction <= .50f ? game.Theme.Reward : game.Theme.Accent;
-            Text("HP", x, y, 34, 20, 14, Dim, FontStyle.Bold);
-            Text($"{player.Health}/{player.MaxHealth}", x + 34, y, barWidth - 34, 20, 15,
-                game.Theme.Text, FontStyle.Bold, TextAnchor.MiddleRight);
-            Rule(x, y + 23, barWidth, 8, Color.Lerp(game.Theme.Background, Guide, .42f));
-            Rule(x + 1, y + 24, (barWidth - 2) * fraction, 6, tint);
-        }
-
         private void InstalledGear(float x, float y)
         {
             int passives = game.Gear.PassiveCount;
@@ -322,25 +327,27 @@ namespace Bloom
             }
         }
 
-        private void MiniMap() => DrawStreetMap(new Rect(width - 151, height - 164, 107, 91), false);
+        private void MiniMap() => DrawStreetMap(new Rect(width - 151, height - 148, 107, 91), false);
 
         private void DrawToolbar(bool controller)
         {
+            Rect bar = ToolbarFrame(width, height);
+            DrawToolbarVitals(VitalsBounds(bar));
             foreach (BloomToolbarAction action in ToolbarOrder)
             {
-                Rect button = ToolbarBounds(action);
-                if (button.width == 0f) continue;
+                Rect button = ToolbarSlotBounds(action, bar);
 
                 (string key, string label, BloomItem? item) = action switch
                 {
                     BloomToolbarAction.Repair =>
-                        (controller ? "D-DN" : "1", $"Repair ×{game.Gear.RepairKits}", BloomItem.Repair),
+                        (controller ? "D-DN" : "1", "Repair", BloomItem.Repair),
                     BloomToolbarAction.MiniMap => (controller ? "D-UP" : "2", "Minimap", BloomItem.MiniMap),
-                    BloomToolbarAction.AreaMap => (controller ? "LB" : "3", "Area map", BloomItem.AreaMap),
-                    _ => (controller ? "R3" : "I", "Inventory", (BloomItem?)null)
+                    BloomToolbarAction.AreaMap => (controller ? "LB" : "3", "Area Map", BloomItem.AreaMap),
+                    BloomToolbarAction.Pouch => (controller ? "D-RT" : "4", "Bag Patch", BloomItem.Pouch),
+                    _ => (controller ? "R3" : "5", "Inventory", (BloomItem?)null)
                 };
-                bool enabled = action != BloomToolbarAction.Repair || game.Gear.CanUseRepair;
-                bool active = action == BloomToolbarAction.MiniMap && game.MinimapVisible;
+                bool enabled = ToolbarAvailable(action) && (action != BloomToolbarAction.Repair || game.Gear.CanUseRepair);
+                bool active = enabled && action == BloomToolbarAction.MiniMap && game.MinimapVisible;
                 Color accent = item.HasValue ? game.Gear.ColorFor(item.Value) : game.Theme.Accent;
                 bool hover = enabled && button.Contains(Event.current.mousePosition);
                 ButtonSurface(button, enabled ? accent : Dim, active, hover);
@@ -353,48 +360,101 @@ namespace Bloom
                     enabled ? accent : Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
 
                 Color text = enabled ? game.Theme.Text : Dim;
-                float labelX = keycap.xMax + 7f;
+                float labelX = keycap.xMax + 5f;
                 if (item is BloomItem utility)
                 {
-                    var icon = new Vector2(labelX + 8f, button.center.y);
-                    if (!DrawItemSprite(utility, icon, 16f, enabled ? 1f : .42f))
+                    var icon = new Vector2(labelX + 7f, button.center.y);
+                    if (!DrawItemSprite(utility, icon, 15f, enabled ? 1f : .40f))
                         Circle(icon.x, icon.y, 10f, enabled ? accent : Dim, true);
-                    labelX += 20f;
+                    labelX += 18f;
                 }
 
-                bool patchPending = action == BloomToolbarAction.Inventory && game.Gear.Pouches > 0;
-                float right = patchPending ? button.xMax - 33f : button.xMax - 7f;
-                Text(label, labelX, button.y, right - labelX, button.height, 14, text, FontStyle.Bold);
-                if (patchPending)
-                {
-                    var badge = new Vector2(button.xMax - 18f, button.center.y);
-                    Circle(badge.x, badge.y, 20, game.Theme.Reward);
-                    Text(game.Gear.Pouches.ToString(), badge.x - 9f, badge.y - 9f, 18, 18, 11,
-                        game.Theme.Background, FontStyle.Bold, TextAnchor.MiddleCenter);
-                }
+                bool repairCount = action == BloomToolbarAction.Repair && game.Gear.RepairKits > 0;
+                float right = button.xMax - (repairCount ? 19f : 6f);
+                Text(label, labelX, button.y, right - labelX, button.height, 13, text, FontStyle.Bold);
+                if (repairCount)
+                    Text(game.Gear.RepairKits.ToString(), right + 2f, button.y, 13f, button.height, 12,
+                        enabled ? accent : Dim, FontStyle.Bold, TextAnchor.MiddleCenter);
             }
         }
 
-        private void DrawExperienceProgress(float left, int experience, int nextLevel)
+        private void DrawToolbarVitals(Rect panel)
         {
-            const float gaugeWidth = 125f;
-            float fraction = Mathf.Clamp01(experience / (float)Mathf.Max(nextLevel, 1));
-            Rule(left, 65f, gaugeWidth, 4f, Color.Lerp(game.Theme.Background, ExperienceColor, .25f));
-            Rule(left, 65f, gaugeWidth * fraction, 4f, ExperienceColor);
-            Text($"{experience}/{nextLevel} XP", left + 55f, 76, gaugeWidth - 55f, 24, 13, ExperienceColor,
+            Color background = game.Theme.Background;
+            background.a = .84f;
+            Texture(Texture2D.whiteTexture, panel, background);
+
+            const float padding = 10f;
+            const float gap = 12f;
+            float barWidth = (panel.width - 2f * padding - 2f * gap) / 3f;
+            float y = panel.y + 1f;
+            float healthX = panel.x + padding;
+            float staminaX = healthX + barWidth + gap;
+            float xpX = staminaX + barWidth + gap;
+            const float meterHeight = 11f;
+            float meterY = y + 20f;
+
+            var player = game.Player;
+            Text("HP", healthX, y, barWidth, 20f, 14, Dim, FontStyle.Bold);
+            DrawMeter(new Rect(healthX, meterY, barWidth, meterHeight), player.HealthFraction,
+                game.Theme.HealthFill, Alarm, player.MaxHealth);
+            Text("STAMINA", staminaX, y, barWidth, 20f, 14, Dim, FontStyle.Bold);
+            DrawMeter(new Rect(staminaX, meterY, barWidth, meterHeight), player.StaminaFraction,
+                game.Theme.StaminaFill, game.Theme.Muted, player.MaxStamina);
+
+            var combat = game.Combat;
+            float fraction = Mathf.Clamp01(combat.Experience / (float)Mathf.Max(combat.ExperienceToNext, 1));
+            Text("XP", xpX, y, 34f, 20f, 14, Dim, FontStyle.Bold);
+            Text($"LV {combat.Level}", xpX + 34f, y, barWidth - 34f, 20f, 15, ExperienceColor,
                 FontStyle.Bold, TextAnchor.MiddleRight);
+            DrawMeter(new Rect(xpX, meterY, barWidth, meterHeight), fraction, game.Theme.ExperienceFill, ExperienceColor);
         }
 
-        private void DrawThreatProgress(float left, BloomCombat combat)
+        private void DrawMeter(Rect rect, float fraction, Sprite fill, Color fallback, int segments = 1)
+        {
+            fraction = Mathf.Clamp01(fraction);
+            float inset = rect.height * (2f / 9f);
+            var inside = new Rect(rect.x + inset, rect.y + inset, rect.width - 2f * inset, rect.height - 2f * inset);
+            if (game.Theme.MeterFrame is Sprite frame && fill != null)
+            {
+                DrawMeterSprite(rect, frame, 1f);
+                DrawMeterSprite(inside, fill, fraction);
+            }
+            else
+            {
+                Rule(rect.x, rect.y, rect.width, rect.height, Color.Lerp(game.Theme.Background, fallback, .25f));
+                Rule(inside.x, inside.y, inside.width * fraction, inside.height, fallback);
+            }
+
+            Color seam = Color.Lerp(game.Theme.Background, Color.black, .62f);
+            for (int i = 1; i < segments; i++)
+            {
+                float x = inside.x + inside.width * i / segments;
+                Rule(x - .75f, inside.y, 1.5f, inside.height, seam);
+            }
+        }
+
+        private static void DrawMeterSprite(Rect rect, Sprite sprite, float fraction)
+        {
+            if (fraction <= 0f) return;
+            Texture2D texture = sprite.texture;
+            Rect source = sprite.rect;
+            var uv = new Rect(source.x / texture.width, source.y / texture.height,
+                source.width / texture.width * fraction, source.height / texture.height);
+            rect.width *= fraction;
+            GUI.DrawTextureWithTexCoords(rect, texture, uv);
+        }
+
+        private void DrawThreatProgress(float left, float y, BloomCombat combat)
         {
             const float gaugeWidth = 109f;
             float pulse = Mathf.Clamp01(combat.ThreatPulse * 1.5f);
             Color tint = Color.Lerp(Color.Lerp(Dim, Alarm, combat.ThreatSeverity), Alarm, pulse);
             Color fill = Color.Lerp(tint, game.Theme.Text, pulse * .55f);
-            Rule(left, 65f, gaugeWidth, 4f, Color.Lerp(game.Theme.Background, Guide, .42f));
+            Rule(left, y + 25f, gaugeWidth, 4f, Color.Lerp(game.Theme.Background, Guide, .42f));
             if (combat.ThreatProgress > 0f)
-                Rule(left, 65f, gaugeWidth * combat.ThreatProgress, 4f, fill);
-            Text("THREAT " + combat.Threat, left, 76, gaugeWidth, 24, 15, fill,
+                Rule(left, y + 25f, gaugeWidth * combat.ThreatProgress, 4f, fill);
+            Text("THREAT " + combat.Threat, left, y, gaugeWidth, 22f, 15, fill,
                 FontStyle.Bold, TextAnchor.MiddleRight);
         }
 
@@ -947,7 +1007,7 @@ namespace Bloom
                 sprite.packingRotation != SpritePackingRotation.None)) return false;
 
             texture = sprite.texture;
-            source = sprite.packed ? sprite.textureRect : sprite.rect;
+            source = BloomItemArt.ContentRect(sprite);
             return true;
         }
 
@@ -1151,7 +1211,7 @@ namespace Bloom
         private void Status(string value, Color color)
         {
             float x = width * .5f - 175;
-            float y = height - 148;
+            float y = height - 145;
             Rule(x + 84, y + 28, 182, 1, color);
             Text(value, x, y, 350, 24, 15, color, FontStyle.Bold, TextAnchor.MiddleCenter);
         }

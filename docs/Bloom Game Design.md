@@ -8,7 +8,7 @@ Crosswind is the playable map. It is a top-down pixel-art town with fixed street
 
 ## Run structure
 
-1. Start in Crosswind with a main-hand Hammer, 100 HP, and nine backpack slots.
+1. Start in Crosswind with a main-hand Hammer, three hearts, three stamina charges, and nine backpack slots.
 2. Hunt enemies for dropped fuel and use the rope to reach drops and equipment cases. Decide how long to stay in one area as the threat rises.
 3. Collect ten fuel, enter the Depot's extraction ring, and board the transport to win. The first successful extraction unlocks Heavy Strike.
 4. At zero HP, the run ends. A retry starts a fresh Crosswind run.
@@ -41,13 +41,14 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Aim and attack manually with the main-hand weapon | Tap F or right-click | Tap Y |
 | Aim and fire the equipped Shotgun manually | Tap Q | Tap LT |
 | Open a case, take revealed gear, or board | E | X |
-| Inventory | I | Right stick click |
+| Inventory | 5 or I | Right stick click |
 | Lift or place a part in inventory | Space or mouse | A |
 | Rotate a held part in inventory | R or right mouse button | Y |
 | Switch between backpack and stash | Tab | X |
 | Use a carried repair kit | 1 | D-pad down |
 | Show or hide the unlocked Minimap | 2 | D-pad up |
 | Open or close the unlocked Area Map | 3 or M | LB |
+| Lift a collected bag patch for placement | 4 | D-pad right |
 | Pause or back out | Esc | Start or B, depending on screen |
 | Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
@@ -59,18 +60,19 @@ Use these numbers to reproduce the current default balance. Update the table whe
 
 | System | Current settings |
 | --- | --- |
-| Suit | Starts at 100 HP, shown with a continuous bar. Standard enemy contact and bolts deal 8 HP at threat 1 and 18 HP at threat 8. Hit protection lasts 1 second. |
-| Recovery | A level-up restores up to 20 HP. A repair kit restores up to 40 HP. Carry up to three kits. |
+| Suit | Starts at three hearts. Regular hits remove one heart. Elite and Warden hits and explosive drone blasts remove two. Hit protection lasts 1 second. |
+| Recovery | A level-up or repair kit restores one heart. Carry up to three kits. Each Heart Core adds one filled heart to the run’s maximum, up to five. |
+| Dash stamina | Three charges. Dash spends one charge. Stamina refills at one charge per second after 0.9 seconds without dashing. |
 | Enemy health | Regular 2, elite 6. Enemy health uses its own damage scale. |
 | Hammer and hook | The starting Hammer’s light strike deals 2 damage with 0.38 seconds base recovery. Its Heavy Strike deals 4 with 0.56 seconds after unlock. A hook hit deals 1. Equipped melee strikes add 1 damage from level 4. |
 | Crowbar | One hand, 2 damage, 2.92 units reach, 84° sweep, and 0.26 seconds base recovery. Rank II adds 1 damage. |
 | Fire Axe | Two hands, 4 damage, 3.05 units reach, 200° sweep, and 0.70 seconds base recovery. Rank II adds 1 damage. |
 | Shotgun | Two-handed 2×1 weapon. Five pellets across a 28° spread with a range of 6.2 world units. The center pellet deals 2 damage and each outer pellet deals 1. The default magazine holds two shells. Rank I fires every 0.75 seconds and reloads in 1.70 seconds. Rank II fires every 0.62 seconds, reloads in 1.40 seconds, and adds 1 damage per enemy hit. |
 | Experience | Kills grant XP immediately and show yellow points. The HUD bar shows earned and required XP. Riser 1, skimmer 2, elite 3. Level thresholds start at 18 XP and grow by 60% per level, rounded up to whole points and capped at 1,200 XP per level. Each level after the first adds 5.5 percentage points of swing power. |
-| Threat | Every 8 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. Default active limits are 8, 12, 17, then 22 enemies from tier 4 onward, with a minimum 0.55-second spawn interval. Each additional tier adds 5% of base body size, 18% of base incoming damage, and 10% of base attack recovery rate. Windup and fuse durations stay fixed. Elites enter at tier 3. |
-| Drones | Ranged drones spot the player within 16 world units and telegraph fire within 13. A hit deals 6–14 HP from threat 1 to 8. Explosive drones rush, telegraph for 0.62 seconds, and deal 16–36 HP within a 2.6-unit blast radius. Houses block attacks. Player kills can drop fuel. |
+| Threat | Every 8 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. Default active limits are 8, 12, 17, then 22 enemies from tier 4 onward, with a minimum 0.55-second spawn interval. Each additional tier adds 5% of base body size and 10% of base attack recovery rate. Windup and fuse durations stay fixed. Elites enter at tier 3. |
+| Drones | Ranged drones spot within 16 units and telegraph fire within 13. Their projectile hits for one heart. Explosive drones rush, warn for 0.62 seconds, and blast for two hearts within 2.6 units. Houses block attacks. Player kills can drop fuel. |
 | Equipment chests | Up to four per run. The common chest has a 15% base chance for gear and the supply chest has a 45% base chance. The remaining outcomes are repair kits. |
-| Supply drops | A level-up calls a parachute drop onto nearby walkable ground if no earlier drop is unclaimed. The base gear chance is 25%. Opening and collecting are separate interactions. |
+| Supply drops | A level-up calls a parachute drop onto nearby walkable ground if no earlier drop is unclaimed. The first eligible drop offers a Heart Core while capacity is at the starting value. Other drops have a 25% base gear chance. Opening and collecting are separate interactions. |
 | Fuel | Each enemy kill has a 5% chance to drop one unit. Pick it up on the ground. Extraction takes ten units, averaging about 200 kills if every drop is recovered. |
 
 ### Backpack and equipment
@@ -108,7 +110,7 @@ The current build uses cases for item progression and enemy drops for extraction
 | --- | --- | --- |
 | Playable scene | **Bloom → Open Game Scene**, then **Play** | Start screen, spawn, case prompts, navigation, and end screen |
 | Crosswind | **Bloom → Edit Town Layout** | Move candidate chest sites in Scene view. Verify their spacing and routes. Run **Bloom → Validate Town Layout** after edits. |
-| Movement and combat balance | **Bloom → Edit Gameplay Settings** | Grapple reach, swing release, dash cooldown, enemy HP, incoming damage, and recovery |
+| Movement and combat balance | **Bloom → Edit Gameplay Settings** | Grapple reach, swing release, dash stamina, enemy HP, starting hearts, and recovery |
 | Progression and loot | **Bloom → Edit Gameplay Settings → Combat / Supply** | XP thresholds, kills per threat tier, wave pacing, chest cap, and gear odds |
 | Fuel economy | **Bloom → Edit Gameplay Settings → Fuel** | Enemy drop chance and extraction quota |
 | Backpack | **Bloom → Edit Gameplay Settings → Backpack** | Starter grid, module dimensions, Shotgun hand cost, patch limits, rotated placement, overlap, and edge links |
@@ -127,7 +129,7 @@ Use this table at each balance pass. Keep the acceptance checks visible, then re
 | Rope impacts | Implemented | Swing through a regular enemy at speed, then verify a tougher enemy takes damage. Check that slow contact does not trigger a rope impact. |
 | Weapon attacks | Implemented | Verify close Hammer hits, clear Shotgun hits at range, cover, and an automatic reload followed by resumed fire. Check the Hammer wipe, muzzle flash, individual pellets, and the ammo display. |
 | Drones and supply drops | Implemented | Verify off-screen spawns, ranged aim, explosive warnings, cover, and both death sequences. Check a parachute descent and loot collection after leveling up. |
-| Gear and progression | Implemented | Earn and rotate a bag patch, pack all four gear types across test layouts, verify rank and links, verify the Shotgun takes both hands, stash it to restore Hammer attacks, and verify that healing clamps at 100 HP. |
+| Gear and progression | Implemented | Earn and rotate a bag patch, pack gear across test layouts, verify rank and links, and verify that Heart Cores raise capacity to five. |
 | Readability and feel pass | Next | Check the first minute with a new player. Record where they miss the rope latch, fuel prompt, case interaction, stash, or extraction. Test mouse and controller separately. |
 | Balance pass | Planned | Test different seeds and loadouts. Record time to ten fuel, kills, drops collected, repairs spent, and cause of death. Change one tuning group per pass and play the same seeds again. |
 | Game-jam candidate | Planned | Build a clean checkout on the target platforms. Complete an extraction with released settings, include controls and credits, and verify the archive launches outside Unity. |

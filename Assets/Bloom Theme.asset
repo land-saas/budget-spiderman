@@ -23,7 +23,11 @@ MonoBehaviour:
   reward: {r: 1, g: 0.7529412, b: 0.3764706, a: 1}
   overlay: {r: 0.024, g: 0.038, b: 0.07, a: 0.89}
   backpackPalette: 0
-  useLocalRepairSprite: 1
+  useLocalRepairSprite: 0
+  meterFrame: {fileID: 21300000, guid: 2079f4d50c3a8a5d49023a94ce4d5137, type: 3}
+  healthFill: {fileID: 21300000, guid: 62a8706d0fa520f2943d7066106a1f80, type: 3}
+  staminaFill: {fileID: 21300000, guid: b83cd420fb08ce7f2e524d2ef4596d46, type: 3}
+  experienceFill: {fileID: 21300000, guid: cbaffe4ba7c5b30718d4479d835d0c30, type: 3}
   shotgunMuzzleFrames:
   - {fileID: 21300000, guid: 1a4b30acace14fc4830d289ea14912a7, type: 3}
   - {fileID: 21300000, guid: a0306e2245bf4ab3915fa2bf3744902e, type: 3}
@@ -34,6 +38,21 @@ MonoBehaviour:
   droneDeathFrames:
   - {fileID: 21300000, guid: 4ba96b0351584e61926fba3a68debb87, type: 3}
   - {fileID: 21300000, guid: 4a223202092243e4b6ec6c292de0d609, type: 3}
+  droneFireExplosionFrames:
+  - {fileID: 21300000, guid: 8c9063b378d64e09b5d8b2f00ac34522, type: 3}
+  - {fileID: 21300000, guid: 1838f3d858f64523b18fc7a472370668, type: 3}
+  - {fileID: 21300000, guid: 77cb0bd7f3624d87b25fc1f12e774eb9, type: 3}
+  - {fileID: 21300000, guid: 832406639ce14a599ab5f1ec3a8b9100, type: 3}
+  riserDeathFrames:
+  - {fileID: 21300000, guid: ae01f88d8a5047a69c9c58c198611984, type: 3}
+  - {fileID: 21300000, guid: 7b1b4080079442c2b5d1e0f67be35fce, type: 3}
+  - {fileID: 21300000, guid: 5ed5d25b59444910af48b20aa284537e, type: 3}
+  - {fileID: 21300000, guid: 25c1dcaa69d64f0f99b1d1c1f9aa6f0c, type: 3}
+  skimmerDeathFrames:
+  - {fileID: 21300000, guid: 3b15626c221c4c268c22bf161f8e95e1, type: 3}
+  - {fileID: 21300000, guid: da2a265285ef4f3db3826c771ee155df, type: 3}
+  - {fileID: 21300000, guid: 3482dedf5cb7488a86c53c69891c1bee, type: 3}
+  - {fileID: 21300000, guid: 8714f0e06c274a85af8de7a4f02cc866, type: 3}
   airdropCanopyFrames:
   - {fileID: 21300000, guid: 14b0a5c0cea945a181fbd3fc09eed733, type: 3}
   - {fileID: 21300000, guid: e6f1a525fa77414bbc799cf5900ab85f, type: 3}
@@ -230,4 +249,10 @@ MonoBehaviour:
     color: {r: 0.94509804, g: 0.6156863, b: 0.47058824, a: 1}
     prefab: {fileID: 0}
     sprite: {fileID: 21300000, guid: c3f3418faab8487894006603e459ebc9, type: 3}
+    prefabScale: {x: 1, y: 1}
+  - kind: 34
+    shape: 0
+    color: {r: 0.8470588, g: 0.4156863, b: 0.33333334, a: 1}
+    prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: c911e4f1f38f40ed740563b2966a240e, type: 3}
     prefabScale: {x: 1, y: 1}

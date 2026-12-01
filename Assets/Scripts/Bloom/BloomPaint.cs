@@ -201,7 +201,7 @@ namespace Bloom
                 return Prefab(parent, name, position, size, order, replacement, style.PrefabScale);
             var sprite = BloomItemArt.SpriteFor(kind, Theme);
             if (sprite != null)
-                return SpriteShape(parent, name, position, size, order, sprite);
+                return SpriteShape(parent, name, position, size, order, sprite, kind);
             if (style.Shape == BloomPrimitive.Capsule)
                 return Capsule(parent, name, position, size, style.Color, order);
             Mesh mesh = style.Shape switch
@@ -214,11 +214,17 @@ namespace Bloom
             return Shape(mesh, parent, name, position, size, style.Color, order, 0f);
         }
 
-        private BloomShape SpriteShape(Transform parent, string name, Vector2 position, Vector2 size, int order, Sprite sprite)
+        private BloomShape SpriteShape(Transform parent, string name, Vector2 position, Vector2 size, int order, Sprite sprite,
+            BloomVisualKind kind)
         {
             var root = Group(parent, name);
             root.localPosition = position;
-            Vector3 sourceSize = sprite.bounds.size;
+            Vector3 sourceSize = BloomItemArt.ContentBounds(sprite).size;
+            if (kind is BloomVisualKind.ClosedCase or BloomVisualKind.OpenCase)
+            {
+                var other = Theme.GetStyle(kind == BloomVisualKind.ClosedCase ? BloomVisualKind.OpenCase : BloomVisualKind.ClosedCase).Sprite;
+                if (other != null) sourceSize = Vector3.Max(sourceSize, BloomItemArt.ContentBounds(other).size);
+            }
             float scale = Mathf.Min(size.x / sourceSize.x, size.y / sourceSize.y);
             root.localScale = new Vector3(scale, scale, 1f);
             var renderer = root.gameObject.AddComponent<SpriteRenderer>();

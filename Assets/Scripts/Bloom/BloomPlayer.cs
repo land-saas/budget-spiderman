@@ -22,6 +22,7 @@ namespace Bloom
         private readonly BloomShape capsule, heldHammer, heldCrowbar, heldFireAxe, heldShotgun;
         private readonly SpriteRenderer shotgunMuzzle;
         private readonly Sprite[] shotgunMuzzleFrames;
+        private readonly Vector2? shotgunBarrelTip;
         private readonly BloomShape rope;
         private readonly Transform ropeTip;
         private readonly BloomTheme theme;
@@ -32,6 +33,7 @@ namespace Bloom
         private Vector2 shotOrigin, shotDirection, previousRopeTip;
         private Vector2 streetFacing = Vector2.right;
         private float move, facing = 1f, dashBuffer, dashCooldown, dashTime, dashProtection, hurtTime;
+        private float staminaWait;
         private float ropeBuffer, ropeLength, targetLength, ropeAge, winchSpeed, swingMomentum, dashMomentum, rescanAt;
         private float shotDistance;
         private float ropePower = 1f;
@@ -59,8 +61,11 @@ namespace Bloom
         internal bool Attached => CurrentAnchor.HasValue;
         internal bool Grounded { get; private set; }
         internal bool StreetAirborne { get; private set; }
-        internal bool DashReady => dashCooldown <= 0f;
+        internal bool DashReady => dashCooldown <= 0f && Stamina >= 1f;
         internal float DashCharge => 1f - Mathf.Clamp01(dashCooldown / DashRecoverySeconds);
+        internal int MaxStamina => settings.Dash.MaximumStamina;
+        internal float Stamina { get; private set; }
+        internal float StaminaFraction => Stamina / MaxStamina;
         internal float DashRecoverySeconds => Mathf.Max(settings.Dash.Duration, settings.Dash.Cooldown * dashRecoveryMultiplier);
         internal float DashLaunchSpeed => settings.Dash.LaunchSpeed;
         internal float CurrentGrappleRange => Grapple.Reach;
@@ -78,11 +83,12 @@ namespace Bloom
         }
         internal bool DashStriking { get; private set; }
         internal int StrikeId { get; private set; }
-        internal int MaxHealth => settings.Combat.MaximumHealth;
+        internal int MaxHealth { get; private set; }
+        internal bool CanIncreaseHealthCapacity => Health > 0 && MaxHealth < BloomGameplaySettings.CombatTuning.HeartLimit;
         internal int Health { get; private set; }
         internal float HealthFraction => (float)Health / MaxHealth;
         internal int StandardRecovery => settings.Combat.StandardRecovery;
-        internal int RepairHealing => settings.Combat.RepairHealing;
+        internal int RepairHealing => 1;
         internal float HurtFlash => Mathf.Clamp01(hurtTime / settings.Combat.HitProtectionTime);
         internal bool ControllerActive { get; private set; }
         internal bool PausePressed { get; private set; }
@@ -92,6 +98,7 @@ namespace Bloom
         internal bool MapPressed { get; private set; }
         internal bool MinimapPressed { get; private set; }
         internal bool RepairPressed { get; private set; }
+        internal bool PouchPressed { get; private set; }
         internal bool InventoryPressed { get; private set; }
         internal bool InventoryRotatePressed { get; private set; }
         internal bool InventorySectionPressed { get; private set; }
@@ -123,6 +130,8 @@ namespace Bloom
                 Vector2.zero, Vector2.one * 1.32f, 44);
             heldShotgun = paint.Placeholder(model, "Equipped Shotgun", BloomVisualKind.Shotgun,
                 Vector2.zero, Vector2.one * 1.42f, 45);
+            if (heldShotgun.transform.TryGetComponent(out SpriteRenderer weaponSprite) && weaponSprite.sprite != null)
+                shotgunBarrelTip = BloomItemArt.RightTip(weaponSprite.sprite);
             shotgunMuzzleFrames = theme.ShotgunMuzzleFrames;
             if (shotgunMuzzleFrames is { Length: > 0 })
             {
@@ -137,8 +146,11 @@ namespace Bloom
             Reset(Vector2.zero);
         }
 
-        internal void Reset(Vector2 spawn, float floor = 0f, bool streetMap = false) =>
+        internal void Reset(Vector2 spawn, float floor = 0f, bool streetMap = false)
+        {
+            MaxHealth = settings.Combat.StartingHearts;
             EnterStop(spawn, MaxHealth, floor, streetMap);
+        }
 
         internal void EnterStop(Vector2 spawn, int carriedHealth, float floor = 0f, bool streetMap = false)
         {
@@ -154,6 +166,8 @@ namespace Bloom
             facing = weaponFacing = 1f;
             StrikeId = 0;
             dashCooldown = dashTime = dashProtection = hurtTime = ropeAge = 0f;
+            Stamina = MaxStamina;
+            staminaWait = 0f;
             swingMomentum = dashMomentum = winchSpeed = ropeLength = targetLength = 0f;
             streetAirCarry = 0f;
             StreetAirborne = false;
@@ -202,7 +216,7 @@ namespace Bloom
             stickAim = streetMove = Vector2.zero;
             ropeHeld = interactQueued = PausePressed = ConfirmPressed = BackPressed = LoadoutPressed = false;
             MapPressed = InventoryPressed = InventoryRotatePressed = InventorySectionPressed = false;
-            MinimapPressed = RepairPressed = false;
+            MinimapPressed = RepairPressed = PouchPressed = false;
             attackQueued = shotgunQueued = false;
             MenuDirection = InventoryVertical = 0;
         }
@@ -248,7 +262,8 @@ namespace Bloom
             bool keyboardMap = Input.GetKeyDown(KeyCode.M) || Input.GetKeyDown(KeyCode.Alpha3);
             bool keyboardMinimap = Input.GetKeyDown(KeyCode.Alpha2);
             bool keyboardRepair = Input.GetKeyDown(KeyCode.Alpha1);
-            bool keyboardInventory = Input.GetKeyDown(KeyCode.I);
+            bool keyboardPouch = Input.GetKeyDown(KeyCode.Alpha4);
+            bool keyboardInventory = Input.GetKeyDown(KeyCode.I) || Input.GetKeyDown(KeyCode.Alpha5);
             bool inventoryUp = inventoryOpen && (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow));
             bool inventoryDown = inventoryOpen && (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow));
             bool keyboardRotate = inventoryOpen && (Input.GetKeyDown(KeyCode.R) || Input.GetMouseButtonDown(1));
@@ -325,7 +340,7 @@ namespace Bloom
             MenuDirection = menuLeft || menuRight ? (menuRight ? 1 : 0) - (menuLeft ? 1 : 0) : padMenuDirection;
 
             if (keyboardMoving || keyboardDash || keyboardInteract || keyboardPause || keyboardConfirm || keyboardLoadout || keyboardMap ||
-                keyboardMinimap || keyboardRepair ||
+                keyboardMinimap || keyboardRepair || keyboardPouch ||
                 keyboardInventory || keyboardRotate || keyboardShotgun || inventoryUp || inventoryDown ||
                 mousePressed || mouseMoved || attackPressed)
                 ControllerActive = false;
@@ -353,6 +368,7 @@ namespace Bloom
             MapPressed = keyboardMap || padMap;
             MinimapPressed = keyboardMinimap || !inventoryOpen && verticalDpad < 0;
             RepairPressed = keyboardRepair || !inventoryOpen && verticalDpad > 0;
+            PouchPressed = keyboardPouch || !inventoryOpen && dpadEdge > 0;
             InventoryPressed = keyboardInventory || padInventory;
             InventoryRotatePressed = keyboardRotate || (inventoryOpen && padLoadout);
             InventorySectionPressed = inventoryOpen && (keyboardLoadout || padInteract);
@@ -481,6 +497,14 @@ namespace Bloom
             Health = Mathf.Clamp(Health + Mathf.Max(0, amount), 0, MaxHealth);
         }
 
+        internal bool IncreaseHealthCapacity()
+        {
+            if (!CanIncreaseHealthCapacity) return false;
+            MaxHealth++;
+            Health++;
+            return true;
+        }
+
         internal void Step(float dt, BloomArena arena)
         {
             HookTravel = null;
@@ -489,6 +513,9 @@ namespace Bloom
             hurtTime = Mathf.Max(0f, hurtTime - dt);
             dashProtection = Mathf.Max(0f, dashProtection - dt);
             dashCooldown = Mathf.Max(0f, dashCooldown - dt);
+            float rechargeTime = Mathf.Max(0f, dt - staminaWait);
+            staminaWait = Mathf.Max(0f, staminaWait - dt);
+            Stamina = Mathf.Min(MaxStamina, Stamina + rechargeTime * settings.Dash.StaminaPerSecond);
             swingMomentum = Mathf.Max(0f, swingMomentum - dt);
             dashMomentum = Mathf.Max(0f, dashMomentum - dt);
             streetAirCarry = Mathf.Max(0f, streetAirCarry - dt);
@@ -765,6 +792,8 @@ namespace Bloom
             dashTime = settings.Dash.Duration;
             dashProtection = settings.Dash.Invulnerability;
             dashCooldown = DashRecoverySeconds;
+            Stamina -= 1f;
+            staminaWait = settings.Dash.StaminaRechargeDelay;
             if (StreetAirborne) streetAirCarry = Mathf.Max(streetAirCarry, dashTime);
             swingMomentum = 0f;
             dashMomentum = .40f;
@@ -1225,7 +1254,9 @@ namespace Bloom
                 Vector2 hand = bodyCenter + heading * gripReach + side * gripHeight;
                 float size = hasMelee ? .90f : 1f;
                 PoseWeapon(heldShotgun.transform, shotgunScale, hand, direction, size, facing);
-                Vector2 muzzle = hand + direction * (.70f * size) + Perpendicular(direction) * (.065f * size * facing);
+                Vector2 muzzle = shotgunBarrelTip is Vector2 tip
+                    ? model.InverseTransformPoint(heldShotgun.transform.TransformPoint(tip))
+                    : hand + direction * (.70f * size) + Perpendicular(direction) * (.065f * size * facing);
                 ShotgunMuzzlePosition = model.TransformPoint(muzzle);
                 if (shotgunMuzzle != null && shotgunMuzzle.enabled)
                 {

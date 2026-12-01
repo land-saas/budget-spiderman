@@ -19,6 +19,11 @@ internal sealed class BloomThemeInspector : Editor
             palette.Add(new PropertyField(serializedObject.FindProperty(name)));
         root.Add(palette);
 
+        var vitals = new Foldout { text = "Health, stamina, and XP artwork", value = false };
+        foreach (string name in new[] { "meterFrame", "healthFill", "staminaFill", "experienceFill" })
+            vitals.Add(new PropertyField(serializedObject.FindProperty(name)));
+        root.Add(vitals);
+
         var weaponEffects = new Foldout { text = "Weapon effects", value = false };
         weaponEffects.Add(new PropertyField(serializedObject.FindProperty("shotgunMuzzleFrames"), "Shotgun muzzle frames"));
         root.Add(weaponEffects);
@@ -26,7 +31,13 @@ internal sealed class BloomThemeInspector : Editor
         var drones = new Foldout { text = "Drone animation", value = false };
         drones.Add(new PropertyField(serializedObject.FindProperty("droneRotorFrames"), "Rotor frames"));
         drones.Add(new PropertyField(serializedObject.FindProperty("droneDeathFrames"), "Death frames"));
+        drones.Add(new PropertyField(serializedObject.FindProperty("droneFireExplosionFrames"), "Fire explosion frames"));
         root.Add(drones);
+
+        var zombies = new Foldout { text = "Zombie death animation", value = false };
+        zombies.Add(new PropertyField(serializedObject.FindProperty("riserDeathFrames"), "Riser collapse"));
+        zombies.Add(new PropertyField(serializedObject.FindProperty("skimmerDeathFrames"), "Skimmer collapse"));
+        root.Add(zombies);
 
         var airdrop = new Foldout { text = "Airdrop animation", value = false };
         airdrop.Add(new PropertyField(serializedObject.FindProperty("airdropCanopyFrames"), "Canopy frames"));

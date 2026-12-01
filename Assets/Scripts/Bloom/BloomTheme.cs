@@ -9,7 +9,7 @@ namespace Bloom
         HostileShot, Melee, Telegraph, Impact, Fuel, ClosedCase, OpenCase,
         Repair, Reel, Coil, Capacitor, Transport, BoardingZone, Ground,
         Boundary, Divider, Rope, AimMarker, MiniMap, AreaMap, BagPatch, Shotgun, Hammer,
-        RangedDrone, ExplosiveDrone, Crowbar, FireAxe
+        RangedDrone, ExplosiveDrone, Crowbar, FireAxe, HeartCore
     }
 
     internal enum BloomPrimitive { Circle, Square, Ring, Capsule, Arc }
@@ -70,7 +70,13 @@ namespace Bloom
         [SerializeField] private Color overlay = new Color(.024f, .038f, .07f, .89f);
         [SerializeField] private BloomBackpackPalette backpackPalette = BloomBackpackPalette.Copper;
         [SerializeField, Tooltip("Use imported local art for repair kits when available.")]
-        private bool useLocalRepairSprite = true;
+        private bool useLocalRepairSprite;
+
+        [Header("Vitals meters")]
+        [SerializeField] private Sprite meterFrame;
+        [SerializeField] private Sprite healthFill;
+        [SerializeField] private Sprite staminaFill;
+        [SerializeField] private Sprite experienceFill;
 
         [Header("Weapon effects")]
         [SerializeField, Tooltip("Ordered Shotgun flash frames. Use a left-center pivot so each frame starts at the muzzle.")]
@@ -81,6 +87,12 @@ namespace Bloom
         private Sprite[] droneRotorFrames = Array.Empty<Sprite>();
         [SerializeField, Tooltip("Drone breakup frames in playback order.")]
         private Sprite[] droneDeathFrames = Array.Empty<Sprite>();
+        [SerializeField, Tooltip("Pixel fire frames over the drone breakup.")]
+        private Sprite[] droneFireExplosionFrames = Array.Empty<Sprite>();
+
+        [Header("Zombie death animation")]
+        [SerializeField] private Sprite[] riserDeathFrames = Array.Empty<Sprite>();
+        [SerializeField] private Sprite[] skimmerDeathFrames = Array.Empty<Sprite>();
 
         [Header("Airdrop animation")]
         [SerializeField, Tooltip("Looping parachute frames. Set the pivot at the ends of the chute lines.")]
@@ -107,9 +119,16 @@ namespace Bloom
         internal Color Overlay => overlay;
         internal BloomBackpackPalette BackpackPalette => backpackPalette;
         internal bool UseLocalRepairSprite => useLocalRepairSprite;
+        internal Sprite MeterFrame => meterFrame;
+        internal Sprite HealthFill => healthFill;
+        internal Sprite StaminaFill => staminaFill;
+        internal Sprite ExperienceFill => experienceFill;
         internal Sprite[] ShotgunMuzzleFrames => shotgunMuzzleFrames;
         internal Sprite[] DroneRotorFrames => droneRotorFrames;
         internal Sprite[] DroneDeathFrames => droneDeathFrames;
+        internal Sprite[] DroneFireExplosionFrames => droneFireExplosionFrames;
+        internal Sprite[] RiserDeathFrames => riserDeathFrames;
+        internal Sprite[] SkimmerDeathFrames => skimmerDeathFrames;
         internal Sprite[] AirdropCanopyFrames => airdropCanopyFrames;
         internal Sprite[] AirdropCollapseFrames => airdropCollapseFrames;
         internal Sprite[] AirdropCrateFrames => airdropCrateFrames;
@@ -174,7 +193,8 @@ namespace Bloom
                 Style(BloomVisualKind.RangedDrone, BloomPrimitive.Square, 0x73DFF1),
                 Style(BloomVisualKind.ExplosiveDrone, BloomPrimitive.Square, 0xFF9567),
                 Style(BloomVisualKind.Crowbar, BloomPrimitive.Square, 0xA6D7E6),
-                Style(BloomVisualKind.FireAxe, BloomPrimitive.Square, 0xF19D78)
+                Style(BloomVisualKind.FireAxe, BloomPrimitive.Square, 0xF19D78),
+                Style(BloomVisualKind.HeartCore, BloomPrimitive.Circle, 0xD86A55)
             };
         }
 

@@ -52,6 +52,9 @@ MonoBehaviour:
     duration: 0.145
     cooldown: 0.72
     invulnerability: 0.21
+    maximumStamina: 3
+    staminaRechargeDelay: 0.9
+    staminaPerSecond: 1
   combat:
     spawnIntervalMultiplier: 1
     townOpeningDelay: 2.65
@@ -68,21 +71,15 @@ MonoBehaviour:
     townExtraEnemies: 8
     townWaveGrowthPerThreat: 1.2
     enemySizePerThreat: 0.05
-    enemyDamagePerThreat: 0.18
     enemyAttackRatePerThreat: 0.1
     droneSightRange: 16
     droneAttackRange: 13
-    droneShotDamage: 6
     droneShotRecovery: 2.25
     explosiveDroneFuse: 0.62
     explosiveDroneBlastRadius: 2.6
-    explosiveDroneBlastDamage: 16
     hookDamage: 1
-    maximumHealth: 100
-    contactDamage: 8
-    projectileDamage: 8
-    standardRecovery: 20
-    repairHealing: 40
+    startingHearts: 3
+    levelUpHearts: 1
     hitProtectionTime: 1
     swingTravelSpeed: 3.5
     lightReach: 2.65

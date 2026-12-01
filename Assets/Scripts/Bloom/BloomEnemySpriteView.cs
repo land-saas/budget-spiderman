@@ -30,17 +30,7 @@ namespace Bloom
 
         internal void Present(Vector2 direction, bool moving, bool arriving, bool hit, float time, float phase)
         {
-            if (!initialized)
-            {
-                if (spriteRenderer == null)
-                    spriteRenderer = GetComponent<SpriteRenderer>();
-                if (spriteRenderer == null)
-                    return;
-
-                idleSprite = spriteRenderer.sprite ?? FirstFrame(downFrames) ?? FirstFrame(sideFrames) ?? FirstFrame(upFrames);
-                normalTint = spriteRenderer.color;
-                initialized = true;
-            }
+            if (!InitializeRenderer()) return;
 
             if (direction.sqrMagnitude > .09f * .09f)
             {
@@ -81,6 +71,27 @@ namespace Bloom
                 tint.a *= .52f;
             if (spriteRenderer.color != tint)
                 spriteRenderer.color = tint;
+        }
+
+        internal void PresentDeath(Sprite frame, bool flip, float opacity)
+        {
+            if (!InitializeRenderer()) return;
+            spriteRenderer.sprite = frame;
+            spriteRenderer.flipX = flip;
+            Color tint = normalTint;
+            tint.a *= opacity;
+            spriteRenderer.color = tint;
+        }
+
+        private bool InitializeRenderer()
+        {
+            if (initialized) return true;
+            if (spriteRenderer == null) spriteRenderer = GetComponent<SpriteRenderer>();
+            if (spriteRenderer == null) return false;
+            idleSprite = spriteRenderer.sprite ?? FirstFrame(downFrames) ?? FirstFrame(sideFrames) ?? FirstFrame(upFrames);
+            normalTint = spriteRenderer.color;
+            initialized = true;
+            return true;
         }
 
         private static Sprite FirstFrame(Sprite[] frames)
