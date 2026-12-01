@@ -9,10 +9,10 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Action | Keyboard / mouse | Xbox-style controller |
 | --- | --- | --- |
 | Walk and steer in Crosswind | WASD or arrows | Left stick |
-| Dash toward aim | Space | A |
+| Dash in the movement direction | Space | A |
 | Aim | Mouse | Right stick |
 | Aim and attack manually with the main-hand weapon | Tap F or right-click | Tap Y |
-| Aim and fire the equipped ranged weapon manually | Tap Q | Tap LT |
+| Aim and fire the equipped ranged weapon manually | Tap Q, or hold Q for the AK | Tap LT, or hold LT for the AK |
 | Fire the rope in the aimed direction and hold through the swing | Hold left mouse button | Hold RT or RB |
 | Open a case, then take its contents | E | X |
 | Board inside the extraction ring | E | X |
@@ -31,7 +31,7 @@ Aim and press grapple to fire the hook in that direction. In Crosswind, the hook
 
 Crosswind keeps its streets and landmarks between runs. Building frontages, active chest positions and contents, and enemy fuel drops vary with the seed. The **Minimap** adds a small HUD map. The **Area Map** opens a larger view of Crosswind with discovered drops and cases. A navigation chest unlocks the Minimap first and the Area Map on a later run. Both unlocks persist.
 
-Build speed on the rope and swing through enemies. A fast impact defeats regular enemies and damages tougher ones. The starting Hammer swings automatically when an enemy comes within reach and takes three hits to defeat a full-health regular zombie. Equipped ranged weapons aim at exposed enemies in range and reload automatically. While holding the rope or carrying its momentum, attacks require a clear target in range. An aimed dash can also hit on contact. Enemy kills award XP immediately and show it as yellow dots.
+Build speed on the rope and swing through enemies. A fast impact defeats regular enemies and damages tougher ones. The starting Hammer swings automatically when an enemy comes within reach and takes three hits to defeat a full-health regular zombie. Equipped ranged weapons aim at exposed enemies in range and reload automatically. While holding the rope or carrying its momentum, attacks require a clear target in range. Dash follows your movement input and uses your last travel direction when stopped. A dash can hit on contact. Enemy kills award XP immediately and show it as yellow dots.
 
 Ranged drones spot the player from a distance, hang back, and telegraph their shots. Explosive drones rush in and flash before detonating. Every 8 kills raises threat. Waves grow from 8 active enemies at threat 1 to 22 at threat 4. Higher tiers bring larger bodies and shorter recovery between attacks. The XP bar above the toolbar tracks a separate player level. It starts at 18 XP and grows by 60% per level up to 1,200 XP per level. A level-up can call a parachute drop nearby when the previous one has been collected. Once it lands, press **E** to open it and **E** again to collect the loot.
 
@@ -47,11 +47,11 @@ The toolbar starts empty. Collected Repair Kits appear in slot **1** and collect
 
 Bag patches are rare finds in chests and airdrops. The L and straight strip add three cells each. The 2×2 square and T add four each. Carry one unattached patch at a time in the stash or lift it with **4**. Rotate it and attach it to a free backpack edge. The default backpack starts with nine cells and can take up to three patches within a 5×5 area.
 
-The Crowbar and Fire Axe are rare gear finds. Pack the one-handed Crowbar in two cells for quick, narrow swings. Pack the two-handed Fire Axe in three L-shaped cells for a wider, heavier sweep. Stash an equipped weapon to free its hands before packing a conflicting one. A duplicate upgrades its damage to Rank II.
+The Crowbar and Fire Axe are rare gear finds. Pack the one-handed Crowbar in two cells for quick, narrow swings. Pack the two-handed Fire Axe in three L-shaped cells for a wider, heavier sweep. Dropping a stashed weapon in a valid grid position automatically returns conflicting weapons to the stash. A duplicate upgrades its damage to Rank II.
 
 The Reel adds 12% swing power per rank, the Coil adds 15% melee speed, and the Capacitor cuts dash cooldown by 12%. Sharing an edge with another module adds 6, 7, or 6 percentage points respectively. See the current rank and link effects when inspecting a module.
 
-Find the Shotgun in a chest farther into town. It uses two hands and two backpack cells, and fires a two-shell spread. The Pistol and Carbine are rarer finds in chests and airdrops. The Pistol fits in one cell and uses one hand, so you can keep the Hammer and fire six single shots before reloading. The longer-range Carbine uses two hands and three cells, with four shots per magazine. A duplicate upgrades the matching weapon to Rank II. Pack one ranged weapon at a time. Edit damage, magazine sizes, and reload timing under **Bloom → Edit Gameplay Settings → Combat** and muzzle art under **Bloom → Edit Theme → Weapon effects**.
+Find the Shotgun in a chest farther into town. It uses two hands and two backpack cells, and fires a two-shell spread. The Pistol and AK Carbine are rarer finds in chests and airdrops. The one-cell, one-handed Pistol holds six rounds. The longer-range AK uses two hands and three cells, and fires continuously from its eight-round magazine while you hold the trigger. A duplicate upgrades the matching weapon to Rank II. Pack one ranged weapon at a time. Edit damage, magazine sizes, and reload timing under **Bloom → Edit Gameplay Settings → Combat** and muzzle art under **Bloom → Edit Theme → Weapon effects**.
 
 ## Edit the Unity project
 

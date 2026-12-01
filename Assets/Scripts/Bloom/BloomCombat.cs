@@ -16,6 +16,7 @@ namespace Bloom
         private const float QuickMeleeAnimation = .22f;
         private const float HeavyMeleeAnimation = .29f;
         private const float RangedFlashDuration = .11f;
+        private const float AutomaticFlashDuration = .07f;
         private const float RangedProjectileDuration = .17f;
         private const float ShotgunPelletSpacing = 7f;
         private const int ShotgunPellets = 5;
@@ -208,8 +209,8 @@ namespace Bloom
         internal bool RangedReady => MagazineFor(rangedWeapon)?.Ready == true;
         internal bool RangedActive => rangedFlashTime > 0f;
         internal Vector2 RangedDirection => rangedDirection;
-        internal float RangedRecoil => Mathf.Clamp01(rangedFlashTime / RangedFlashDuration);
-        internal float RangedAimBlend => Mathf.Clamp01(rangedProjectileTime / (RangedProjectileDuration - RangedFlashDuration));
+        internal float RangedRecoil => Mathf.Clamp01(rangedFlashTime / CurrentFlashDuration);
+        internal float RangedAimBlend => Mathf.Clamp01(rangedProjectileTime / (RangedProjectileDuration - CurrentFlashDuration));
         internal bool RangedReloading => MagazineFor(rangedWeapon)?.Reloading == true;
         internal float RangedReloadProgress => MagazineFor(rangedWeapon)?.ReloadProgress ?? 1f;
         internal int ShotgunAmmo => shotgunMagazine.Ammo;
@@ -221,6 +222,7 @@ namespace Bloom
         internal bool ShotgunReloading => shotgunMagazine.Reloading;
         internal float ShotgunReloadProgress => shotgunMagazine.ReloadProgress;
         private int RangedProjectileCount => rangedWeapon == BloomItem.Shotgun ? ShotgunPellets : 1;
+        private float CurrentFlashDuration => rangedWeapon == BloomItem.Carbine ? AutomaticFlashDuration : RangedFlashDuration;
         private BloomGameplaySettings.CombatTuning Tuning => settings.Combat;
         private float EnemyAttackRate => Tuning.EnemyAttackRate(Threat);
         public int EnemyCount => enemies.Count;
@@ -400,7 +402,9 @@ namespace Bloom
             bool pressedAttack = player.ConsumeAttack();
             bool pressedRanged = player.ConsumeShotgun();
             bool manualAimAllowed = !player.Attached && !player.CarryingSwingMomentum;
-            bool manualRanged = manualAimAllowed && (pressedRanged || (pressedAttack && !meleeEquipped));
+            bool automaticWeapon = rangedWeapon == BloomItem.Carbine;
+            bool primaryFire = !meleeEquipped && (pressedAttack || (automaticWeapon && player.AttackHeld));
+            bool manualRanged = manualAimAllowed && (pressedRanged || primaryFire || (automaticWeapon && player.RangedTriggerHeld));
             meleeBuffer = manualAimAllowed && meleeEquipped
                 ? (pressedAttack ? .11f : Mathf.Max(0f, meleeBuffer - dt))
                 : 0f;
@@ -680,7 +684,7 @@ namespace Bloom
             var stats = Tuning.RangedStats(weapon, equippedRank);
             magazine.Ammo--;
             magazine.Cooldown = stats.Interval;
-            rangedFlashTime = RangedFlashDuration;
+            rangedFlashTime = CurrentFlashDuration;
             rangedProjectileTime = RangedProjectileDuration;
             rangedOrigin = player.Position;
             rangedDirection = aim;
@@ -720,7 +724,7 @@ namespace Bloom
                 }
             }
 
-            Cue?.Invoke(BloomCue.Shotgun);
+            Cue?.Invoke(weapon == BloomItem.Carbine ? BloomCue.AutomaticShot : BloomCue.Shotgun);
             if (magazine.Ammo == 0)
             {
                 magazine.ReloadTime = magazine.ReloadDuration = stats.Reload;

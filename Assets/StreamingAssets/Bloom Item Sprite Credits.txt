@@ -5,7 +5,7 @@ Bloom's unified item art, cases, supply drop, weapon effects, and death effects
 were created with built-in ImageGen and exported on a 32x32 grid.
 The illustrated weapon grip and Stamina Core use the same workflow.
 Bloom's earlier artwork informed the game silhouettes, motion and layout.
-The four bag patch shapes are original Bloom pixel art.
+The bag patch shapes and AK Carbine flash frames are original Bloom pixel art.
 The original zombie walk and drone rotor and collapse frames use their native grids.
 The original Hammer, Crowbar, Fire Axe and Shotgun images appear in the
 world and the inventory. The source credits for the supplied weapon art

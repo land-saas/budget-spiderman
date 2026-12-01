@@ -85,6 +85,8 @@ namespace Bloom
         [Header("Weapon effects")]
         [SerializeField, Tooltip("Ordered Shotgun flash frames. Use a left-center pivot so each frame starts at the muzzle.")]
         private Sprite[] shotgunMuzzleFrames = Array.Empty<Sprite>();
+        [SerializeField, Tooltip("Ordered AK Carbine flash frames. Use a left-center pivot.")]
+        private Sprite[] carbineMuzzleFrames = Array.Empty<Sprite>();
 
         [Header("Drone animation")]
         [SerializeField, Tooltip("Looping rotor frames shared by both Drone enemies.")]
@@ -129,6 +131,7 @@ namespace Bloom
         internal Sprite StaminaFill => staminaFill;
         internal Sprite ExperienceFill => experienceFill;
         internal Sprite[] ShotgunMuzzleFrames => shotgunMuzzleFrames;
+        internal Sprite[] CarbineMuzzleFrames => carbineMuzzleFrames;
         internal Sprite[] DroneRotorFrames => droneRotorFrames;
         internal Sprite[] DroneDeathFrames => droneDeathFrames;
         internal Sprite[] DroneFireExplosionFrames => droneFireExplosionFrames;

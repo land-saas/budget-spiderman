@@ -229,12 +229,12 @@ namespace Bloom
             [SerializeField, Range(.15f, 3f)] private float pistolInterval = .48f;
             [SerializeField, Range(.25f, 6f)] private float pistolReload = 1.25f;
 
-            [Header("Carbine")]
-            [SerializeField, Range(1, 12)] private int carbineCapacity = 4;
-            [SerializeField, Range(1, 30)] private int carbineDamage = 5;
+            [Header("AK")]
+            [SerializeField, Range(1, 12)] private int carbineCapacity = 8;
+            [SerializeField, Range(1, 30)] private int carbineDamage = 3;
             [SerializeField, Range(1f, 20f)] private float carbineRange = 10.2f;
-            [SerializeField, Range(.15f, 3f)] private float carbineInterval = .62f;
-            [SerializeField, Range(.25f, 6f)] private float carbineReload = 1.55f;
+            [SerializeField, Range(.15f, 3f)] private float carbineInterval = .18f;
+            [SerializeField, Range(.25f, 6f)] private float carbineReload = 1.65f;
 
             internal float SpawnIntervalMultiplier => Bounded(spawnIntervalMultiplier, .25f, 4f);
             internal float TownOpeningDelay => Bounded(townOpeningDelay, 0f, 30f);

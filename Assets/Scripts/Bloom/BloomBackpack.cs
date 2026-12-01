@@ -208,26 +208,46 @@ namespace Bloom
             return true;
         }
 
-        internal bool CanPlace(BloomItem item, Vector2Int position, int rotation)
+        internal bool CanPlace(BloomItem item, Vector2Int position, int rotation, int? weaponSlotsToStash = null) =>
+            TryPlanPlacement(item, position, rotation, weaponSlotsToStash, out _);
+
+        internal bool WillStashWeapons(BloomItem item, Vector2Int position, int rotation, int weaponSlotsToStash) =>
+            TryPlanPlacement(item, position, rotation, weaponSlotsToStash, out int outgoingSlots) && outgoingSlots != 0;
+
+        private bool TryPlanPlacement(BloomItem item, Vector2Int position, int rotation, int? weaponSlotsToStash,
+            out int outgoingSlots)
         {
-            var cells = Footprint(item, rotation);
-            if (cells.Count == 0) return false;
-            foreach (Vector2Int cell in cells)
+            outgoingSlots = weaponSlotsToStash.GetValueOrDefault();
+            var footprint = Footprint(item, rotation);
+            if (footprint.Count == 0) return false;
+            foreach (Vector2Int cell in footprint)
                 if (!Contains(position + cell)) return false;
 
-            foreach (Placement other in packed)
+            for (int index = 0; index < packed.Count; index++)
             {
-                if (other.Item == item) continue;
-                foreach (Vector2Int otherCell in Footprint(other.Item, other.Rotation))
-                foreach (Vector2Int cell in cells)
-                    if (position + cell == other.Position + otherCell) return false;
+                Placement other = packed[index];
+                int slot = 1 << index;
+                if (other.Item == item || (outgoingSlots & slot) != 0 || !Overlaps(footprint, position, other)) continue;
+                if (!weaponSlotsToStash.HasValue || !BloomGear.IsWeapon(other.Item)) return false;
+                outgoingSlots |= slot;
             }
             return true;
         }
 
-        internal bool Place(BloomItem item, Vector2Int position, int rotation)
+        private bool Overlaps(IReadOnlyList<Vector2Int> footprint, Vector2Int position, Placement other)
         {
-            if (!CanPlace(item, position, rotation)) return false;
+            foreach (Vector2Int otherCell in Footprint(other.Item, other.Rotation))
+            foreach (Vector2Int cell in footprint)
+                if (position + cell == other.Position + otherCell) return true;
+            return false;
+        }
+
+        internal bool Place(BloomItem item, Vector2Int position, int rotation, int? weaponSlotsToStash = null)
+        {
+            if (!TryPlanPlacement(item, position, rotation, weaponSlotsToStash, out int outgoingSlots)) return false;
+            for (int slot = packed.Count - 1; slot >= 0; slot--)
+                if ((outgoingSlots & (1 << slot)) != 0) packed.RemoveAt(slot);
+
             var placement = new Placement(item, position, rotation & 3);
             int index = IndexOf(item);
             if (index < 0)
@@ -245,17 +265,28 @@ namespace Bloom
             return true;
         }
 
-        internal bool TryFindSpace(BloomItem item, out Vector2Int position, out int rotation)
+        internal bool TryFindSpace(BloomItem item, out Vector2Int position, out int rotation, int? weaponSlotsToStash = null)
         {
+            Vector2Int fallbackPosition = default;
+            int fallbackRotation = 0;
+            bool fallbackFound = false;
             foreach (Vector2Int cell in Bounds.allPositionsWithin)
             {
                 position = cell;
                 for (rotation = 0; rotation < 4; rotation++)
-                    if (CanPlace(item, position, rotation)) return true;
+                {
+                    if (!TryPlanPlacement(item, position, rotation, weaponSlotsToStash, out int outgoingSlots)) continue;
+                    // Prefer a fit that keeps compatible weapons in their current cells.
+                    if (outgoingSlots == weaponSlotsToStash.GetValueOrDefault()) return true;
+                    if (fallbackFound) continue;
+                    fallbackPosition = position;
+                    fallbackRotation = rotation;
+                    fallbackFound = true;
+                }
             }
-            position = default;
-            rotation = 0;
-            return false;
+            position = fallbackPosition;
+            rotation = fallbackRotation;
+            return fallbackFound;
         }
 
         internal bool IsLinked(BloomItem item)

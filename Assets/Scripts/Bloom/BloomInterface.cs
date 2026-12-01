@@ -17,8 +17,8 @@ namespace Bloom
         private const float ToolbarPixelScale = 3.5f;
         private static readonly (BloomToolbarAction Action, int Cell, string Key, string ControllerKey)[] ToolbarItems =
         {
-            (BloomToolbarAction.Repair, 0, "1", "D-DN"),
-            (BloomToolbarAction.Pouch, 3, "4", "D-RT")
+            (BloomToolbarAction.Repair, 0, "1", "DOWN"),
+            (BloomToolbarAction.Pouch, 3, "4", "RIGHT")
         };
         private Color Dim => game.Theme.Muted;
         private Color Guide => game.Theme.Guide;
@@ -234,7 +234,12 @@ namespace Bloom
             Color streetPanel = game.Theme.Background;
             streetPanel.a = .84f;
             if (street)
-                Texture(Texture2D.whiteTexture, new Rect(width - 352, 25, 208, 96), streetPanel);
+            {
+                var loot = new Rect(width - 352, 25, 208, 96);
+                Color lootPanel = game.Theme.Background;
+                lootPanel.a = .46f;
+                Texture(Texture2D.whiteTexture, loot, lootPanel);
+            }
 
             Rect pause = PauseBounds(width);
             bool pauseHover = pause.Contains(Event.current.mousePosition) && game.State == BloomGame.Phase.Playing;
@@ -255,10 +260,12 @@ namespace Bloom
                 game.Theme.Text, FontStyle.Bold);
             int pips = Mathf.Min(10, combat.FuelRequired);
             float filled = pips * combat.Fuel / (float)Mathf.Max(1, combat.FuelRequired);
+            Color pipOutline = Color.Lerp(Guide, Dim, .55f);
+            pipOutline.a = 1f;
             for (int i = 0; i < pips; i++)
             {
                 float x = right + 5f + i * 12f;
-                Circle(x, 71, 9f, Guide, true);
+                Circle(x, 71, 9f, pipOutline, true);
                 if (i < filled) Circle(x, 71, 9f * Mathf.Sqrt(Mathf.Clamp01(filled - i)), game.Theme.Reward);
             }
             Text($"{combat.Fuel}/{combat.FuelRequired}", right + 125, 58, 61, 24, 17,
@@ -303,38 +310,41 @@ namespace Bloom
             float panelHeight = hasPassives ? 61f : 38f;
             var panel = new Rect(toolbar.x - panelWidth - 12f, toolbar.yMax - panelHeight, panelWidth, panelHeight);
             Texture(Texture2D.whiteTexture, panel, background);
-            DrawWeaponHud(panel.x + padding, panel.y + 7f);
+            DrawWeaponHud(new Rect(panel.x + padding, panel.y + 5f, panel.width - 2f * padding, 23f));
             if (hasPassives)
                 InstalledGear(panel.x + padding, panel.y + 35f, panelWidth - 2f * padding);
         }
 
-        private void DrawWeaponHud(float x, float y)
+        private void DrawWeaponHud(Rect row)
         {
             var gear = game.Gear;
             BloomItem? melee = gear.EquippedMelee;
             if (melee is BloomItem item)
             {
-                var icon = new Vector2(x + 9f, y + 10f);
-                if (!DrawItemSprite(item, icon, 18f, 1f)) Circle(icon.x, icon.y, 8.5f, Dim, true);
+                var icon = new Vector2(row.x + 10f, row.center.y);
+                if (!DrawItemSprite(item, icon, 20f, 1f)) Circle(icon.x, icon.y, 8.5f, Dim, true);
                 string name = BloomGear.Name(item) + (gear.OwnedRank(item) > 1 ? " II" : "");
-                Text(name, x + 22f, y, 86f, 20, 13, game.Theme.Text, FontStyle.Bold);
+                Text(name, row.x + 25f, row.y, 76f, row.height, 15, game.Theme.Text, FontStyle.Bold);
             }
             if (gear.EquippedRanged is not BloomItem ranged) return;
 
             var combat = game.Combat;
             Color ready = combat.RangedReloading ? game.Theme.Reward : game.Theme.Accent;
-            float rangedX = melee.HasValue ? x + 111f : x;
-            float labelX = rangedX + 22f;
-            var rangedIcon = new Vector2(rangedX + 8f, y + 10f);
-            if (!DrawItemSprite(ranged, rangedIcon, 17f, 1f)) Circle(rangedIcon.x, rangedIcon.y, 8.5f, Dim, true);
+            float rangedX = melee.HasValue ? row.x + 109f : row.x;
+            float labelX = rangedX + 25f;
+            const float ammoWidth = 42f;
+            float ammoX = row.xMax - ammoWidth;
+            var rangedIcon = new Vector2(rangedX + 10f, row.center.y);
+            if (!DrawItemSprite(ranged, rangedIcon, 20f, 1f)) Circle(rangedIcon.x, rangedIcon.y, 8.5f, Dim, true);
             string rangedName = BloomGear.Name(ranged) + (gear.OwnedRank(ranged) > 1 ? " II" : "");
-            Text(rangedName, labelX, y, 65f, 20, 13, game.Theme.Text, FontStyle.Bold);
-            Text($"{combat.RangedAmmo}/{combat.RangedCapacity}", labelX + 66f, y, 36f, 20, 12, ready,
+            Text(rangedName, labelX, row.y, ammoX - labelX - 6f, row.height, 15, game.Theme.Text, FontStyle.Bold);
+            Text($"{combat.RangedAmmo}/{combat.RangedCapacity}", ammoX, row.y, ammoWidth, row.height, 16, ready,
                 FontStyle.Bold, TextAnchor.MiddleRight);
             if (combat.RangedReloading)
             {
-                Rule(labelX, y + 22f, 102f, 2f, Guide);
-                Rule(labelX, y + 22f, 102f * combat.RangedReloadProgress, 2f, ready);
+                float reloadWidth = row.xMax - labelX;
+                Rule(labelX, row.yMax + 2f, reloadWidth, 2f, Guide);
+                Rule(labelX, row.yMax + 2f, reloadWidth * combat.RangedReloadProgress, 2f, ready);
             }
         }
 
@@ -380,21 +390,22 @@ namespace Bloom
 
                 Color keyColor = enabled ? ToolbarColor(0xFFE7BF) : ToolbarColor(0xCAB598);
                 string key = controller ? slot.ControllerKey : slot.Key;
-                DrawToolbarLabel(key, new Rect(button.x + 7f, button.y + 3f, button.width - 14f, 18f),
-                    keyColor, TextAnchor.MiddleLeft);
-                Vector2 icon = new Vector2(button.center.x, button.center.y + 6f);
-                InventoryGlyph(item, icon, keyColor, enabled ? 1f : .48f, 29f);
-                if (repair || count > 1)
-                    DrawToolbarLabel(count.ToString(), new Rect(button.xMax - 27f, button.yMax - 20f, 20f, 16f),
-                        keyColor, TextAnchor.MiddleRight);
-            }
-        }
+                const float labelInset = 6f;
+                const float labelHeight = 16f;
+                var labels = new Rect(button.x + labelInset, button.y + labelInset,
+                    button.width - 2f * labelInset, labelHeight);
+                Rule(labels.x, labels.y, labels.width, labels.height, ToolbarColor(0x211A17, 196));
+                bool showCount = repair || count > 1;
+                float countWidth = showCount ? 19f : 0f;
+                Text(key, labels.x + 3f, labels.y, labels.width - countWidth - 6f, labels.height,
+                    controller ? 12 : 15, keyColor, FontStyle.Bold);
+                if (showCount)
+                    Text($"x{count}", labels.xMax - countWidth - 3f, labels.y, countWidth, labels.height,
+                        12, enabled ? game.Theme.Reward : keyColor, FontStyle.Bold, TextAnchor.MiddleRight);
 
-        private void DrawToolbarLabel(string value, Rect rect, Color color, TextAnchor alignment)
-        {
-            Text(value, rect.x + 1f, rect.y + 1f, rect.width, rect.height, 11,
-                ToolbarColor(0x1E150F), FontStyle.Bold, alignment);
-            Text(value, rect.x, rect.y, rect.width, rect.height, 11, color, FontStyle.Bold, alignment);
+                var icon = new Vector2(button.center.x, (labels.yMax + button.yMax - labelInset) * .5f);
+                InventoryGlyph(item, icon, keyColor, enabled ? 1f : .62f, 29f);
+            }
         }
 
         private static Texture2D MakeToolbarTray(float fillOpacity)
@@ -1074,8 +1085,11 @@ namespace Bloom
             if (held.HasValue)
             {
                 if (!game.InventoryOnGrid) action = "Stash";
-                else if (game.InventoryPlacementValid) action = isPatch ? "Attach" : "Place";
-                else if (!gear.HandsAvailableFor(item)) unavailable = "Stash equipped weapon";
+                else if (game.InventoryPlacementValid)
+                {
+                    if (isPatch) action = "Attach";
+                    else action = gear.WillSwapWeapon(item, game.InventoryCell, game.InventoryRotation) ? "Swap" : "Place";
+                }
                 else unavailable = isPatch ? "Needs a free edge" : "Does not fit";
             }
             else if (item == BloomItem.Repair)
@@ -1114,7 +1128,7 @@ namespace Bloom
                 int weaponRank = gear.OwnedRank(item);
                 int hands = gear.HandCost(item);
                 string grip = hands == 1 ? "1 hand" : $"{hands} hands";
-                string use = gear.EquippedRanged == item ? "Auto-fire" : "Pack to equip";
+                string use = item == BloomItem.Carbine ? "Full-auto" : gear.EquippedRanged == item ? "Auto-fire" : "Pack to equip";
                 string info = item == BloomItem.Shotgun
                     ? $"{game.Combat.ShotgunCapacity} shells"
                     : $"{gear.Footprint(item, 0).Count} slots";

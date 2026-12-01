@@ -118,6 +118,7 @@ namespace Bloom
             yield return CheckAutomaticHammer(swingSeed);
             yield return CheckSwingCombat(swingSeed);
             yield return CheckDashStamina(swingSeed);
+            CheckDirectionalDash(swingSeed);
             yield return CheckRoofFlight(swingSeed);
             CheckStreetHooks(swingSeed);
             yield return CheckFreelyAimedRope(swingSeed);
@@ -180,14 +181,16 @@ namespace Bloom
             Check(!player.Grounded && player.Position.y > launch.y + .7f && player.DashReady,
                 "Space takes off from the ground with the air dash still available");
             Vector2 beforeDash = player.Position;
-            Step(1, aim, dash: true);
+            Vector2 againstMovement = beforeDash + new Vector2(-6f, 7f);
+            Step(1, againstMovement, dash: true);
+            bool followedMovement = player.Velocity.x > 0f && Mathf.Abs(player.Velocity.y) < 1f && player.Aim.x < -.2f;
             for (int i = 0; i < 17; i++)
             {
-                Step(1, aim);
+                Step(1, againstMovement);
                 if (i == 9) yield return Capture("Bloom-player-dash.png", playerZoom: 2.3f);
             }
-            Check(player.Position.y > beforeDash.y + 1.35f && !player.DashReady
-                && player.Position.x > beforeDash.x + .7f, "Air dash follows aim and spends its charge");
+            Check(followedMovement && !player.DashReady && player.Position.x > beforeDash.x + .7f,
+                "A side-view air dash follows movement even when the cursor points diagonally the other way");
             for (int i = 0; i < 240 && !player.DashReady; i++) Step(0, aim);
             Check(player.DashReady, "The air dash becomes available once its charge refills");
 
@@ -355,6 +358,7 @@ namespace Bloom
             yield return CheckShotgun(swingSeed);
             yield return CheckAutomaticShotgun(swingSeed);
             yield return CheckOtherRangedWeapons(swingSeed);
+            CheckWeaponSwapKeepsGear(swingSeed);
             yield return CheckHeavyHammer(swingSeed);
             yield return CheckScavengedMeleeWeapons(swingSeed);
 
@@ -483,7 +487,7 @@ namespace Bloom
 
             game.OpenInventory();
             bool packedPistol = game.BeginPacking(BloomItem.Pistol) && game.DropInventoryAt(Vector2Int.zero);
-            bool refusedCarbine = game.BeginPacking(BloomItem.Carbine) && !game.DropInventoryAt(Vector2Int.up);
+            bool refusedCarbine = game.BeginPacking(BloomItem.Carbine) && !game.DropInventoryAt(Vector2Int.right);
             game.CloseInventory();
             Check(packedPistol && refusedCarbine && gear.HandCost(BloomItem.Pistol) == 1 &&
                 gear.MainHand == BloomItem.Hammer && gear.OffHand == BloomItem.Pistol && gear.IsStashed(BloomItem.Carbine),
@@ -531,8 +535,14 @@ namespace Bloom
             for (int expectedAmmo = 4; expectedAmmo >= 0; expectedAmmo--)
             {
                 for (int tick = 0; tick < 120 && !combat.RangedReady; tick++) StepStreet(Vector2.zero, pistolTarget);
-                StepStreet(Vector2.zero, pistolTarget, shotgun: true);
+                StepStreet(Vector2.zero, pistolTarget, shotgun: true, rangedHeld: true);
                 spentMagazine &= combat.RangedAmmo == expectedAmmo && combat.RangedActive;
+                if (expectedAmmo == 4)
+                {
+                    for (int tick = 0; tick < 75; tick++) StepStreet(Vector2.zero, pistolTarget, rangedHeld: true);
+                    Check(combat.RangedReady && combat.RangedAmmo == 4,
+                        "Holding the manual trigger on the Pistol fires only one round per press");
+                }
             }
             Check(spentMagazine && combat.RangedAmmo == 0 && combat.RangedReloading,
                 "Manual ranged input fires the remaining Pistol rounds and starts an automatic reload");
@@ -545,12 +555,16 @@ namespace Bloom
 
             StepStreet(Vector2.zero, pistolTarget, shotgun: true);
             game.OpenInventory();
-            bool replaced = game.BeginPacking(BloomItem.Pistol) && game.StashHeldItem() &&
-                game.BeginPacking(BloomItem.Carbine) && game.DropInventoryAt(Vector2Int.zero);
+            bool liftedAk = game.BeginPacking(BloomItem.Carbine);
+            Check(liftedAk && game.InventoryPlacementValid &&
+                gear.WillSwapWeapon(BloomItem.Carbine, game.InventoryCell, game.InventoryRotation),
+                "Lifting the AK from the stash previews a valid automatic swap");
+            yield return Capture("Bloom-weapon-swap-preview.png");
+            bool replaced = liftedAk && game.DropInventoryAt(Vector2Int.zero);
             game.CloseInventory();
             Check(replaced && gear.HandCost(BloomItem.Carbine) == 2 && gear.Footprint(BloomItem.Carbine, 0).Count == 3 &&
-                gear.MainHand == BloomItem.Carbine && gear.OffHand == BloomItem.Carbine && !gear.HasHammer,
-                "The three-cell, two-handed Carbine replaces both the Hammer and the Pistol");
+                gear.MainHand == BloomItem.Carbine && gear.OffHand == BloomItem.Carbine && gear.IsStashed(BloomItem.Pistol) &&
+                !gear.HasHammer, "Dropping the two-handed AK on the Pistol automatically stashes it and frees both hands");
             if (!replaced) yield break;
 
             player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
@@ -558,18 +572,77 @@ namespace Bloom
             health = combat.TestEnemyHealth(0);
             StepStreet(Vector2.zero, aimAway);
             game.UpdateCamera(0f);
-            Check(combat.RangedActive && combat.RangedCapacity == 4 && combat.RangedAmmo == 3 &&
-                combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == health - 5 &&
+            Check(combat.RangedActive && combat.RangedCapacity == 8 && combat.RangedAmmo == 7 &&
+                combat.EnemyCount == 1 && combat.TestEnemyHealth(0) == health - 3 &&
                 VisibleWeapon(BloomItem.Carbine) != null && VisibleWeapon(BloomItem.Hammer) == null,
-                "The visibly equipped Carbine fires for five damage at a target outside the Pistol's range");
+                "The visibly equipped AK hits an exposed target outside Pistol range and consumes one of eight rounds");
+            var flash = game.transform.Find("Bloom World/Player/Carbine Muzzle Flash")?.GetComponent<SpriteRenderer>();
+            var shotgunFlash = game.transform.Find("Bloom World/Player/Shotgun Muzzle Flash")?.GetComponent<SpriteRenderer>();
+            Sprite firstFlash = flash != null ? flash.sprite : null;
+            Check(flash != null && flash.enabled && firstFlash == game.Theme.CarbineMuzzleFrames[0] &&
+                shotgunFlash != null && !shotgunFlash.enabled && player.RangedMuzzlePosition is Vector2 muzzle &&
+                Vector2.Distance(flash.transform.position, muzzle) < .02f,
+                "The AK uses its own muzzle animation anchored to the visible barrel");
             yield return Capture("Bloom-carbine-fire.png", playerZoom: 4.5f);
+            if (combat.EnemyCount == 1) combat.DefeatTestEnemy(0);
+            combat.SuppressAutomaticAttacksForTest = true;
+            for (int i = 0; i < 4; i++) StepStreet(Vector2.zero, farTarget);
+            game.UpdateCamera(0f);
+            Check(flash != null && flash.enabled && flash.sprite != firstFlash,
+                "The AK muzzle animation advances between automatic shots");
+
+            int ammoAtHold = combat.RangedAmmo;
+            for (int i = 0; i < 80; i++) StepStreet(Vector2.zero, farTarget, rangedHeld: true);
+            int ammoAfterHold = combat.RangedAmmo;
+            for (int i = 0; i < 42; i++) StepStreet(Vector2.zero, farTarget);
+            Check(ammoAtHold - ammoAfterHold >= 3 && ammoAfterHold > 0 && combat.RangedAmmo == ammoAfterHold,
+                "Holding fire repeats AK shots at its own cadence and releasing the trigger stops manual fire");
+
+            bool reloading = false, resumedFire = false;
+            for (int tick = 0; tick < 390 && !resumedFire; tick++)
+            {
+                StepStreet(Vector2.zero, farTarget, rangedHeld: true);
+                reloading |= combat.RangedReloading;
+                resumedFire = reloading && !combat.RangedReloading && combat.RangedAmmo == 7 && combat.RangedActive;
+            }
+            Check(resumedFire, "Holding the AK trigger through an empty magazine reloads and resumes fire");
+            int resumedAmmo = combat.RangedAmmo;
+            for (int i = 0; i < 56; i++) StepStreet(Vector2.zero, farTarget, attackHeld: true);
+            Check(combat.RangedAmmo <= resumedAmmo - 2, "Holding primary attack also repeats fire with the AK equipped");
+            combat.SuppressAutomaticAttacksForTest = false;
 
             game.OpenInventory();
-            bool repackedPistol = game.BeginPacking(BloomItem.Carbine) && game.StashHeldItem() &&
-                game.BeginPacking(BloomItem.Pistol) && game.DropInventoryAt(Vector2Int.zero);
+            bool repackedPistol = game.BeginPacking(BloomItem.Pistol) && game.DropInventoryAt(Vector2Int.zero);
             game.CloseInventory();
-            Check(repackedPistol && combat.RangedAmmo == 5 && combat.RangedCapacity == 6 && gear.HasHammer,
+            Check(repackedPistol && gear.IsStashed(BloomItem.Carbine) && combat.RangedAmmo == 5 &&
+                combat.RangedCapacity == 6 && gear.HasHammer,
                 "Swapping back restores the Pistol with its own spent round and the Hammer alongside it");
+        }
+
+        private void CheckWeaponSwapKeepsGear(int seed)
+        {
+            game.StartRun(seed);
+            var gear = game.Gear;
+            gear.BuildTestCases(BloomItem.Reel, BloomItem.Crowbar, BloomItem.Pistol, BloomItem.FireAxe);
+            for (int i = 0; i < gear.Count; i++) OpenGearCase(i);
+            game.OpenInventory();
+            if (game.BeginPacking(BloomItem.Crowbar))
+            {
+                for (int turn = 0; turn < 4 && game.InventoryRotation != 0; turn++) game.RotateInventoryPlacement();
+                game.DropInventoryAt(new Vector2Int(0, 2));
+            }
+            if (game.BeginPacking(BloomItem.Pistol))
+                game.DropInventoryAt(new Vector2Int(2, 0));
+            bool compatible = gear.EquippedMelee == BloomItem.Crowbar && gear.EquippedRanged == BloomItem.Pistol;
+            bool lifted = game.BeginPacking(BloomItem.FireAxe);
+            Vector2Int fit = game.InventoryCell;
+            bool blocked = lifted && !game.DropInventoryAt(Vector2Int.zero) && gear.EquipmentCount == 3 &&
+                gear.EquippedMelee == BloomItem.Crowbar && gear.EquippedRanged == BloomItem.Pistol;
+            bool swapped = blocked && game.DropInventoryAt(fit);
+            Check(compatible && swapped && gear.IsEquipped(BloomItem.Reel) && gear.EquippedMelee == BloomItem.FireAxe &&
+                gear.IsStashed(BloomItem.Crowbar) && gear.IsStashed(BloomItem.Pistol),
+                "Compatible weapons share the loadout and a valid two-handed swap stows both without moving a passive module");
+            game.CloseInventory();
         }
 
         private IEnumerator CheckScavengedMeleeWeapons(int seed)
@@ -593,15 +666,16 @@ namespace Bloom
                 gear.MainHand == BloomItem.Crowbar && gear.OffHand == null && !gear.HasHammer,
                 "Packing the one-handed Crowbar equips it in place of the Hammer");
             var spareRow = new Vector2Int(1, 1);
+            var outside = new Vector2Int(2, 2);
             bool liftedAxe = game.BeginPacking(BloomItem.FireAxe);
-            bool refusedAxe = liftedAxe && !game.DropInventoryAt(spareRow) && game.HeldInventoryItem == BloomItem.FireAxe;
+            bool refusedAxe = liftedAxe && !game.DropInventoryAt(outside) && game.HeldInventoryItem == BloomItem.FireAxe;
             game.CancelPacking();
             bool liftedShotgun = game.BeginPacking(BloomItem.Shotgun);
-            bool refusedShotgun = liftedShotgun && !game.DropInventoryAt(spareRow) && game.HeldInventoryItem == BloomItem.Shotgun;
+            bool refusedShotgun = liftedShotgun && !game.DropInventoryAt(outside) && game.HeldInventoryItem == BloomItem.Shotgun;
             game.CloseInventory();
             Check(refusedAxe && refusedShotgun && gear.EquipmentCount == 1 && gear.OwnedRank(BloomItem.FireAxe) == 2 &&
                 gear.OwnedRank(BloomItem.Shotgun) == 1,
-                "An occupied hand rejects the two-handed replacements and leaves the stash intact");
+                "An out-of-grid drop rejects a weapon swap and leaves the existing loadout intact");
 
             bool hasLane = FindMeleeComparisonLane(out Vector2 start, out Vector2 ahead, out Vector2 flank);
             Check(hasLane, "Crosswind has space to compare narrow and wide melee attacks");
@@ -636,12 +710,11 @@ namespace Bloom
             combat.DefeatTestEnemy(1);
             combat.DefeatTestEnemy(0);
             game.OpenInventory();
-            bool stashedCrowbar = game.BeginPacking(BloomItem.Crowbar) && game.StashHeldItem();
             bool packedAxe = game.BeginPacking(BloomItem.FireAxe) && game.DropInventoryAt(spareRow);
             game.CloseInventory();
-            Check(stashedCrowbar && packedAxe && gear.EquippedMelee == BloomItem.FireAxe &&
+            Check(gear.IsStashed(BloomItem.Crowbar) && packedAxe && gear.EquippedMelee == BloomItem.FireAxe &&
                 gear.HandCost(BloomItem.FireAxe) == 2 && gear.MainHand == BloomItem.FireAxe && gear.OffHand == BloomItem.FireAxe,
-                "Stashing the Crowbar allows the Fire Axe to occupy both hands");
+                "Packing the Fire Axe automatically stashes the Crowbar and equips both hands");
             if (!packedAxe)
             {
                 combat.SuppressAutomaticAttacksForTest = false;
@@ -877,6 +950,39 @@ namespace Bloom
             StepStreet(Vector2.zero, player.Position + Vector2.right * 4f, dash: true);
             Check(player.StrikeId == beforeFailedDash + 1 && player.Stamina < .04f,
                 "One restored segment allows the next dash");
+        }
+
+        private void CheckDirectionalDash(int seed)
+        {
+            game.StartRun(seed);
+            var arena = game.Arena;
+            var player = game.Player;
+            Vector2 origin = arena.Spawn;
+            Vector2 travel = Vector2.zero;
+            for (int angle = 60; angle <= 300; angle += 30)
+            {
+                Vector2 direction = Quaternion.Euler(0f, 0f, angle) * Vector2.right;
+                Vector2 end = origin + direction * 4f;
+                if (!arena.Street.Walkable(end, .48f) || !arena.ClearPath(origin, end)) continue;
+                travel = direction;
+                break;
+            }
+            Check(travel != Vector2.zero, "Crosswind has room to test a dash away from its default facing");
+            if (travel == Vector2.zero) return;
+
+            Vector2 cursor = origin - travel * 5f;
+            StepStreet(travel, cursor, dash: true);
+            Check(player.Velocity.magnitude > 8f && Vector2.Dot(player.Velocity.normalized, travel) > .99f &&
+                Vector2.Dot(player.Aim, travel) < -.95f,
+                "A moving street dash follows input and keeps weapon aim pointed at the cursor");
+
+            game.StartRun(seed);
+            for (int i = 0; i < 27; i++) StepStreet(travel, cursor);
+            for (int i = 0; i < 90 && player.Velocity.sqrMagnitude > .001f; i++) StepStreet(Vector2.zero, cursor);
+            bool stopped = player.Velocity.sqrMagnitude <= .001f;
+            StepStreet(Vector2.zero, cursor, dash: true);
+            Check(stopped && player.Velocity.magnitude > 8f && Vector2.Dot(player.Velocity.normalized, travel) > .99f,
+                "A dash from a standstill inherits the last walk direction despite a different cursor direction");
         }
 
         private void DefeatRisersForExperience(int count)
@@ -1334,6 +1440,20 @@ namespace Bloom
             game.Pause();
             yield return Capture("Bloom-street-overview.png");
             game.Resume();
+
+            game.StartTestRun(seed);
+            bool equippedAk = game.EquipTestWeapon(BloomItem.Carbine);
+            bool heldOnRope = false, firedOnRope = false;
+            for (int i = 0; i <= contactTick; i++)
+            {
+                bool held = player.Attached;
+                heldOnRope |= held;
+                StepStreet(steer, hook, rope: true, rangedHeld: held, attackHeld: held);
+                firedOnRope |= combat.RangedActive;
+            }
+            Check(equippedAk && heldOnRope && !firedOnRope && combat.RangedAmmo == combat.RangedCapacity,
+                "Holding automatic fire on an empty swing does not bypass the AK's target requirement");
+            game.StartRun(seed);
         }
 
         private void StepPlayer(float move, Vector2 aim, bool dash = false)
@@ -3258,7 +3378,7 @@ namespace Bloom
                 "Keyboard and controller selection move directly between visible stash rows");
             yield return Capture("Bloom-owned-stash.png");
 
-            bool packed = game.BeginPacking(BloomItem.Crowbar) && game.DropInventoryAt(new Vector2Int(0, 2));
+            bool packed = game.BeginPacking(BloomItem.Crowbar) && game.DropInventoryAt(game.InventoryCell);
             game.ToggleInventorySection();
             Check(packed && game.StashCount == 1 && game.InventoryFocusedItem == BloomItem.Pouch &&
                 !gear.IsStashed(BloomItem.Crowbar),
@@ -3461,9 +3581,10 @@ namespace Bloom
         }
 
         private void StepStreet(Vector2 move, Vector2 aim, bool rope = false, bool dash = false,
-            bool interact = false, bool melee = false, bool shotgun = false)
+            bool interact = false, bool melee = false, bool shotgun = false,
+            bool rangedHeld = false, bool attackHeld = false)
         {
-            game.Player.SetTestStreetInput(move, aim, rope, dash, interact, melee, shotgun);
+            game.Player.SetTestStreetInput(move, aim, rope, dash, interact, melee, shotgun, rangedHeld, attackHeld);
             game.StepRun(Tick);
         }
 
@@ -3480,12 +3601,12 @@ namespace Bloom
                     (sprite.transform.parent?.name == "Airdrop" && sprite.transform.parent.parent?.name == "Airdrops" &&
                         sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or
                             "Repair Kit" or "Bag patch" or "Square patch" or "Strip patch" or "T patch" or "Shotgun" or
-                            "Crowbar" or "Fire Axe" or "Heart Core" or "Stamina Core" or "Pistol" or "Carbine") ||
+                            "Crowbar" or "Fire Axe" or "Heart Core" or "Stamina Core" or "Pistol" or "AK Carbine") ||
                     ((sprite.name is "Drone Sprite" or "Drone Fire") &&
                         (sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone")) ||
                     (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Crowbar" or
-                        "Equipped Fire Axe" or "Equipped Shotgun" or "Equipped Pistol" or "Equipped Carbine" or "Shotgun Muzzle Flash" or
-                        "Weapon Grip Near" or "Weapon Grip Far")) continue;
+                        "Equipped Fire Axe" or "Equipped Shotgun" or "Equipped Pistol" or "Equipped AK Carbine" or
+                        "Shotgun Muzzle Flash" or "Carbine Muzzle Flash" or "Weapon Grip Near" or "Weapon Grip Far")) continue;
                 bool regularEnemy = false;
                 for (Transform parent = sprite.transform; parent != null && parent != game.transform; parent = parent.parent)
                     if (parent.parent != null && parent.parent.name == "Enemies")
@@ -3563,12 +3684,13 @@ namespace Bloom
             var chute = theme.AirdropCanopyFrames;
             var fold = theme.AirdropCollapseFrames;
             var flash = theme.ShotgunMuzzleFrames;
+            var akFlash = theme.CarbineMuzzleFrames;
             var originalDroneSize = new Vector2(56f, 57f);
             Check(HasAnimationOnSpriteGrid(theme.DroneRotorFrames, 2, originalDroneSize, 64f) &&
                 HasAnimationOnSpriteGrid(theme.DroneDeathFrames, 2, originalDroneSize, 64f),
                 "The original drone rotor and collapse each use two distinct native-size pixel frames");
             Check(HasUnifiedAnimation(theme.AirdropCrateFrames, 3) && HasUnifiedAnimation(chute, 4) &&
-                HasUnifiedAnimation(fold, 3) && HasUnifiedAnimation(flash, 3),
+                HasUnifiedAnimation(fold, 3) && HasUnifiedAnimation(flash, 3) && HasUnifiedAnimation(akFlash, 3),
                 "Airdrop and muzzle animations share the same sprite import settings throughout");
             Check(HasUnifiedAnimation(theme.DroneFireExplosionFrames, 4) && HasUnifiedAnimation(theme.RiserDeathFrames, 4) &&
                 HasUnifiedAnimation(theme.SkimmerDeathFrames, 4),
@@ -3576,7 +3698,10 @@ namespace Bloom
             Check(chute is { Length: > 0 } && chute[0] != null && fold != null &&
                 Array.TrueForAll(chute, frame => frame != null && frame.pivot == chute[0].pivot) &&
                 Array.TrueForAll(fold, frame => frame != null && frame.pivot == chute[0].pivot) &&
-                flash != null && Array.TrueForAll(flash, frame => frame != null && Mathf.Abs(frame.pivot.x) < .01f &&
+                flash != null && akFlash != null &&
+                Array.TrueForAll(flash, frame => frame != null && Mathf.Abs(frame.pivot.x) < .01f &&
+                    Mathf.Abs(frame.pivot.y - 16f) < .01f) &&
+                Array.TrueForAll(akFlash, frame => frame != null && Mathf.Abs(frame.pivot.x) < .01f &&
                     Mathf.Abs(frame.pivot.y - 16f) < .01f),
                 "The animated chute shares its suspension pivot and every flash is anchored left-center");
 

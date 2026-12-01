@@ -28,6 +28,7 @@ internal sealed class BloomThemeInspector : Editor
 
         var weaponEffects = new Foldout { text = "Weapon effects", value = false };
         weaponEffects.Add(new PropertyField(serializedObject.FindProperty("shotgunMuzzleFrames"), "Shotgun muzzle frames"));
+        weaponEffects.Add(new PropertyField(serializedObject.FindProperty("carbineMuzzleFrames"), "AK Carbine muzzle frames"));
         root.Add(weaponEffects);
 
         var drones = new Foldout { text = "Drone animation", value = false };

@@ -35,11 +35,11 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | --- | --- | --- |
 | Move and steer | WASD or arrows | Left stick |
 | Aim | Mouse | Right stick |
-| Dash toward aim | Space | A |
+| Dash in the movement direction | Space | A |
 | Fire the grappling hook and build momentum after latching | Hold left mouse button | Hold RT or RB |
 | Release the rope and carry tangential speed | Release grapple | Release grapple |
 | Aim and attack manually with the main-hand weapon | Tap F or right-click | Tap Y |
-| Aim and fire the equipped ranged weapon manually | Tap Q | Tap LT |
+| Aim and fire the equipped ranged weapon manually | Tap Q, or hold Q for the AK | Tap LT, or hold LT for the AK |
 | Open a case, take revealed gear, or board | E | X |
 | Inventory | 5 or I | Right stick click |
 | Lift or place a part in inventory | Space or mouse | A |
@@ -52,7 +52,7 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Pause or back out | Esc | Start or B, depending on screen |
 | Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
-Fast contact from rope momentum defeats regular enemies and damages tougher ones. Equipped weapons automatically aim at the nearest exposed enemy in reach, including while the player holds the rope. The Hammer swings at melee distance. The Shotgun, Pistol, and Carbine reload when empty and resume firing when they have a clear target. Manual aim applies outside a rope swing and its release carry. Stash a two-handed gun to bring the Hammer back. The player can aim a dash to hit on contact or fire the hook to hit the first enemy along its flight path. A hook can still attach after hitting an enemy. Houses provide cover. From above a roof, ranged weapons can fire out over the edge.
+Fast contact from rope momentum defeats regular enemies and damages tougher ones. Equipped weapons automatically aim at the nearest exposed enemy in reach, including while the player holds the rope. The Hammer swings at melee distance. The Shotgun, Pistol, and AK Carbine reload when empty and resume firing when they have a clear target. The AK also repeats shots while the trigger is held outside a rope swing and its release carry. Dash follows movement input and uses the player's last travel direction when stopped. Dash can hit on contact, and a flying hook deals damage to the first enemy in its path. A hook can still attach after hitting an enemy. Houses provide cover. From above a roof, ranged weapons can fire out over the edge.
 
 ## Balance baseline
 
@@ -69,7 +69,7 @@ Use these numbers to reproduce the current default balance. Update the table whe
 | Fire Axe | Two hands, 5 damage, 3.05 units reach, 200° sweep, and 0.70 seconds base recovery. Rank II adds 1 damage. |
 | Shotgun | Two-handed 2×1 weapon. Five pellets across a 28° spread with a range of 6.2 world units. The center pellet deals 3 damage and each outer pellet deals 1. The default magazine holds two shells. Rank I fires every 0.75 seconds and reloads in 1.70 seconds. Rank II fires every 0.62 seconds, reloads in 1.40 seconds, and adds 1 damage per enemy hit. |
 | Pistol | One-handed 1×1 weapon. One round deals 3 damage at up to 7.6 units. Holds six rounds, fires every 0.48 seconds, and reloads in 1.25 seconds. Rank II adds 1 damage. |
-| Carbine | Two-handed 3×1 weapon. One round deals 5 damage at up to 10.2 units. Holds four rounds, fires every 0.62 seconds, and reloads in 1.55 seconds. Rank II adds 1 damage. |
+| AK Carbine | Two-handed 3×1 automatic weapon. Each round deals 3 damage at up to 10.2 units. Holds eight rounds, fires every 0.18 seconds, and reloads in 1.65 seconds. Rank II adds 1 damage. |
 | Experience | Kills grant XP immediately and show yellow points. The HUD bar shows earned and required XP. Riser 1, skimmer 2, elite 3. Level thresholds start at 18 XP and grow by 60% per level, rounded up to whole points and capped at 1,200 XP per level. Each level after the first adds 5.5 percentage points of swing power. |
 | Threat | Every 8 kills raises threat one tier, up to tier 8. Crosswind spawns outside the view with a wave multiplier of `1.20^(threat - 1)` on top of each tier's base pressure. Default active limits are 8, 12, 17, then 22 enemies from tier 4 onward, with a minimum 0.55-second spawn interval. Each additional tier adds 5% of base body size and 10% of base attack recovery rate. Windup and fuse durations stay fixed. Elites enter at tier 3. |
 | Drones | Ranged drones spot within 16 units and telegraph fire within 13. Their projectile hits for one heart. Explosive drones rush, warn for 0.62 seconds, and blast for two hearts within 2.6 units. Houses block attacks. Player kills can drop fuel. |
@@ -88,7 +88,7 @@ The starting 3×3 copper grid holds shaped parts. The player has two hands. The 
 | Capacitor | 3×1 | −12% dash cooldown per rank, a further −6 percentage points when linked |
 | Shotgun | 2×1 | Occupies both hands while packed by default. Rare supply loot can contain its duplicate for Rank II. Changing the hand cost to one in Unity allows it to share the loadout with the Hammer. |
 | Pistol | 1×1 | One-handed ranged weapon. Can be packed alongside the Hammer or Crowbar. |
-| Carbine | 3×1 | Two-handed ranged weapon. Stows the starter Hammer while packed. |
+| AK Carbine | 3×1 | Two-handed automatic weapon. Stows the starter Hammer while packed. |
 | Crowbar | 2×1 | One-handed melee replacement with a fast, narrow sweep. |
 | Fire Axe | Three-cell L | Two-handed melee replacement with a wide, heavy sweep. |
 | Bag patch | L and straight strip (3 cells), square and T (4 cells) | Lift from the stash or press **4**, then rotate and attach to a free edge. Carry one unattached patch at a time and attach up to three within a 5×5 backpack area. |

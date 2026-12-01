@@ -506,19 +506,21 @@ namespace Bloom
             _ => 0
         };
 
-        internal bool HandsAvailableFor(BloomItem item)
-        {
-            if (IsRangedWeapon(item))
-            {
-                BloomItem? gun = EquippedRanged;
-                return (!gun.HasValue || gun == item) &&
-                    (PackedMelee is not BloomItem melee || HandCost(melee) + HandCost(item) <= HandCapacity);
-            }
+        internal bool HandsAvailableFor(BloomItem item) =>
+            !IsWeapon(item) || item == BloomItem.Hammer || ConflictingWeaponSlots(item) == 0;
 
-            if (item is not (BloomItem.Crowbar or BloomItem.FireAxe)) return true;
-            BloomItem? packedMelee = PackedMelee;
-            return (!packedMelee.HasValue || packedMelee == item) &&
-                (EquippedRanged is not BloomItem ranged || HandCost(ranged) + HandCost(item) <= HandCapacity);
+        private int ConflictingWeaponSlots(BloomItem item)
+        {
+            int conflicts = 0;
+            bool ranged = IsRangedWeapon(item);
+            int hands = HandCost(item);
+            for (int slot = 0; slot < EquipmentCount; slot++)
+            {
+                if (At(slot) is not BloomItem other || other == item || !IsWeapon(other)) continue;
+                if (IsRangedWeapon(other) == ranged || hands + HandCost(other) > HandCapacity)
+                    conflicts |= 1 << slot;
+            }
+            return conflicts;
         }
 
         internal bool TryGetPlacement(BloomItem item, out Vector2Int position, out int rotation) =>
@@ -537,13 +539,38 @@ namespace Bloom
         internal bool TryFindPouchPlacement(BloomItem item, out Vector2Int position, out int rotation) =>
             backpack.TryFindPouchPlacement(item, out position, out rotation);
 
+        internal bool TryFindWeaponPlacement(BloomItem item, out Vector2Int position, out int rotation)
+        {
+            if (IsWeapon(item) && IsStashed(item))
+                return backpack.TryFindSpace(item, out position, out rotation, ConflictingWeaponSlots(item));
+            position = default;
+            rotation = 0;
+            return false;
+        }
+
+        internal bool WillSwapWeapon(BloomItem item, Vector2Int position, int rotation) =>
+            IsWeapon(item) && IsStashed(item) &&
+            backpack.WillStashWeapons(item, position, rotation, ConflictingWeaponSlots(item));
+
         internal bool CanPlace(BloomItem item, Vector2Int position, int rotation) => IsPouch(item)
             ? backpack.CanAttachPouch(item, position, rotation)
-            : OwnedRank(item) > 0 && HandsAvailableFor(item) && backpack.CanPlace(item, position, rotation);
+            : CanPack(item, out int? weaponSlotsToStash) && backpack.CanPlace(item, position, rotation, weaponSlotsToStash);
 
         internal bool Place(BloomItem item, Vector2Int position, int rotation) => IsPouch(item)
             ? backpack.AttachPouch(item, position, rotation)
-            : OwnedRank(item) > 0 && HandsAvailableFor(item) && backpack.Place(item, position, rotation);
+            : CanPack(item, out int? weaponSlotsToStash) && backpack.Place(item, position, rotation, weaponSlotsToStash);
+
+        private bool CanPack(BloomItem item, out int? weaponSlotsToStash)
+        {
+            weaponSlotsToStash = null;
+            if (OwnedRank(item) == 0) return false;
+            if (IsWeapon(item) && !IsEquipped(item))
+            {
+                weaponSlotsToStash = ConflictingWeaponSlots(item);
+                return true;
+            }
+            return HandsAvailableFor(item);
+        }
 
         internal bool Stash(BloomItem item) => backpack.Stash(item);
 
@@ -747,7 +774,7 @@ namespace Bloom
             BloomItem.PouchTee => "T patch",
             BloomItem.Shotgun => "Shotgun",
             BloomItem.Pistol => "Pistol",
-            BloomItem.Carbine => "Carbine",
+            BloomItem.Carbine => "AK Carbine",
             BloomItem.Hammer => "Hammer",
             BloomItem.Crowbar => "Crowbar",
             BloomItem.FireAxe => "Fire Axe",
@@ -767,7 +794,7 @@ namespace Bloom
             BloomItem.Pouch or BloomItem.PouchSquare or BloomItem.PouchStrip or BloomItem.PouchTee => "Attach to a backpack edge",
             BloomItem.Shotgun => "Short-range spread shot",
             BloomItem.Pistol => "Quick single shots",
-            BloomItem.Carbine => "Long-range single shots",
+            BloomItem.Carbine => "Long-range automatic fire",
             BloomItem.Hammer => "Aimed melee",
             BloomItem.Crowbar => "Fast melee sweeps",
             BloomItem.FireAxe => "Heavy melee sweeps",

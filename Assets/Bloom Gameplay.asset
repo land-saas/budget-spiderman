@@ -110,11 +110,11 @@ MonoBehaviour:
     pistolRange: 7.6
     pistolInterval: 0.48
     pistolReload: 1.25
-    carbineCapacity: 4
-    carbineDamage: 5
+    carbineCapacity: 8
+    carbineDamage: 3
     carbineRange: 10.2
-    carbineInterval: 0.62
-    carbineReload: 1.55
+    carbineInterval: 0.18
+    carbineReload: 1.65
   fuel:
     extractionQuota: 10
     enemyFuelDropChance: 0.05

@@ -33,6 +33,10 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 1a4b30acace14fc4830d289ea14912a7, type: 3}
   - {fileID: 21300000, guid: a0306e2245bf4ab3915fa2bf3744902e, type: 3}
   - {fileID: 21300000, guid: e114af33ec524d17b194f0a6f7f30b71, type: 3}
+  carbineMuzzleFrames:
+  - {fileID: 21300000, guid: d169f3040b3d4b05b0cd3abc07e1440b, type: 3}
+  - {fileID: 21300000, guid: 1ce7d313dd5b4877a6de698b39f41f91, type: 3}
+  - {fileID: 21300000, guid: 18e19c89b0144a4e892b53e370086e75, type: 3}
   droneRotorFrames:
   - {fileID: 21300000, guid: 54ba96b6a30b4eb0be3f0f76a55ab615, type: 3}
   - {fileID: 21300000, guid: 0c2cb8cabc414d44b6628a640cc45d4c, type: 3}

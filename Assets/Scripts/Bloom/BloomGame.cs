@@ -511,7 +511,8 @@ namespace Bloom
             {
                 if (Gear.OwnedRank(item) == 0) return false;
                 InventoryRotation = 0;
-                if (Gear.TryGetPlacement(item, out Vector2Int position, out int rotation))
+                if (Gear.TryGetPlacement(item, out Vector2Int position, out int rotation) ||
+                    BloomGear.IsWeapon(item) && Gear.TryFindWeaponPlacement(item, out position, out rotation))
                 {
                     InventoryCell = position;
                     InventoryRotation = rotation;
