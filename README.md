@@ -64,7 +64,7 @@ Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**.
 
 Regular Risers and Skimmers use Bloom’s overhead zombie sprites. To try optional local art, choose **Bloom → Import Local Enemy Sprites…** in Unity and select the original [Zombie Apocalypse Tileset ZIP by Ittai Manero](https://ittaimanero.itch.io/zombie-apocalypse-tileset). Use a local theme copy with the Riser and Skimmer prefab fields cleared to preview the imported sprites. The importer saves the art in Git-ignored folders.
 
-Drone rotor and death sprites are from RUOK’s CC0 pack. Supply drops use a parachute by knik1985 and crate art by Kutejnikov. [Pixel Art Drone](https://opengameart.org/content/pixel-art-drone) · [Pixel Parachute Anim](https://opengameart.org/content/pixel-parachute-anim) · [16×16 Boxes, Crates, Chests](https://opengameart.org/content/16x16-boxes-crates-chests)
+Drone rotor and death sprites are from RUOK’s CC0 pack. Supply drops use a parachute by knik1985 and crate art by Kutejnikov. Wooden loot chests use Blarumyrran’s matching open and closed sprites. [Pixel Art Drone](https://opengameart.org/content/pixel-art-drone) · [Pixel Parachute Anim](https://opengameart.org/content/pixel-parachute-anim) · [16×16 Boxes, Crates, Chests](https://opengameart.org/content/16x16-boxes-crates-chests) · [Treasure Chests](https://opengameart.org/content/treasure-chests-32x32-and-16x16)
 
 Choose **Bloom → Import Local UI Buttons…** and select `Freebuttons.zip` to use ToffeeCraft’s retro button skin. The importer saves the sheet in a Git-ignored folder, and the repository ships with Bloom’s built-in button style. [ToffeeCraft UI pack and license](https://toffeecraft.itch.io/ui)
 

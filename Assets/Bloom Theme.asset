@@ -112,11 +112,13 @@ MonoBehaviour:
     shape: 1
     color: {r: 0.6392157, g: 0.68235296, b: 0.74509805, a: 1}
     prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 1e9be56ae77c42dc89bd86bd232badf3, type: 3}
     prefabScale: {x: 1, y: 1}
   - kind: 13
     shape: 1
     color: {r: 0.4509804, g: 0.49019608, b: 0.54901963, a: 1}
     prefab: {fileID: 0}
+    sprite: {fileID: 21300000, guid: f09cab3e549d4956aa47c8dc4fb270b4, type: 3}
     prefabScale: {x: 1, y: 1}
   - kind: 14
     shape: 0

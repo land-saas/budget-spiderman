@@ -51,3 +51,10 @@ Creative Commons Zero 1.0 Universal
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Bloom slices the blue chest sprite and adapts it into opening and open poses.
+
+Treasure chests, 32x32 and 16x16 by Blarumyrran (2010)
+https://opengameart.org/content/treasure-chests-32x32-and-16x16
+Creative Commons Zero 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Bloom uses a matching wooden chest pair from the 32x32 sheet and removes its background key.

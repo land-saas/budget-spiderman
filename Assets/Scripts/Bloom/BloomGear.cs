@@ -12,7 +12,7 @@ namespace Bloom
     {
         private const float RevealRange = 10.5f;
         private const float UseRange = 2.15f;
-        private static readonly Vector2 CaseVisualSize = new Vector2(1.24f, .64f);
+        private static readonly Vector2 CaseVisualSize = new Vector2(1.24f, .96f);
         private const float RevealedSpriteSize = 1.50f;
         private const float RevealedPlaceholderSize = 1.30f;
         private const float ItemCaseGap = .10f;
@@ -549,26 +549,32 @@ namespace Bloom
 
         private Pickup BuildCase(Transform root, Vector2 position, BloomItem kind, BloomAirdropView airdrop = null)
         {
-            Vector2 offset = position.y - arena.Floor < .55f
+            Vector2 offset = airdrop == null && position.y - arena.Floor < .55f
                 ? Vector2.up * (arena.Floor + CaseVisualSize.y * .5f - position.y)
                 : Vector2.zero;
+            BloomShape closed = airdrop == null
+                ? paint.Placeholder(root, "Closed Case", BloomVisualKind.ClosedCase, offset, CaseVisualSize, 25) : null;
+            BloomShape open = airdrop == null
+                ? paint.Placeholder(root, "Open Case", BloomVisualKind.OpenCase, offset, CaseVisualSize, 25) : null;
+            float containerTop = airdrop?.OpenedCrateTop ?? CaseVisualSize.y * .5f;
+            if (open != null && open.transform.TryGetComponent(out SpriteRenderer chestRenderer))
+                containerTop = chestRenderer.sprite.bounds.max.y * open.transform.localScale.y;
+
             BloomVisualKind visual = BloomItemArt.VisualFor(kind);
             float itemSize = BloomItemArt.SpriteFor(kind, paint.Theme) == null ? RevealedPlaceholderSize : RevealedSpriteSize;
             BloomShape item = paint.Placeholder(root, Name(kind), visual, offset, Vector2.one * itemSize, 26);
             float itemBottom = -itemSize * .5f;
             if (item.transform.TryGetComponent(out SpriteRenderer renderer))
                 itemBottom = renderer.sprite.bounds.min.y * item.transform.localScale.y;
-            item.transform.localPosition += Vector3.up * (CaseVisualSize.y * .5f + ItemCaseGap - itemBottom);
+            item.transform.localPosition += Vector3.up * (containerTop + ItemCaseGap - itemBottom);
 
             return new Pickup
             {
                 Position = position,
                 Root = root,
                 Item = kind,
-                ClosedCase = airdrop == null
-                    ? paint.Placeholder(root, "Closed Case", BloomVisualKind.ClosedCase, offset, CaseVisualSize, 25) : null,
-                OpenCase = airdrop == null
-                    ? paint.Placeholder(root, "Open Case", BloomVisualKind.OpenCase, offset, CaseVisualSize, 25) : null,
+                ClosedCase = closed,
+                OpenCase = open,
                 ItemVisual = item,
                 Airdrop = airdrop
             };

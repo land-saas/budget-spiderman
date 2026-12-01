@@ -9,11 +9,24 @@ namespace Bloom
         private const float CollapseDuration = .42f;
         private const float DustDuration = .34f;
         private const float OpenDuration = .16f;
+        private const float CrateWidth = 1.36f;
+        private const float FallbackCrateHeight = .76f;
+        private const float CrateBounceHeight = .17f;
 
         private readonly SpriteRenderer parachute, crate;
         private readonly Sprite[] canopyFrames, collapseFrames, crateFrames;
         private readonly BloomShape shadow, dust, closedFallback, openFallback;
         private readonly Color dustColor;
+
+        internal float OpenedCrateTop
+        {
+            get
+            {
+                if (crateFrames.Length == 0) return FallbackCrateHeight * .5f + CrateBounceHeight;
+                Bounds opened = crateFrames[crateFrames.Length - 1].bounds;
+                return opened.max.y * (CrateWidth / opened.size.x) + CrateBounceHeight;
+            }
+        }
 
         internal BloomAirdropView(BloomPaint paint, Transform root)
         {
@@ -26,10 +39,11 @@ namespace Bloom
             crate.sortingOrder = 25;
             if (crateFrames.Length == 0)
             {
+                var size = new Vector2(1.24f, FallbackCrateHeight);
                 closedFallback = paint.Placeholder(root, "Airdrop Closed Crate", BloomVisualKind.ClosedCase,
-                    Vector2.zero, new Vector2(1.24f, .76f), 25);
+                    Vector2.zero, size, 25);
                 openFallback = paint.Placeholder(root, "Airdrop Open Crate", BloomVisualKind.OpenCase,
-                    Vector2.zero, new Vector2(1.24f, .76f), 25);
+                    Vector2.zero, size, 25);
             }
             dustColor = Color.Lerp(paint.Theme.GetColor(BloomVisualKind.Ground), paint.Theme.Reward, .34f);
             shadow = paint.Disc(root, "Airdrop Shadow", Vector2.zero, Vector2.one, Color.black, 23);
@@ -46,7 +60,7 @@ namespace Bloom
             float sway = Mathf.Sin(elapsed * 5.3f) * .29f * Mathf.Sin(progress * Mathf.PI);
             float height = 4.5f * Mathf.Pow(1f - progress, 1.18f);
             float contact = airborne ? 0f : Mathf.Max(0f, 1f - landing * 2.4f);
-            float bounce = airborne ? 0f : Mathf.Sin(landing * Mathf.PI) * (1f - landing) * .17f;
+            float bounce = airborne ? 0f : Mathf.Sin(landing * Mathf.PI) * (1f - landing) * CrateBounceHeight;
             Vector2 position = new Vector2(sway, height + bounce);
             float swing = sway * 19f;
 
@@ -83,7 +97,7 @@ namespace Bloom
             int step = opened ? FrameAtTime(openElapsed, OpenDuration, crateFrames.Length) : 0;
             crate.enabled = true;
             crate.sprite = crateFrames[step];
-            float scale = 1.36f / crate.sprite.bounds.size.x;
+            float scale = CrateWidth / crate.sprite.bounds.size.x;
             crate.transform.localScale = new Vector3(scale * (1f + .23f * contact), scale * (1f - .27f * contact), 1f);
             crate.transform.localPosition = position + Vector2.down * (.10f * contact);
             crate.transform.localRotation = Quaternion.Euler(0f, 0f, swing);
@@ -96,6 +110,7 @@ namespace Bloom
             parachute.enabled = falling || collapsing;
             if (!parachute.enabled) return;
 
+            parachute.sortingOrder = falling ? 29 : 24;
             parachute.sprite = falling
                 ? canopyFrames[Mathf.FloorToInt(Mathf.Max(0f, elapsed) * 10f) % canopyFrames.Length]
                 : collapseFrames[FrameAtTime(landedTime, CollapseDuration, collapseFrames.Length)];

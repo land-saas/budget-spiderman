@@ -252,12 +252,23 @@ namespace Bloom
             for (int i = 0; i < 52; i++) Step(0, loot);
             Check(game.Gear.NearbyAction == "OPEN CASE" && game.Gear.EquipmentCount == 0,
                 "A sealed equipment case can be reached in town");
+            game.UpdateCamera(0f);
+            Transform caseRoot = EquipmentCaseAt(loot);
+            var closedCase = caseRoot?.Find("Closed Case")?.GetComponent<SpriteRenderer>();
+            var openCase = caseRoot?.Find("Open Case")?.GetComponent<SpriteRenderer>();
+            Check(closedCase != null && openCase != null && closedCase.sprite != null && openCase.sprite != null &&
+                closedCase.sprite != openCase.sprite && IsEquipmentCaseSprite(closedCase) && IsEquipmentCaseSprite(openCase) &&
+                closedCase.sprite.texture.filterMode == FilterMode.Point && openCase.sprite.texture.filterMode == FilterMode.Point &&
+                SpriteIsVisible(closedCase) && !SpriteIsVisible(openCase) && !VisibleItemSprite(firstPart),
+                "The authored chest renders its closed pixel sprite and hides the open sprite and reward");
             yield return Capture("Bloom-case-closed.png", playerZoom: 2.35f);
             Step(0, loot, interact: true);
             for (int i = 0; i < 28; i++) Step(0, loot);
             Check(game.Gear.OpenedCount == 1 && game.Gear.UsedCount == 0 && game.Gear.EquipmentCount == 0
                 && game.Gear.NearbyAction != "OPEN CASE", "One interaction opens the case and reveals the equipment");
             CheckItemSprites(firstPart);
+            Check(SpriteIsVisible(openCase) && !SpriteIsVisible(closedCase),
+                "Opening the authored chest swaps the closed sprite for the matching open sprite");
             CheckMeshArt("Town equipment uses sprites while fuel and other placeholders retain their meshes");
             yield return Capture("Bloom-case-open.png", playerZoom: 2.35f);
             Step(0, loot, interact: true);
@@ -265,7 +276,8 @@ namespace Bloom
                 (game.Gear.SwingBonus > 0 || game.Gear.MeleeRateMultiplier > 1 || game.Gear.DashMultiplier < 1),
                 "A second interaction packs the item and applies its effect");
             game.UpdateCamera(0f);
-            Check(!VisibleItemSprite(firstPart), "Taking the case reward hides its sprite in the world");
+            Check(!VisibleItemSprite(firstPart) && SpriteIsVisible(openCase) && !SpriteIsVisible(closedCase),
+                "Claiming the reward hides its sprite while the empty chest stays open");
             player.EnterStop(arena.Exit, player.Health, arena.Floor, streetMap: true);
             Step(0, arena.Exit, interact: true);
             Check(game.State == BloomGame.Phase.Playing && !combat.StopCleared, "The transport stays locked while fuel is missing");
@@ -443,6 +455,11 @@ namespace Bloom
             game.UpdateCamera(0f);
             Check(crate != null && crate.sprite != null && crate.sprite.name.Contains("Open"),
                 "The landed crate shows its open frame before the reward is claimed");
+            var reward = crate == null ? null : Array.Find(crate.transform.parent.GetComponentsInChildren<SpriteRenderer>(),
+                sprite => sprite.enabled && sprite.sortingOrder == 26);
+            Check(reward != null && reward.bounds.min.y > crate.bounds.max.y + .04f,
+                "The revealed loot is visibly separated above the open crate");
+            yield return Capture("Bloom-airdrop-open.png", playerZoom: 4.4f);
             StepStreet(Vector2.zero, site, interact: true);
             game.UpdateCamera(0f);
             Check(gear.UsedCount == usedBefore + 1 && gear.EquipmentCount + gear.RepairKits == itemsBefore + 1,
@@ -2399,7 +2416,7 @@ namespace Bloom
             foreach (var sprite in game.GetComponentsInChildren<SpriteRenderer>(true))
             {
                 if (sprite.name == "Crosswind pixel map" ||
-                    sprite.transform.parent?.name == "Equipment case" ||
+                    IsEquipmentCaseSprite(sprite) ||
                     (sprite.transform.parent?.name == "Airdrop" && sprite.transform.parent.parent?.name == "Airdrops" &&
                         sprite.name is "Airdrop Crate" or "Airdrop Parachute" or "Reel" or "Coil" or "Capacitor" or "Repair Kit") ||
                     (sprite.name == "Drone Sprite" && sprite.transform.parent?.name is "Ranged Drone" or "Explosive Drone") ||
@@ -2446,6 +2463,36 @@ namespace Bloom
                     return true;
             return false;
         }
+
+        private Transform EquipmentCaseAt(Vector2 position)
+        {
+            var world = game.transform.Find("Bloom World");
+            if (world == null) return null;
+            foreach (Transform cases in world)
+            {
+                if (cases.name != "Equipment cases" || !cases.gameObject.activeInHierarchy) continue;
+                foreach (Transform candidate in cases)
+                    if (candidate.name == "Equipment case" && candidate.gameObject.activeInHierarchy &&
+                        (Vector2)candidate.localPosition == position) return candidate;
+            }
+            return null;
+        }
+
+        private bool IsEquipmentCaseSprite(SpriteRenderer renderer)
+        {
+            var chest = renderer.transform.parent;
+            if (chest?.name != "Equipment case" || chest.parent?.name != "Equipment cases" || renderer.sprite == null)
+                return false;
+
+            if (renderer.name == "Closed Case") return renderer.sprite == game.Theme.GetStyle(BloomVisualKind.ClosedCase).Sprite;
+            if (renderer.name == "Open Case") return renderer.sprite == game.Theme.GetStyle(BloomVisualKind.OpenCase).Sprite;
+            foreach (BloomItem item in Enum.GetValues(typeof(BloomItem)))
+                if (renderer.name == BloomGear.Name(item) && renderer.sprite == BloomItemArt.SpriteFor(item, game.Theme)) return true;
+            return false;
+        }
+
+        private static bool SpriteIsVisible(SpriteRenderer renderer) =>
+            renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy;
 
         private void CheckEnemySpriteAssignments()
         {
