@@ -1151,7 +1151,7 @@ namespace Bloom
             MapKey("Case", x + 187, legend, game.Theme.GetColor(BloomVisualKind.ClosedCase), true);
             MapKey("Transport", x + 266, legend, game.Combat.StopCleared ? game.Theme.Accent : game.Theme.Text, true);
 
-            string close = game.Player.ControllerActive ? "LB / B" : "M / Esc";
+            string close = game.Player.ControllerActive ? "LB / B" : "3 / Esc";
             if (Action("Close", close, x + panelWidth - 192, map.yMax + 13, 192, false))
                 game.CloseMap();
         }
@@ -1166,8 +1166,9 @@ namespace Bloom
         {
             var arena = game.Arena;
             Texture(Texture2D.whiteTexture, new Rect(map.xMin - 2, map.yMin - 2, map.width + 4, map.height + 4), game.Theme.Background);
-            if (arena.Street.MapTexture != null)
-                Texture(arena.Street.MapTexture, map, new Color(.72f, .75f, .79f, 1f));
+            Texture2D mapArt = arena.Street.NavigationTexture != null ? arena.Street.NavigationTexture : arena.Street.MapTexture;
+            if (mapArt != null)
+                Texture(mapArt, map, Color.white);
             DrawMapMarkers(map, detailed);
         }
 
@@ -1175,30 +1176,29 @@ namespace Bloom
         {
             var arena = game.Arena;
             Vector2 exit = MapPoint(arena.Exit, map);
-            Circle(exit.x, exit.y, detailed ? 14 : 8, game.Combat.StopCleared ? game.Theme.Accent : game.Theme.Text, true);
+            DrawMapDot(exit, detailed ? 14 : 8, game.Combat.StopCleared ? game.Theme.Accent : game.Theme.Text, hollow: true);
             if (!game.Combat.StopCleared)
                 for (int i = 0; i < game.Fuel.Count; i++)
                     if (game.Fuel.PositionAt(i, discoveredOnly: true) is Vector2 position)
-                    {
-                        Vector2 cell = MapPoint(position, map);
-                        Circle(cell.x, cell.y, detailed ? 9 : 5, game.Theme.Reward);
-                    }
+                        DrawMapDot(MapPoint(position, map), detailed ? 9 : 5, game.Theme.Reward);
             for (int i = 0; i < game.Gear.Count; i++)
                 if (game.Gear.PositionAt(i, discoveredOnly: true) is Vector2 position)
-                {
-                    Vector2 pod = MapPoint(position, map);
-                    Circle(pod.x, pod.y, detailed ? 10 : 5, game.Gear.MarkerAt(i), true);
-                }
+                    DrawMapDot(MapPoint(position, map), detailed ? 11 : 6, game.Gear.MarkerAt(i), hollow: true);
             foreach (Vector2 position in game.Gear.AirdropMarkers)
             {
                 Vector2 point = MapPoint(position, map);
                 float half = detailed ? 6f : 3.5f;
+                Rule(point.x - half - 1.5f, point.y - half - 1.5f, half * 2f + 3f, half * 2f + 3f, game.Theme.Background);
                 Rule(point.x - half, point.y - half, half * 2f, half * 2f, game.Theme.Text);
                 Rule(point.x - half + 1f, point.y - half + 1f, half * 2f - 2f, half * 2f - 2f, game.Theme.Background);
             }
-            Vector2 player = MapPoint(game.Player.Position, map);
-            if (detailed) Circle(player.x, player.y, 16, game.Theme.Background);
-            Circle(player.x, player.y, detailed ? 11 : 7, game.Theme.Accent);
+            DrawMapDot(MapPoint(game.Player.Position, map), detailed ? 11 : 7, game.Theme.Accent);
+        }
+
+        private void DrawMapDot(Vector2 center, float diameter, Color color, bool hollow = false)
+        {
+            Circle(center.x, center.y, diameter + 3f, game.Theme.Background);
+            Circle(center.x, center.y, diameter, color, hollow);
         }
 
         private Vector2 MapPoint(Vector2 world, Rect map)

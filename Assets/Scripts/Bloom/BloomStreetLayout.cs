@@ -50,6 +50,7 @@ namespace Bloom
         public Vector2[] Landmarks { get; }
         public float[] AreaEdges { get; }
         public Texture2D MapTexture { get; set; }
+        public Texture2D NavigationTexture { get; set; }
 
         private const float StreetHookApproachRange = 8.6f;
         private readonly Footprint[] obstacles;

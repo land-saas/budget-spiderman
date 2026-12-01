@@ -71,6 +71,7 @@ namespace Bloom
             Check(arena.CacheSites.Length == 0 && game.Fuel.Count == 0 && combat.Fuel == 0 && combat.FuelRequired == 10,
                 "Crosswind starts with zero fuel and no authored caches, and requires ten drops");
             Check(player.Health == 3 && player.MaxHealth == 3, "The player starts a new run with three full hearts");
+            CheckStreetMapReadability(arena.Street);
             yield return Capture("Bloom-town-street.png");
             yield return Capture("Bloom-town.png", overview: true);
             CheckBasicPlayer();
@@ -3477,6 +3478,85 @@ namespace Bloom
             for (int i = 0; i < cacheCounts.Length; i++)
                 if (cacheCounts[i] != 2 || arena.AreaAt(arena.SupplySites[i].x) != i) return false;
             return true;
+        }
+
+        private void CheckStreetMapReadability(BloomStreetLayout street)
+        {
+            Texture2D world = street?.MapTexture;
+            Texture2D navigation = street?.NavigationTexture;
+            bool aligned = world != null && navigation != null && navigation != world &&
+                navigation.filterMode == FilterMode.Point && Mathf.Abs(world.width - 2 * navigation.width) <= 1 &&
+                Mathf.Abs(world.height - 2 * navigation.height) <= 1;
+            Check(aligned, "Crosswind uses a separate point-filtered navigation map at half the world raster resolution");
+            if (!aligned) return;
+
+            BloomStreetRoad sunset = Array.Find(street.Roads, road => road.Name == "Sunset");
+            BloomStreetRoad fountain = Array.Find(street.Roads, road => road.Name == "Fountain");
+            if (sunset.Points is not { Length: > 10 } || fountain.Points is not { Length: > 6 } ||
+                street.Buildings.Length == 0)
+                return;
+
+            Texture2D worldPixels = ReadMapPixels(world);
+            Texture2D mapPixels = ReadMapPixels(navigation);
+            var sunsetSample = RoadSample(sunset, 9, .25f);
+            var fountainSample = RoadSample(fountain, 5, .65f);
+            float mainContrast = Luminance(MapPixel(worldPixels, street, sunsetSample.Walk)) -
+                Luminance(MapPixel(worldPixels, street, sunsetSample.Lane));
+            float sideContrast = Luminance(MapPixel(worldPixels, street, fountainSample.Walk)) -
+                Luminance(MapPixel(worldPixels, street, fountainSample.Lane));
+            Check(mainContrast > .14f && sideContrast > .14f,
+                "Broad and narrow Crosswind streets have visibly distinct sidewalks");
+
+            Vector2 roof = Vector2.zero;
+            foreach (Vector2 corner in street.Buildings[0].Outline) roof += corner;
+            roof /= street.Buildings[0].Outline.Length;
+            Color path = MapPixel(mapPixels, street, sunsetSample.Lane);
+            Color building = MapPixel(mapPixels, street, roof);
+            Color water = MapPixel(mapPixels, street, new Vector2(7f, 10f));
+            Check(street.Walkable(sunsetSample.Lane, BloomPlayer.Radius) && !street.Walkable(roof, 0f) &&
+                Mathf.Abs(Luminance(path) - Luminance(building)) > .08f && water.b - water.r > .09f &&
+                water.b - water.r > path.b - path.r + .04f,
+                "The navigation map separates the street, the roof footprint, and the lake at their world positions");
+            Destroy(mapPixels);
+            Destroy(worldPixels);
+        }
+
+        private static (Vector2 Lane, Vector2 Walk) RoadSample(BloomStreetRoad road, int segment, float progress)
+        {
+            Vector2 first = road.Points[segment];
+            Vector2 last = road.Points[segment + 1];
+            Vector2 normal = Vector2.Perpendicular((last - first).normalized);
+            Vector2 center = Vector2.Lerp(first, last, progress);
+            float radius = road.Width * .5f;
+            return (center + normal * (radius * .55f), center + normal * (radius + 3f / 8f));
+        }
+
+        private static float Luminance(Color color) => color.r * .2126f + color.g * .7152f + color.b * .0722f;
+
+        private static Color MapPixel(Texture2D pixels, BloomStreetLayout street, Vector2 world)
+        {
+            int x = Mathf.FloorToInt(Mathf.InverseLerp(street.Left, street.Right, world.x) * pixels.width);
+            int y = Mathf.FloorToInt(Mathf.InverseLerp(street.Floor, street.Ceiling, world.y) * pixels.height);
+            return pixels.GetPixel(x, y);
+        }
+
+        private static Texture2D ReadMapPixels(Texture2D source)
+        {
+            var pixels = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
+            var target = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32);
+            try
+            {
+                Graphics.Blit(source, target);
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(0f, 0f, source.width, source.height), 0, 0);
+                return pixels;
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(target);
+            }
         }
 
         private IEnumerator Capture(string fileName, bool overview = false, float? playerZoom = null)
