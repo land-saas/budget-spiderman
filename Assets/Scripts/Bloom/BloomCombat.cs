@@ -80,7 +80,7 @@ namespace Bloom
         private readonly List<Bolt> bolts = new List<Bolt>(56);
         private readonly List<Spark> sparks = new List<Spark>(160);
         private readonly List<ExperiencePop> experiencePops = new List<ExperiencePop>(16);
-        private readonly List<int> shotgunHits = new List<int>(24);
+        private readonly List<int> shotgunDamage = new List<int>(24);
         private readonly Vector2[] shotgunEnds = new Vector2[ShotgunPellets];
         private readonly BloomArena arena;
         private readonly BloomPlayer player;
@@ -255,9 +255,10 @@ namespace Bloom
             meleeTime = hammerEquipped ? Mathf.Max(0f, meleeTime - dt) : 0f;
             shotgunCooldown = Mathf.Max(0f, shotgunCooldown - dt);
             shotgunTime = Mathf.Max(0f, shotgunTime - dt);
-            if (player.ConsumeShotgun()) TryFireShotgun(shotgunRank);
-            bool pressedMelee = player.ConsumeMelee();
-            meleeBuffer = hammerEquipped ? (pressedMelee ? .11f : Mathf.Max(0f, meleeBuffer - dt)) : 0f;
+            bool pressedAttack = player.ConsumeAttack();
+            if (player.ConsumeShotgun() || (pressedAttack && !hammerEquipped))
+                TryFireShotgun(shotgunRank);
+            meleeBuffer = hammerEquipped ? (pressedAttack ? .11f : Mathf.Max(0f, meleeBuffer - dt)) : 0f;
             if (player.Health > 0 && MeleeReady && meleeBuffer > 0f)
                 StrikeMelee();
             if (!BossDefeated && player.Health > 0)
@@ -308,20 +309,26 @@ namespace Bloom
             shotgunCooldown = shotgunReloadTime = ShotgunRecovery(equippedRank);
             shotgunTime = ShotgunFlashDuration;
             shotgunOrigin = player.Position;
-            shotgunHits.Clear();
-            for (int i = 0; i < enemies.Count; i++) shotgunHits.Add(0);
+            int muzzleRoof = arena.IsStreetMap && player.StreetAirborne ? arena.Street.RoofAt(shotgunOrigin) : -1;
+            shotgunDamage.Clear();
+            for (int i = 0; i < enemies.Count; i++) shotgunDamage.Add(0);
             for (int pellet = 0; pellet < shotgunEnds.Length; pellet++)
             {
                 Vector2 direction = Turn(player.Aim, (pellet - (ShotgunPellets - 1) * .5f) * ShotgunPelletSpacing);
                 Vector2 limit = ShotgunRayLimit(shotgunOrigin, direction);
-                Vector2 end = ClipToDivider(arena, shotgunOrigin, limit);
+                Vector2 end = ClipToDivider(arena, shotgunOrigin, limit, muzzleRoof);
+                Vector2 pelletStart = shotgunOrigin;
+                shotgunEnds[pellet] = end;
+                if (muzzleRoof >= 0 && !arena.Street.TryLeaveRoof(shotgunOrigin, end, muzzleRoof, out pelletStart))
+                    continue;
+
                 float nearest = float.PositiveInfinity;
                 int target = -1;
                 for (int i = 0; i < enemies.Count; i++)
                 {
                     Enemy enemy = enemies[i];
-                    if (enemy.SpawnTime > 0f || !CircleSweep(shotgunOrigin, end, enemy.Position, enemy.Radius, out float hit) ||
-                        hit >= nearest || !arena.ClearPath(shotgunOrigin, enemy.Position))
+                    if (enemy.SpawnTime > 0f || !CircleSweep(pelletStart, end, enemy.Position, enemy.Radius, out float hit) ||
+                        hit >= nearest || !arena.ClearPath(pelletStart, enemy.Position))
                         continue;
 
                     nearest = hit;
@@ -330,10 +337,9 @@ namespace Bloom
 
                 if (target >= 0)
                 {
-                    shotgunHits[target]++;
-                    end = Vector2.Lerp(shotgunOrigin, end, nearest);
+                    shotgunDamage[target] += pellet == ShotgunPellets / 2 ? 2 : 1;
+                    shotgunEnds[pellet] = Vector2.Lerp(pelletStart, end, nearest);
                 }
-                shotgunEnds[pellet] = end;
             }
 
             Cue?.Invoke(BloomCue.Shotgun);
@@ -341,10 +347,10 @@ namespace Bloom
             // Count every pellet first so removing one enemy cannot expose a target behind it in this shot.
             for (int i = enemies.Count - 1; i >= 0 && !BossDefeated; i--)
             {
-                int hits = shotgunHits[i];
-                if (hits == 0) continue;
+                int damage = shotgunDamage[i];
+                if (damage == 0) continue;
                 Burst(enemies[i].Position, 2, .21f);
-                DamageEnemy(i, hits + (equippedRank > 1 ? 1 : 0), closeRange: false);
+                DamageEnemy(i, damage + (equippedRank > 1 ? 1 : 0), closeRange: false);
             }
             return true;
         }
@@ -1065,9 +1071,13 @@ namespace Bloom
             return Mathf.Clamp01(-Vector2.Dot(start, segment) / lengthSquared);
         }
 
-        private static Vector2 ClipToDivider(BloomArena arena, Vector2 start, Vector2 end)
+        private static Vector2 ClipToDivider(BloomArena arena, Vector2 start, Vector2 end, int muzzleRoof = -1)
         {
-            if (arena.ClearPath(start, end))
+            bool ClearTo(Vector2 point) => muzzleRoof >= 0
+                ? arena.Street.ClearPathAboveRoof(start, point, muzzleRoof)
+                : arena.ClearPath(start, point);
+
+            if (ClearTo(end))
                 return end;
 
             float first = 0f;
@@ -1075,7 +1085,7 @@ namespace Bloom
             for (int i = 0; i < 8; i++)
             {
                 float half = (first + last) * .5f;
-                if (arena.ClearPath(start, Vector2.Lerp(start, end, half)))
+                if (ClearTo(Vector2.Lerp(start, end, half)))
                     first = half;
                 else
                     last = half;

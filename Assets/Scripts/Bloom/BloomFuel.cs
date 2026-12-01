@@ -7,6 +7,7 @@ namespace Bloom
     internal sealed class BloomFuel
     {
         private const float PickupDelay = .23f;
+        private const float DropVisualSize = 1.10f;
         private readonly BloomPaint paint;
         private readonly BloomArena arena;
         private readonly BloomPlayer player;
@@ -102,7 +103,7 @@ namespace Bloom
 
             position = PlaceOnStreet(position);
             BloomShape visual = paint.Placeholder(field, "Dropped fuel", BloomVisualKind.Fuel,
-                position, Vector2.one * .67f, 25);
+                position, Vector2.one * DropVisualSize, 25);
             visual.enabled = false;
             drops.Add(new Drop { Position = position, Visual = visual, ReadyAt = elapsed + PickupDelay });
         }

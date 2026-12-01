@@ -209,7 +209,10 @@ namespace Bloom
             return points.ToArray();
         }
 
-        public bool Walkable(Vector2 point, float radius, bool ignoreRoofs = false)
+        public bool Walkable(Vector2 point, float radius, bool ignoreRoofs = false) =>
+            Walkable(point, radius, ignoreRoofs, -1);
+
+        private bool Walkable(Vector2 point, float radius, bool ignoreRoofs, int ignoredRoof)
         {
             if (point.x < Left + radius || point.x > Right - radius ||
                 point.y < Floor + radius || point.y > Ceiling - radius)
@@ -218,7 +221,7 @@ namespace Bloom
             int count = ignoreRoofs ? WaterFootprintCount : obstacles.Length;
             for (int i = 0; i < count; i++)
             {
-                if (Overlaps(obstacles[i], point, radius))
+                if (i != ignoredRoof && Overlaps(obstacles[i], point, radius))
                     return false;
             }
             return true;
@@ -226,6 +229,35 @@ namespace Bloom
 
         public bool ClearPath(Vector2 start, Vector2 end, bool ignoreRoofs = false)
             => SegmentClear(start, end, 0f, ignoreRoofs);
+
+        internal int RoofAt(Vector2 position)
+        {
+            for (int i = WaterFootprintCount; i < obstacles.Length; i++)
+                if (Overlaps(obstacles[i], position, 0f)) return i;
+            return -1;
+        }
+
+        internal bool ClearPathAboveRoof(Vector2 start, Vector2 end, int roof) =>
+            SegmentClear(start, end, 0f, ignoredRoof: roof);
+
+        internal bool TryLeaveRoof(Vector2 start, Vector2 end, int roof, out Vector2 exit)
+        {
+            exit = start;
+            Footprint footprint = obstacles[roof];
+            if (Overlaps(footprint, end, 0f)) return false;
+
+            // A shot starting above a convex roof can begin hitting street-level targets after its first exit.
+            float inside = 0f;
+            float outside = 1f;
+            for (int i = 0; i < 12; i++)
+            {
+                float middle = (inside + outside) * .5f;
+                if (Overlaps(footprint, Vector2.Lerp(start, end, middle), 0f)) inside = middle;
+                else outside = middle;
+            }
+            exit = Vector2.Lerp(start, end, outside);
+            return true;
+        }
 
         public bool TryFindHouseEdge(Vector2 start, Vector2 end, out float fraction,
             (Vector2 Center, float RadiusSquared)? ignoreWithin = null)
@@ -376,18 +408,19 @@ namespace Bloom
                 NearPoint(obstacle.Outline, point, radius);
         }
 
-        private bool SegmentClear(Vector2 start, Vector2 end, float radius, bool ignoreRoofs = false)
+        private bool SegmentClear(Vector2 start, Vector2 end, float radius, bool ignoreRoofs = false, int ignoredRoof = -1)
         {
-            if (!Walkable(start, radius, ignoreRoofs) || !Walkable(end, radius, ignoreRoofs))
+            if (!Walkable(start, radius, ignoreRoofs, ignoredRoof) || !Walkable(end, radius, ignoreRoofs, ignoredRoof))
                 return false;
 
             float time = 1f;
             Vector2 normal = Vector2.zero;
-            Sweep(start, end - start, radius, ignoreRoofs, ref time, ref normal);
+            Sweep(start, end - start, radius, ignoreRoofs, ref time, ref normal, ignoredRoof);
             return normal == Vector2.zero;
         }
 
-        private void Sweep(Vector2 point, Vector2 motion, float radius, bool ignoreRoofs, ref float time, ref Vector2 normal)
+        private void Sweep(Vector2 point, Vector2 motion, float radius, bool ignoreRoofs, ref float time,
+            ref Vector2 normal, int ignoredRoof = -1)
         {
             if (motion.x < -.00001f) CheckSweep((Left + radius - point.x) / motion.x, Vector2.right, ref time, ref normal);
             if (motion.x > .00001f) CheckSweep((Right - radius - point.x) / motion.x, Vector2.left, ref time, ref normal);
@@ -399,6 +432,7 @@ namespace Bloom
             int count = ignoreRoofs ? WaterFootprintCount : obstacles.Length;
             for (int obstacleIndex = 0; obstacleIndex < count; obstacleIndex++)
             {
+                if (obstacleIndex == ignoredRoof) continue;
                 Footprint obstacle = obstacles[obstacleIndex];
                 if (max.x < obstacle.Bounds.xMin || min.x > obstacle.Bounds.xMax ||
                     max.y < obstacle.Bounds.yMin || min.y > obstacle.Bounds.yMax)

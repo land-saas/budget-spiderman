@@ -12,6 +12,10 @@ namespace Bloom
     {
         private const float RevealRange = 10.5f;
         private const float UseRange = 2.15f;
+        private static readonly Vector2 CaseVisualSize = new Vector2(1.24f, .64f);
+        private const float RevealedSpriteSize = 1.50f;
+        private const float RevealedPlaceholderSize = 1.30f;
+        private const float ItemCaseGap = .10f;
         private const int ModuleCount = 4;
         internal const int RepairCapacity = 3;
         internal const int HandCapacity = 2;
@@ -178,10 +182,7 @@ namespace Bloom
                     return name + "  •  MAX RANK";
                 if (OwnedRank(item) > 0) return "UPGRADE " + name + "  II";
                 if (item == BloomItem.Shotgun)
-                {
-                    int hands = HandCost(item);
-                    return $"TAKE {name}  •  {hands} {(hands == 1 ? "HAND" : "HANDS")}";
-                }
+                    return "TAKE SHOTGUN  •  PACK TO EQUIP";
                 string action = backpack.TryFindSpace(item, out _, out _) ? "PACK " : "STASH ";
                 return action + name + "   •   " + Description(item).ToUpperInvariant();
             }
@@ -391,21 +392,25 @@ namespace Bloom
 
         private Pickup BuildCase(Transform root, Vector2 position, BloomItem kind)
         {
-            var size = new Vector2(.98f, .50f);
             Vector2 offset = position.y - arena.Floor < .55f
-                ? Vector2.up * (arena.Floor + size.y * .5f - position.y)
+                ? Vector2.up * (arena.Floor + CaseVisualSize.y * .5f - position.y)
                 : Vector2.zero;
             BloomVisualKind visual = BloomItemArt.VisualFor(kind);
-            float itemSize = BloomItemArt.SpriteFor(kind, paint.Theme) == null ? .40f : .65f;
+            float itemSize = BloomItemArt.SpriteFor(kind, paint.Theme) == null ? RevealedPlaceholderSize : RevealedSpriteSize;
+            BloomShape item = paint.Placeholder(root, Name(kind), visual, offset, Vector2.one * itemSize, 26);
+            float itemBottom = -itemSize * .5f;
+            if (item.transform.TryGetComponent(out SpriteRenderer renderer))
+                itemBottom = renderer.sprite.bounds.min.y * item.transform.localScale.y;
+            item.transform.localPosition += Vector3.up * (CaseVisualSize.y * .5f + ItemCaseGap - itemBottom);
+
             return new Pickup
             {
                 Position = position,
                 Root = root,
                 Item = kind,
-                ClosedCase = paint.Placeholder(root, "Closed Case", BloomVisualKind.ClosedCase, offset, size, 25),
-                OpenCase = paint.Placeholder(root, "Open Case", BloomVisualKind.OpenCase, offset, size, 25),
-                ItemVisual = paint.Placeholder(root, Name(kind), visual, offset + Vector2.up * .55f,
-                    Vector2.one * itemSize, 26)
+                ClosedCase = paint.Placeholder(root, "Closed Case", BloomVisualKind.ClosedCase, offset, CaseVisualSize, 25),
+                OpenCase = paint.Placeholder(root, "Open Case", BloomVisualKind.OpenCase, offset, CaseVisualSize, 25),
+                ItemVisual = item
             };
         }
     }

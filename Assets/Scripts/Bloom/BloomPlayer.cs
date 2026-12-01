@@ -19,12 +19,12 @@ namespace Bloom
         private const float MinimumAnchorDistanceSquared = .08f * .08f;
 
         private readonly Transform model;
-        private readonly BloomShape capsule;
+        private readonly BloomShape capsule, heldHammer, heldShotgun;
         private readonly BloomShape rope;
         private readonly Transform ropeTip;
         private readonly BloomTheme theme;
         private readonly BloomGameplaySettings settings;
-        private readonly Vector3 capsuleScale;
+        private readonly Vector3 capsuleScale, hammerScale, shotgunScale;
 
         private Vector2 worldAim, stickAim, lastMouse, streetMove, swingSteerInput;
         private Vector2 shotOrigin, shotDirection, previousRopeTip;
@@ -35,9 +35,10 @@ namespace Bloom
         private float ropePower = 1f;
         private float dashRecoveryMultiplier = 1f;
         private float swingOrbitDirection = 1f;
+        private float weaponFacing = 1f;
         private float streetAirCarry;
         private bool grappleRecharged, ropeHeld, ignoreRope, interactQueued, hookHit;
-        private bool meleeQueued, shotgunQueued, gamepadShotgunHeld;
+        private bool attackQueued, shotgunQueued, gamepadShotgunHeld;
         private bool mouseInitialized, gamepadAvailable, isStreetMap, reversingSwing;
         private GamepadLayout padLayout;
         private int menuStickDirection, menuDpadDirection, inventoryStickDirection, inventoryDpadDirection;
@@ -109,6 +110,13 @@ namespace Bloom
             capsule = paint.Placeholder(model, "Player Body", BloomVisualKind.Player,
                 Vector2.up * (size.y * .5f - Radius), size, 43);
             capsuleScale = capsule.transform.localScale;
+            heldHammer = paint.Placeholder(model, "Equipped Hammer", BloomVisualKind.Hammer,
+                Vector2.zero, Vector2.one * .93f, 44);
+            heldShotgun = paint.Placeholder(model, "Equipped Shotgun", BloomVisualKind.Shotgun,
+                Vector2.zero, Vector2.one * 1.42f, 45);
+            hammerScale = heldHammer.transform.localScale;
+            shotgunScale = heldShotgun.transform.localScale;
+            PresentWeapons(false, false);
             Reset(Vector2.zero);
         }
 
@@ -126,7 +134,7 @@ namespace Bloom
             Health = Mathf.Clamp(carriedHealth, 0, MaxHealth);
             CurrentAnchor = null;
             grappleRecharged = SwingMomentumActive = DashStriking = Grounded = false;
-            facing = 1f;
+            facing = weaponFacing = 1f;
             StrikeId = 0;
             dashCooldown = dashTime = dashProtection = hurtTime = ropeAge = 0f;
             swingMomentum = dashMomentum = winchSpeed = ropeLength = targetLength = 0f;
@@ -151,6 +159,7 @@ namespace Bloom
             StreetAirborne = false;
             streetAirCarry = swingMomentum = 0f;
             model.gameObject.SetActive(false);
+            PresentWeapons(false, false);
             Present(1f);
         }
 
@@ -176,7 +185,7 @@ namespace Bloom
             stickAim = streetMove = Vector2.zero;
             ropeHeld = interactQueued = PausePressed = ConfirmPressed = BackPressed = LoadoutPressed = false;
             MapPressed = InventoryPressed = InventoryRotatePressed = InventorySectionPressed = false;
-            meleeQueued = shotgunQueued = false;
+            attackQueued = shotgunQueued = false;
             MenuDirection = InventoryVertical = 0;
         }
 
@@ -187,10 +196,10 @@ namespace Bloom
             return interact;
         }
 
-        internal bool ConsumeMelee()
+        internal bool ConsumeAttack()
         {
-            bool attack = meleeQueued;
-            meleeQueued = false;
+            bool attack = attackQueued;
+            attackQueued = false;
             return attack;
         }
 
@@ -280,7 +289,7 @@ namespace Bloom
 
             if (!inventoryOpen)
             {
-                meleeQueued |= attackPressed || padLoadout;
+                attackQueued |= attackPressed || padLoadout;
                 shotgunQueued |= keyboardShotgun || padShotgun && !gamepadShotgunHeld;
             }
             gamepadShotgunHeld = padShotgun;
@@ -339,7 +348,7 @@ namespace Bloom
             if (dashPressed)
                 dashBuffer = InputWindow;
             interactQueued |= interact;
-            meleeQueued |= melee;
+            attackQueued |= melee;
             shotgunQueued |= shotgun;
         }
 
@@ -518,6 +527,7 @@ namespace Bloom
             if (RopeInFlight && !RopePathClear(arena, Position, RopeTipPosition, StreetAirborne))
                 CancelRopeShot();
 
+            RefreshAim();
             bool canStrike = isStreetMap || !Grounded;
             SwingMomentumActive = canStrike && dashTime <= 0f && (Attached || swingMomentum > 0f) &&
                 HasSwingTravel(dt);
@@ -1137,6 +1147,39 @@ namespace Bloom
                 Vector2 direction = offset.sqrMagnitude > .00001f ? offset : shotDirection;
                 ropeTip.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
             }
+        }
+
+        internal void PresentWeapons(bool hammerEquipped, bool shotgunEquipped)
+        {
+            heldHammer.enabled = hammerEquipped;
+            heldShotgun.enabled = shotgunEquipped;
+            if (!hammerEquipped && !shotgunEquipped) return;
+
+            // Vertical aiming keeps the last horizontal orientation to avoid flicker around the axis.
+            if (Mathf.Abs(Aim.x) > .04f) weaponFacing = Mathf.Sign(Aim.x);
+            Vector2 bodyCenter = capsule.transform.localPosition;
+            Vector2 above = new Vector2(-Aim.y, Aim.x) * weaponFacing;
+            if (hammerEquipped)
+            {
+                Vector2 direction = shotgunEquipped ? (Aim + above * .59f).normalized : Aim;
+                Vector2 hand = bodyCenter + direction * .59f;
+                if (shotgunEquipped) hand += above * .22f;
+                PoseWeapon(heldHammer.transform, hammerScale, hand, direction, 1f);
+            }
+            if (shotgunEquipped)
+            {
+                Vector2 hand = bodyCenter + Aim * (hammerEquipped ? .96f : 1.05f);
+                if (hammerEquipped) hand -= above * .22f;
+                PoseWeapon(heldShotgun.transform, shotgunScale, hand, Aim, hammerEquipped ? .90f : 1f);
+            }
+        }
+
+        private void PoseWeapon(Transform weapon, Vector3 scale, Vector2 hand, Vector2 direction, float size)
+        {
+            weapon.localPosition = hand;
+            weapon.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
+            // The sprites point along local +X. Reflecting Y keeps them upright when aimed left.
+            weapon.localScale = new Vector3(scale.x * size, scale.y * size * weaponFacing, scale.z);
         }
 
     }

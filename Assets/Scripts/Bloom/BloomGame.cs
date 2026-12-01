@@ -619,6 +619,8 @@ namespace Bloom
         internal void UpdateCamera(float dt)
         {
             PositionCamera(dt);
+            bool showWeapons = State is Phase.Playing or Phase.Paused or Phase.Inventory or Phase.Map;
+            Player.PresentWeapons(showWeapons && Gear.HasHammer, showWeapons && Gear.HasShotgun);
             Arena.UpdateView();
             Combat.Render();
             Fuel.Present();

@@ -52,7 +52,7 @@ namespace Bloom
                 "The playable scene references the editable theme and uses its solid camera color");
             CheckThemeFonts();
             CheckThemeReplacement();
-            CheckMeshArt("The default scene limits sprites to the town map, regular enemies and equipment");
+            CheckMeshArt("The default scene limits sprites to the town map, regular enemies, equipment and weapons");
             CheckEnemySpriteAssignments();
             yield return Capture("Bloom-title.png");
 
@@ -70,6 +70,8 @@ namespace Bloom
             yield return Capture("Bloom-town-street.png");
             yield return Capture("Bloom-town.png", overview: true);
             CheckBasicPlayer();
+            Check(VisibleWeapon(BloomItem.Hammer) != null && VisibleWeapon(BloomItem.Shotgun) == null,
+                "The player visibly carries the starting hammer in the world");
             yield return Capture("Bloom-player.png", playerZoom: 2.3f);
 
             combat.AddTestRiser(Vector2.Lerp(arena.Spawn, arena.SupplySites[0], .68f));
@@ -457,18 +459,8 @@ namespace Bloom
             Check(combat.MeleeReady && !repeatedAttack, "One attack press does not repeat after the hammer recovers");
 
             game.StartRun(seed);
-            int shotgunCase = FindGearCase(BloomItem.Shotgun);
-            bool packedShotgun = false;
-            if (shotgunCase >= 0)
-            {
-                Vector2 site = arena.SupplySites[shotgunCase];
-                player.EnterStop(site, player.MaxHealth, arena.Floor, streetMap: true);
-                OpenAndUse(site);
-                game.OpenInventory();
-                packedShotgun = game.BeginPacking(BloomItem.Shotgun) && game.DropInventoryAt(Vector2Int.zero);
-                game.CloseInventory();
-                player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
-            }
+            bool packedShotgun = PackTestShotgun();
+            player.EnterStop(arena.Spawn, player.MaxHealth, arena.Floor, streetMap: true);
             for (int i = 0; i <= contactTick; i++) StepStreet(steer, hook, rope: true);
             Vector2 velocity = player.Velocity;
             Check(player.CurrentAnchor == pivot && RopeHookPresented(pivot),
@@ -569,6 +561,55 @@ namespace Bloom
             Check(releasedInFlight && remainedClear && !player.StreetAirborne && player.Grounded &&
                 street.Walkable(player.Position, BloomPlayer.Radius),
                 "Releasing over a house carries flight and lands safely without input");
+
+            game.StartRun(seed);
+            bool packedShotgun = PackTestShotgun();
+            player.EnterStop(launch, player.MaxHealth, arena.Floor, streetMap: true);
+            player.SetTestStreetInput(Vector2.zero, hook, false);
+            bool caught = packedShotgun && CatchRope(hook, RoofTangent(launch, hook, turn)) > 0;
+            bool hitFromRoof = false;
+            if (caught)
+            {
+                Vector2 pivot = player.CurrentAnchor.Value;
+                for (int i = 0; i <= roofTick + 24 && player.Attached; i++)
+                {
+                    FlyAroundRoof(pivot, turn);
+                    Vector2 next = player.Position + player.Velocity * Tick;
+                    if (!player.StreetAirborne || !TryFindShotFromRoof(next, out Vector2 target)) continue;
+
+                    var combat = game.Combat;
+                    combat.AddTestRiser(target);
+                    StepStreet(RoofTangent(player.Position, pivot, turn), target, rope: true, melee: true);
+                    hitFromRoof = player.Attached && player.StreetAirborne && !street.Walkable(player.Position, 0f) &&
+                        combat.ShotgunActive && combat.Kills == 1 && !combat.MeleeActive;
+                    break;
+                }
+            }
+            Check(hitFromRoof, "The equipped shotgun shoots from above an occupied roof into the open street");
+            if (hitFromRoof) yield return Capture("Bloom-shotgun-rooftop-fire.png");
+        }
+
+        private bool TryFindShotFromRoof(Vector2 origin, out Vector2 target)
+        {
+            var street = game.Arena.Street;
+            target = default;
+            if (street.Walkable(origin, 0f) || !street.Walkable(origin, 0f, ignoreRoofs: true)) return false;
+
+            const float shotDistance = 4.8f;
+            for (int ray = 0; ray < 32; ray++)
+            {
+                float angle = ray * Mathf.PI / 16f;
+                var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                Vector2 end = origin + direction * shotDistance;
+                if (!street.Walkable(end, .4f) || !street.ClearPath(origin, end, ignoreRoofs: true) ||
+                    !street.TryFindHouseEdge(origin, end, out float crossing)) continue;
+
+                Vector2 outside = origin + direction * (shotDistance * crossing + .06f);
+                if (!street.ClearPath(outside, end)) continue;
+                target = end;
+                return true;
+            }
+            return false;
         }
 
         private void FlyAroundRoof(Vector2 hook, float direction)
@@ -841,6 +882,9 @@ namespace Bloom
             OpenAndUse(site);
             Check(gear.OwnedRank(BloomItem.Shotgun) == 1 && gear.MainHand == BloomItem.Hammer && gear.OffHand == null,
                 "Taking the shotgun stores it in the stash without switching the equipped weapon");
+            StepStreet(Vector2.zero, site + Vector2.right, shotgun: true);
+            Check(combat.ShotgunReady && !combat.ShotgunActive,
+                "The dedicated trigger leaves a stashed shotgun idle");
             game.OpenInventory();
             bool lifted = game.BeginPacking(BloomItem.Shotgun);
             game.FocusInventoryCell(Vector2Int.zero);
@@ -860,30 +904,50 @@ namespace Bloom
             yield return Capture("Bloom-shotgun-inventory.png");
             game.CloseInventory();
 
+            const float targetDistance = 4.8f;
             Vector2 start = arena.Spawn;
-            bool openLane = FindEmptyShot(start, 4.6f, out Vector2 direction);
+            bool openLane = FindEmptyShot(start, targetDistance, out Vector2 direction);
             Check(openLane, "Crosswind provides an unobstructed test lane for the shotgun");
             if (!openLane) yield break;
             player.EnterStop(start, player.MaxHealth, arena.Floor, streetMap: true);
-            Vector2 target = start + direction * 2.5f;
-            StepStreet(Vector2.zero, target, melee: true);
-            Check(!combat.MeleeActive && !combat.PlayerSwung, "A two-handed shotgun disables the stowed hammer's attack");
+            Vector2 target = start + direction * targetDistance;
+            StepStreet(Vector2.zero, target);
+            game.UpdateCamera(0f);
+            SpriteRenderer shotgunArt = VisibleWeapon(BloomItem.Shotgun);
+            Check(shotgunArt != null && VisibleWeapon(BloomItem.Hammer) == null,
+                "Packing the two-handed shotgun shows it in the world and hides the hammer");
+            bool alignedWithAim = shotgunArt != null && Vector2.Dot(shotgunArt.transform.right, player.Aim) > .99f;
+            StepStreet(Vector2.zero, start - direction * targetDistance);
+            game.UpdateCamera(0f);
+            Check(alignedWithAim && shotgunArt != null && Vector2.Dot(shotgunArt.transform.right, player.Aim) > .99f,
+                "The carried shotgun turns to follow opposite aim directions before firing");
+            StepStreet(Vector2.zero, target);
+            yield return Capture("Bloom-equipped-shotgun.png", playerZoom: 2.3f);
+
             combat.AddTestRiser(target);
             int kills = combat.Kills;
-            StepStreet(Vector2.zero, target, shotgun: true);
+            StepStreet(Vector2.zero, target, melee: true);
             Check(combat.ShotgunActive && !combat.ShotgunReady && combat.Kills == kills + 1 &&
-                combat.ExperiencePops.Count > 0 && !combat.MeleeActive,
-                "An equipped shotgun kills at ranged distance and awards XP independently of melee");
+                combat.ExperiencePops.Count > 0 && !combat.MeleeActive && !combat.PlayerSwung,
+                "The primary attack fires the equipped shotgun and kills beyond hammer range");
             yield return Capture("Bloom-shotgun-fire.png");
 
             combat.AddTestRiser(target);
             int victim = combat.EnemyCount - 1;
             int priorHealth = combat.TestEnemyHealth(victim);
-            StepStreet(Vector2.zero, target, shotgun: true);
+            StepStreet(Vector2.zero, target, melee: true);
             Check(combat.TestEnemyHealth(victim) == priorHealth,
-                "An immediate second trigger press cannot shoot during recovery");
+                "A second primary attack press cannot shoot during shotgun recovery");
 
             for (int i = 0; i < 180 && !combat.ShotgunReady; i++) StepStreet(Vector2.zero, target);
+            for (int i = 0; i < 8; i++) StepStreet(Vector2.zero, target);
+            Check(combat.ShotgunReady && !combat.ShotgunActive && combat.Kills == kills + 1,
+                "Shotgun recovery ends without an automatic follow-up shot");
+            StepStreet(Vector2.zero, combat.NearestEnemyPosition ?? target, shotgun: true);
+            Check(combat.ShotgunActive && !combat.ShotgunReady && !combat.MeleeActive && !combat.PlayerSwung,
+                "A fresh dedicated shotgun press fires after recovery");
+
+            combat.BeginStop(arena.Seed, 0, arena.Kind);
             bool checkedCover = false;
             foreach (var building in arena.Street.Buildings)
             {
@@ -891,8 +955,16 @@ namespace Bloom
                 Vector2 normal = new Vector2(-edge.y, edge.x).normalized;
                 Vector2 face = building.Outline[0] + edge * .5f;
                 Vector2 approach = face + normal * 1.05f;
-                Vector2 behind = face - normal * .94f;
-                if (!arena.Street.Walkable(approach, BloomPlayer.Radius) || arena.ClearPath(approach, behind)) continue;
+                if (!arena.Street.Walkable(approach, BloomPlayer.Radius)) continue;
+                float depth = .95f;
+                Vector2 behind = face - normal * depth;
+                while (depth < BloomCombat.ShotgunRange - 1.3f && !arena.Street.Walkable(behind, .4f))
+                {
+                    depth += .25f;
+                    behind = face - normal * depth;
+                }
+                if (!arena.Street.Walkable(behind, .4f) || Vector2.Distance(approach, behind) >= BloomCombat.ShotgunRange ||
+                    arena.ClearPath(approach, behind)) continue;
                 player.EnterStop(approach, player.MaxHealth, arena.Floor, streetMap: true);
                 combat.AddTestRiser(behind);
                 int screened = combat.EnemyCount - 1;
@@ -910,6 +982,9 @@ namespace Bloom
             StepStreet(Vector2.zero, target, shotgun: true);
             Check(stashed && gear.MainHand == BloomItem.Hammer && gear.OffHand == null &&
                 combat.ShotgunReady && !combat.ShotgunActive, "Stashing the shotgun lowers it and returns the hammer");
+            game.UpdateCamera(0f);
+            Check(VisibleWeapon(BloomItem.Hammer) != null && VisibleWeapon(BloomItem.Shotgun) == null,
+                "Stashing the shotgun restores the visible hammer on the player");
             StepStreet(Vector2.zero, target, melee: true);
             Check(combat.MeleeActive, "The hammer can attack again after the shotgun is stashed");
             int upgrade = FindGearCase(BloomItem.Shotgun, index + 1);
@@ -1580,6 +1655,20 @@ namespace Bloom
             return -1;
         }
 
+        private bool PackTestShotgun()
+        {
+            int shotgunCase = FindGearCase(BloomItem.Shotgun);
+            if (shotgunCase < 0) return false;
+
+            Vector2 site = game.Arena.SupplySites[shotgunCase];
+            game.Player.EnterStop(site, game.Player.MaxHealth, game.Arena.Floor, streetMap: true);
+            OpenAndUse(site);
+            game.OpenInventory();
+            bool packed = game.BeginPacking(BloomItem.Shotgun) && game.DropInventoryAt(Vector2Int.zero);
+            game.CloseInventory();
+            return packed;
+        }
+
         private void NavigateTown(Vector2 target)
         {
             var player = game.Player;
@@ -1628,11 +1717,13 @@ namespace Bloom
         {
             var filters = game.GetComponentsInChildren<MeshFilter>(true);
             var capsule = Resources.GetBuiltinResource<Mesh>("Capsule.fbx");
+            var player = game.transform.Find("Bloom World/Player");
             bool correct = filters.Length > 20;
             foreach (var sprite in game.GetComponentsInChildren<SpriteRenderer>(true))
             {
                 if (sprite.name == "Crosswind pixel map" ||
-                    sprite.transform.parent?.name is "Equipment case" or "Hammer swing") continue;
+                    sprite.transform.parent?.name is "Equipment case" or "Hammer swing" ||
+                    (sprite.transform.parent == player && sprite.name is "Equipped Hammer" or "Equipped Shotgun")) continue;
                 bool regularEnemy = false;
                 for (Transform parent = sprite.transform; parent != null && parent != game.transform; parent = parent.parent)
                     if (parent.parent != null && parent.parent.name == "Enemies")
@@ -1696,9 +1787,17 @@ namespace Bloom
             var body = model?.Find("Player Body/Capsule");
             var filter = body?.GetComponent<MeshFilter>();
             var renderer = body?.GetComponent<MeshRenderer>();
-            Check(model != null && model.childCount == 1 && filter != null && renderer != null
+            Check(model != null && filter != null && renderer != null
                 && filter.sharedMesh == Resources.GetBuiltinResource<Mesh>("Capsule.fbx"),
-                "The player is one built-in Unity capsule");
+                "The player's body is a built-in Unity capsule");
+        }
+
+        private SpriteRenderer VisibleWeapon(BloomItem item)
+        {
+            var node = game.transform.Find($"Bloom World/Player/Equipped {item}");
+            var renderer = node?.GetComponent<SpriteRenderer>();
+            return renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy && renderer.sprite != null &&
+                renderer.sprite == BloomItemArt.SpriteFor(item, game.Theme) ? renderer : null;
         }
 
         private void CheckThemeFonts()

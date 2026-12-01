@@ -38,8 +38,8 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Dash toward aim | Space | A |
 | Fire the grappling hook and build momentum after latching | Hold left mouse button | Hold RT or RB |
 | Release the rope and carry tangential speed | Release grapple | Release grapple |
-| Strike with the equipped Hammer during play | Tap F or right mouse button | Tap Y |
-| Fire the equipped Shotgun during play | Tap Q | Tap LT |
+| Attack with the main-hand weapon | Tap F or right-click | Tap Y |
+| Fire the equipped Shotgun directly | Tap Q | Tap LT |
 | Open a case, take revealed gear, or board | E | X |
 | Inventory | I | Right stick click |
 | Lift or place a part in inventory | Space or mouse | A |
@@ -49,7 +49,7 @@ The four neighborhoods run west to east. Treat them as landmarks for a free-roam
 | Pause or back out | Esc | Start or B, depending on screen |
 | Change melee style on the title screen after unlocking Heavy Strike | Tab | Y |
 
-Fast contact from rope momentum defeats regular enemies and damages tougher ones. The Hammer needs a fresh press for each strike, including during a swing or after releasing the rope. The Shotgun also needs a fresh press for each shot and has its own recovery timer. Packing the Shotgun uses both hands by default. Stash it to bring the Hammer back. The player can still aim a dash to hit on contact or fire the hook to hit the first enemy along its flight path. A hook can still attach after hitting an enemy. Houses block ranged attacks.
+Fast contact from rope momentum defeats regular enemies and damages tougher ones. The Hammer needs a fresh press for each strike, including during a swing or after releasing the rope. The Shotgun uses the main attack button when packed into both hands. It also has a dedicated trigger and a recovery timer. Stash it to bring the Hammer back. The player can aim a dash to hit on contact or fire the hook to hit the first enemy along its flight path. A hook can still attach after hitting an enemy. Houses provide cover. From above a roof, the Shotgun can fire out over the edge.
 
 ## Balance baseline
 

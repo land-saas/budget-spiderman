@@ -136,7 +136,7 @@ namespace Bloom
             Hint(controller ? "STICKS" : "WASD", controller ? "Move / Aim" : "Move", x, foot + 21, 145);
             Hint(controller ? "HOLD RT" : "HOLD LMB", "Grapple", x + 151, foot + 21, 160);
             Hint(controller ? "A" : "SPACE", "Dash", x + 319, foot + 21, 100);
-            Hint(controller ? "Y" : "F / RMB", "Melee", x + 424, foot + 21, 136);
+            Hint(controller ? "Y" : "F / RMB", "Attack", x + 424, foot + 21, 136);
         }
 
         private static void Stroke(Vector2 from, Vector2 to, float stroke, Color color)
@@ -249,8 +249,9 @@ namespace Bloom
             var combat = game.Combat;
             Color ready = combat.ShotgunReady ? game.Theme.Accent : Dim;
             float shotgunX = hasHammer ? x + 133f : x;
+            string trigger = hasHammer ? (controller ? "LT" : "Q") : (controller ? "Y / LT" : "RMB / F / Q");
             DrawItemSprite(item, new Vector2(shotgunX + 9f, y + 10f), 19f, 1f);
-            Text(controller ? "LT  Shotgun" : "Q  Shotgun", shotgunX + 24f, y, 103, 20, 13, ready, FontStyle.Bold);
+            Text($"{trigger}  Shotgun", shotgunX + 24f, y, hasHammer ? 103f : 215f, 20, 13, ready, FontStyle.Bold);
             Rule(shotgunX + 24f, y + 22f, 103, 4, Guide);
             Rule(shotgunX + 24f, y + 22f, 103 * combat.ShotgunCharge, 4, ready);
         }
@@ -814,7 +815,8 @@ namespace Bloom
                 string upgrade = shotgunRank == 2 ? "  •  +1 damage on hit" : "";
                 int hands = gear.HandCost(item);
                 string grip = hands == 1 ? "1 hand" : $"{hands} hands";
-                return $"{grip}  •  {trigger} fire  •  {BloomCombat.ShotgunRecovery(shotgunRank):0.00}s recovery{upgrade}";
+                string use = !gear.HasShotgun && shotgunRank > 0 ? "Pack to equip" : $"{trigger} fire";
+                return $"{grip}  •  {use}  •  {BloomCombat.ShotgunRecovery(shotgunRank):0.00}s recovery{upgrade}";
             }
             if (!IsModule(item)) return BloomGear.Description(item);
 

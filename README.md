@@ -11,8 +11,8 @@ Open **Assets/Scenes/Bloom.unity** and press **Play**, or choose **Bloom → Ope
 | Walk and steer in Crosswind | WASD or arrows | Left stick |
 | Dash toward aim | Space | A |
 | Aim | Mouse | Right stick |
-| Strike with the equipped Hammer during play | Tap F or right click | Tap Y |
-| Fire the equipped Shotgun during play | Tap Q | Tap LT |
+| Attack with the main-hand weapon | Tap F or right-click | Tap Y |
+| Fire the equipped Shotgun directly | Tap Q | Tap LT |
 | Fire the rope in the aimed direction and hold through the swing | Hold left mouse button | Hold RT or RB |
 | Open a case, then take its contents | E | X |
 | Board inside the extraction ring | E | X |
@@ -32,7 +32,9 @@ Build speed on the rope and swing through enemies. A fast impact defeats regular
 
 Each enemy kill has a **5%** chance to drop **one fuel**. Move through the gold marker to collect it. Collect **10 fuel**, reach the Depot, and press **E** or **X** inside the extraction ring to win. Enemies enter from off-screen and keep coming until you board.
 
-Press **E** beside a closed case to reveal its item, then press **E** again to take it. New modules pack into the backpack if they fit, and overflow goes to the stash. Matching parts upgrade to rank II. The suit starts with 100 HP. Carry up to three repair kits and use one to restore up to 40 HP.
+Press **E** beside a closed case to reveal its item, then press **E** again to take it. New modules pack into the backpack if they fit, and overflow goes to the stash. Matching parts upgrade to rank II.
+
+Carry up to three Repair Kits. Open **Inventory → Utilities → Repair Kit** and select **Use Repair** to restore up to 40 HP. Each level-up restores up to 20 HP. Healing stops at 100 HP.
 
 Open **Inventory** from the HUD or pause menu, or press **I**. Drag modules between the grid and stash, or use **Space / A** to lift and place them. Only packed modules grant bonuses. Modules that share an edge gain a link bonus for swing power, melee speed, or dash recharge. Repair kits and maps have their own utility slots. The backpack, ranks, and repair kits reset on a new run. The first successful extraction unlocks Heavy Strike for future runs.
 
@@ -40,7 +42,7 @@ The first bag patch is in a case near spawn, and a second is on Fountain. Bag pa
 
 The Reel adds 12% swing power per rank, the Coil adds 15% melee speed, and the Capacitor cuts dash cooldown by 12%. Sharing an edge with another module adds 6, 7, or 6 percentage points respectively. See the current rank and link effects when inspecting a module.
 
-Find the shotgun in a case near spawn, and find its Rank II upgrade in a case on Cedar. The shotgun goes to your stash. Packing it into two adjacent slots uses both hands and stows the hammer. Stash the shotgun to bring the hammer back. Walls block its spread, and it uses its own recovery timer. Edit its hand cost under **Bloom → Edit Gameplay Settings → Backpack**.
+Find the Shotgun in a case near spawn and its Rank II upgrade in a case on Cedar. Open the backpack, lift the Shotgun from the stash, and pack it into two adjacent slots. By default it uses both hands, so the main attack button fires it. The equipped weapon is visible beside the player and follows their aim. Stash the Shotgun to bring the Hammer back. Edit the Shotgun’s hand cost under **Bloom → Edit Gameplay Settings → Backpack**.
 
 ## Edit the Unity project
 
