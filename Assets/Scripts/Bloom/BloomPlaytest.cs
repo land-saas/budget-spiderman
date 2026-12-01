@@ -126,6 +126,7 @@ namespace Bloom
             yield return CheckDrones(swingSeed);
             yield return CheckZombieDeath(swingSeed);
             CheckStreetMomentum(swingSeed);
+            CheckEditorTestTools(swingSeed);
             yield return CheckFuelDrops(swingSeed);
             yield return CheckLevelAirdrop(swingSeed);
             yield return CheckTownWaveScaling(swingSeed);
@@ -2545,6 +2546,76 @@ namespace Bloom
                 "Holding a side-view hook directly overhead builds momentum with neutral movement input");
         }
 
+        private void CheckEditorTestTools(int seed)
+        {
+            game.StartRun(seed);
+            var gear = game.Gear;
+            var combat = game.Combat;
+            var player = game.Player;
+            bool priorMinimap = gear.HasMiniMap;
+            bool priorAreaMap = gear.HasAreaMap;
+            bool priorHeavy = game.HeavyUnlocked;
+            game.FillTestFuel();
+            Check(!game.IsTestRun && combat.Fuel == 0 && !game.EquipTestWeapon(BloomItem.Carbine) &&
+                !game.SpawnTestTarget(BloomTestTarget.Riser), "Editor test actions are rejected in a regular run");
+
+            game.StartTestRun(seed);
+            Check(game.IsTestRun && game.State == BloomGame.Phase.Playing && gear.HasMiniMap && gear.HasAreaMap &&
+                !combat.TestWavesEnabled, "The isolated editor test run opens Crosswind with maps and manual targets");
+            bool equipped = true;
+            foreach (BloomItem weapon in new[] { BloomItem.Hammer, BloomItem.Crowbar, BloomItem.FireAxe,
+                BloomItem.Shotgun, BloomItem.Pistol, BloomItem.Carbine })
+            {
+                equipped &= game.EquipTestWeapon(weapon) &&
+                    (BloomGear.IsRangedWeapon(weapon) ? gear.EquippedRanged : gear.EquippedMelee) == weapon;
+            }
+            equipped &= game.EquipTestWeapon(BloomItem.Hammer, heavy: true) && combat.HeavyMelee;
+            Check(equipped, "The editor tools equip all six weapons and preview Heavy Strike through real loadouts");
+
+            game.SetTestThreat(1);
+            bool spawned = game.SpawnTestTarget(BloomTestTarget.Riser);
+            float baseRadius = spawned ? combat.TestEnemyRadius(0) : 0f;
+            game.SetTestThreat(8);
+            Check(spawned && combat.Threat == 8 && combat.TestThreatOverride == 8 && combat.Kills == 0 &&
+                combat.Level == 1 && combat.TestEnemyRadius(0) > baseRadius,
+                "The editor threat override scales a live target without granting kills or levels");
+            game.ClearTestTargets();
+            bool allTargets = true;
+            foreach (BloomTestTarget target in Enum.GetValues(typeof(BloomTestTarget)))
+            {
+                allTargets &= game.SpawnTestTarget(target) && combat.EnemyCount == 1;
+                game.ClearTestTargets();
+            }
+            game.SetTestThreat(null);
+            game.SetTestWaves(true);
+            Check(allTargets && combat.EnemyCount == 0 && combat.Threat == 1 && combat.TestThreatOverride == null &&
+                combat.TestWavesEnabled, "Editor tools spawn and clear each target and hand threat back to natural waves");
+            game.SetTestWaves(false);
+
+            game.EquipTestWeapon(BloomItem.Pistol);
+            player.EnterStop(game.Arena.Spawn, 1, game.Arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, player.Position + Vector2.right, shotgun: true);
+            bool spentRound = combat.RangedAmmo == combat.RangedCapacity - 1;
+            game.RefillTestPlayer();
+            Check(spentRound && player.Health == player.MaxHealth && Mathf.Approximately(player.Stamina, player.MaxStamina) &&
+                combat.RangedAmmo == combat.RangedCapacity, "The editor refill restores health, stamina, and the active magazine");
+            bool gaveReward = game.GiveTestItem(BloomItem.Repair) && game.GiveTestItem(BloomItem.PouchSquare);
+            bool calledDrop = game.CallTestAirdrop();
+            game.GrantTestLevel();
+            Check(gaveReward && gear.RepairKits == 1 && gear.IsStashed(BloomItem.PouchSquare) && calledDrop &&
+                gear.AirdropCount == 1 && combat.Level == 2, "Editor rewards use the regular gear, airdrop, and level systems");
+
+            game.FillTestFuel();
+            player.EnterStop(game.Arena.Exit, player.Health, game.Arena.Floor, streetMap: true);
+            StepStreet(Vector2.zero, game.Arena.Exit, interact: true);
+            for (int i = 0; i < 320 && game.State == BloomGame.Phase.Departing; i++) game.StepDeparture(Tick);
+            bool testWon = game.State == BloomGame.Phase.Won && game.IsTestRun;
+            game.StartRun(seed);
+            Check(testWon && !game.IsTestRun && combat.Fuel == 0 && game.HeavyUnlocked == priorHeavy &&
+                gear.HasMiniMap == priorMinimap && gear.HasAreaMap == priorAreaMap && gear.Pouches == 0,
+                "Completing and leaving an editor test run preserves regular unlocks and starts a fresh run");
+        }
+
         private IEnumerator CheckFuelDrops(int seed)
         {
             game.StartRun(seed);
@@ -3457,8 +3528,7 @@ namespace Bloom
             {
                 Sprite sprite = BloomItemArt.SpriteFor(item, game.Theme);
                 RectInt shape = OpaquePixelBounds(sprite);
-                int minimumLongSide = item == BloomItem.Pistol ? 13 : 15;
-                bool inFrame = Mathf.Max(shape.width, shape.height) >= minimumLongSide && Mathf.Min(shape.width, shape.height) >= 4;
+                bool inFrame = Mathf.Max(shape.width, shape.height) >= 15 && Mathf.Min(shape.width, shape.height) >= 4;
                 bool fitsInventory = inFrame && BloomItemArt.ContentRect(sprite) == new Rect(shape.position, shape.size);
                 Vector2 weaponSize = item switch
                 {
@@ -3466,8 +3536,8 @@ namespace Bloom
                     BloomItem.Shotgun => new Vector2(48f, 10f),
                     BloomItem.Crowbar => new Vector2(41f, 9f),
                     BloomItem.FireAxe => new Vector2(36f, 19f),
-                    BloomItem.Pistol => new Vector2(13f, 9f),
-                    BloomItem.Carbine => new Vector2(15f, 7f),
+                    BloomItem.Pistol => new Vector2(16f, 16f),
+                    BloomItem.Carbine => new Vector2(32f, 16f),
                     _ => Vector2.zero
                 };
                 if (weaponSize == Vector2.zero)

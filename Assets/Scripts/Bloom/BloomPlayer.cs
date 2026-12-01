@@ -517,6 +517,15 @@ namespace Bloom
             return true;
         }
 
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+        internal void RefillTestResources()
+        {
+            Restore(MaxHealth);
+            Stamina = MaxStamina;
+            staminaWait = dashCooldown = hurtTime = 0f;
+        }
+#endif
+
         internal void Restore(int amount)
         {
             Health = Mathf.Clamp(Health + Mathf.Max(0, amount), 0, MaxHealth);

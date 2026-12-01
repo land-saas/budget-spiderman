@@ -115,6 +115,9 @@ namespace Bloom
         internal float AnnouncementOpacity => Mathf.Clamp01(announcementTime * 2.5f);
         internal bool DriveTest { get; set; }
 #if UNITY_EDITOR || BLOOM_PLAYTEST
+        internal bool IsTestRun { get; private set; }
+#endif
+#if UNITY_EDITOR || BLOOM_PLAYTEST
         internal BloomInterface InterfaceForTest => ui;
 #endif
 
@@ -146,6 +149,9 @@ namespace Bloom
             Combat = new BloomCombat(paint, Arena, Player, gameplaySettings);
             Fuel = new BloomFuel(paint, Arena, Player, Combat, gameplaySettings);
             Gear = new BloomGear(paint, Arena, Player, () => DriveTest, gameplaySettings);
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+            Gear.IsTestRun = () => IsTestRun;
+#endif
             sound = new BloomAudio(gameObject);
             ui = new BloomInterface(this);
             muted = PlayerPrefs.GetInt("Bloom.Muted", 0) != 0;
@@ -232,6 +238,9 @@ namespace Bloom
 
         internal void StartRun(int seed)
         {
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+            EndTestRun();
+#endif
             ResetRun(seed);
             EnterStop(BloomStopKind.Town, BloomRoute.CrosswindSeed(seed));
         }
@@ -250,8 +259,80 @@ namespace Bloom
         }
 
 #if UNITY_EDITOR || BLOOM_PLAYTEST
+        private bool CanUseTestTools => IsTestRun && State is Phase.Playing or Phase.Paused or Phase.Inventory or Phase.Map;
+
+        internal void StartTestRun(int seed)
+        {
+            IsTestRun = true;
+            ResetRun(seed);
+            EnterStop(BloomStopKind.Town, BloomRoute.CrosswindSeed(seed));
+            Combat.StartTestSession();
+            Combat.SetHeavyMelee(false);
+        }
+
+        private void EndTestRun()
+        {
+            if (!IsTestRun) return;
+            IsTestRun = false;
+            Combat.EndTestSession();
+            Combat.SetHeavyMelee(UseHeavy);
+        }
+
+        internal bool EquipTestWeapon(BloomItem weapon, bool heavy = false)
+        {
+            if (!CanUseTestTools || !Gear.EquipTestWeapon(weapon)) return false;
+            CancelPacking();
+            Combat.SetHeavyMelee(weapon == BloomItem.Hammer && heavy);
+            ApplyRunBonuses();
+            return true;
+        }
+
+        internal void SetTestThreat(int? tier)
+        {
+            if (CanUseTestTools) Combat.SetTestThreat(tier);
+        }
+
+        internal void SetTestWaves(bool enabled)
+        {
+            if (CanUseTestTools) Combat.SetTestWaves(enabled);
+        }
+
+        internal bool SpawnTestTarget(BloomTestTarget target) => CanUseTestTools && Combat.SpawnTestTarget(target);
+
+        internal void ClearTestTargets()
+        {
+            if (CanUseTestTools) Combat.ClearTestTargets();
+        }
+
+        internal void RefillTestPlayer()
+        {
+            if (!CanUseTestTools) return;
+            Player.RefillTestResources();
+            Combat.RefillTestMagazines();
+        }
+
+        internal void GrantTestLevel()
+        {
+            if (CanUseTestTools) Combat.GrantTestLevel();
+        }
+
+        internal bool CallTestAirdrop() => CanUseTestTools && Gear.CallAirdrop(Combat.Level);
+
+        internal void FillTestFuel()
+        {
+            if (CanUseTestTools) Combat.CollectFuel(Combat.FuelRequired - Combat.Fuel);
+        }
+
+        internal bool GiveTestItem(BloomItem item)
+        {
+            if (!CanUseTestTools || !Gear.GiveTestItem(item)) return false;
+            ApplyRunBonuses();
+            return true;
+        }
+
         internal void StartSideTest(int seed, BloomStopKind kind = BloomStopKind.Relay)
         {
+            EndTestRun();
             ResetRun(seed);
             EnterStop(kind, BloomRoute.CrosswindSeed(seed));
         }
@@ -259,6 +340,9 @@ namespace Bloom
 
         internal void ShowTitle()
         {
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+            EndTestRun();
+#endif
             Player.ClearInput();
             State = Phase.Title;
             paint.Root.gameObject.SetActive(false);
@@ -648,7 +732,11 @@ namespace Bloom
             if (takeoff < TakeoffDuration) return;
 
             State = Phase.Won;
-            if (!HeavyUnlocked)
+            bool grantsUnlock = !HeavyUnlocked;
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+            grantsUnlock &= !IsTestRun;
+#endif
+            if (grantsUnlock)
             {
                 HeavyUnlocked = UnlockedThisRun = true;
                 if (!DriveTest)

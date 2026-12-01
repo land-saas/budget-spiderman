@@ -65,6 +65,8 @@ The full outline of every house in Crosswind is grappleable. Suggested aim point
 
 To iterate on a repeatable layout, select the **Bloom** object in the scene and enable **Start At Town In Editor**. Use the same run seed in the town editor. Run **Bloom → Validate Town Layout** after moving boundaries, cases, or hooks.
 
+For gameplay testing, open **Bloom → Test Tools** in Unity, enter Play Mode, and click **Start Test Run**. The editor window equips any weapon, sets threat, controls natural waves, spawns targets, and supplies health, gear, fuel, XP, and airdrops. Test runs use Crosswind and leave regular unlocks untouched. The window and its controls are excluded from player builds.
+
 Author visual prefabs around their origin, with a roughly one-unit footprint in the XY plane. For strokes such as ground and rope, the X axis follows the line. To keep a separate version of a map, balance pass, or theme, duplicate its asset and assign the copy to the matching field on the **Bloom** scene object.
 
 Build from **Bloom → Build → Windows x64** or **Bloom → Build → macOS**.

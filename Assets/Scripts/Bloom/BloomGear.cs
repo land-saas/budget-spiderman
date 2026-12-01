@@ -101,11 +101,30 @@ namespace Bloom
             }
         }
 #if UNITY_EDITOR || BLOOM_PLAYTEST
+        internal Func<bool> IsTestRun { get; set; }
         internal int AirdropCount => airdrops.Count;
         internal Vector2? LatestAirdropPosition => airdrops.Count == 0 ? null : airdrops[airdrops.Count - 1].Position;
         internal bool LatestAirdropLanded => airdrops.Count > 0 && airdrops[airdrops.Count - 1].Landed;
 
         internal void BuildTestCases(params BloomItem[] items) => BuildSupplies(arena.SupplySites, items);
+
+        internal bool EquipTestWeapon(BloomItem weapon)
+        {
+            if (IsTestRun?.Invoke() != true || !IsWeapon(weapon)) return false;
+            for (int slot = EquipmentCount - 1; slot >= 0; slot--)
+                if (At(slot) is BloomItem packed && IsWeapon(packed)) backpack.Stash(packed);
+            if (weapon == BloomItem.Hammer) return true;
+
+            int index = ModuleIndex(weapon);
+            ownedRanks[index] = Mathf.Max(1, ownedRanks[index]);
+            if (TryPack(weapon)) return true;
+            // A full test backpack must still let the selected weapon be exercised.
+            for (int slot = EquipmentCount - 1; slot >= 0; slot--)
+                if (At(slot) is BloomItem packed) backpack.Stash(packed);
+            return TryPack(weapon);
+        }
+
+        internal bool GiveTestItem(BloomItem item) => IsTestRun?.Invoke() == true && CanUse(item) && GrantReward(item);
 #endif
         internal bool HasMiniMap => (UnlockedMaps & Maps.MiniMap) != 0;
         internal bool HasAreaMap => (UnlockedMaps & Maps.AreaMap) != 0;
@@ -130,7 +149,16 @@ namespace Bloom
         internal float MeleeRateMultiplier => 1f + ModuleBonus(BloomItem.Coil);
         internal float DashMultiplier => 1f - ModuleBonus(BloomItem.Capacitor);
         private bool IsPlaytest => isPlaytest?.Invoke() == true;
-        private Maps UnlockedMaps => IsPlaytest ? testMaps : PersistentMaps;
+        private Maps UnlockedMaps
+        {
+            get
+            {
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+                if (IsTestRun?.Invoke() == true) return Maps.MiniMap | Maps.AreaMap;
+#endif
+                return IsPlaytest ? testMaps : PersistentMaps;
+            }
+        }
         private Maps PersistentMaps => storedMaps ??= (Maps)PlayerPrefs.GetInt(NavigationKey, 0);
 
         internal BloomGear(BloomPaint paint, BloomArena arena, BloomPlayer player, Func<bool> isPlaytest = null,
@@ -589,6 +617,19 @@ namespace Bloom
                 return BloomCaseAction.Dismissed;
             }
             BloomItem item = nearby.Item;
+            if (!GrantReward(item)) return BloomCaseAction.None;
+            float reveal = RewardPop(nearby.OpenElapsed);
+            nearby.TakeStart = Vector3.LerpUnclamped(nearby.ItemStart, nearby.ItemRest, reveal);
+            nearby.TakeStartScale = RewardScale(reveal);
+            nearby.TakeElapsed = 0f;
+            nearby.Used = true;
+            UsedCount++;
+            nearby = null;
+            return MapFor(item) == Maps.None ? BloomCaseAction.Used : BloomCaseAction.Unlocked;
+        }
+
+        private bool GrantReward(BloomItem item)
+        {
             Maps map = MapFor(item);
             if (map != Maps.None)
                 UnlockMap(map);
@@ -599,27 +640,21 @@ namespace Bloom
             else if (item == BloomItem.StaminaCore)
                 player.IncreaseStaminaCapacity();
             else if (IsPouch(item))
-            {
-                if (!backpack.CollectPouch(item)) return BloomCaseAction.None;
-            }
+                return backpack.CollectPouch(item);
             else
             {
                 int index = ModuleIndex(item);
                 ownedRanks[index]++;
                 if (ownedRanks[index] == 1 && !IsWeapon(item)) TryPack(item);
             }
-            float reveal = RewardPop(nearby.OpenElapsed);
-            nearby.TakeStart = Vector3.LerpUnclamped(nearby.ItemStart, nearby.ItemRest, reveal);
-            nearby.TakeStartScale = RewardScale(reveal);
-            nearby.TakeElapsed = 0f;
-            nearby.Used = true;
-            UsedCount++;
-            nearby = null;
-            return map == Maps.None ? BloomCaseAction.Used : BloomCaseAction.Unlocked;
+            return true;
         }
 
         private void UnlockMap(Maps map)
         {
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+            if (IsTestRun?.Invoke() == true) return;
+#endif
             if (IsPlaytest)
             {
                 testMaps |= map;

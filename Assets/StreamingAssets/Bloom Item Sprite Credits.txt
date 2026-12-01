@@ -10,7 +10,7 @@ The original zombie walk and drone rotor and collapse frames use their native gr
 The original Hammer, Crowbar, Fire Axe and Shotgun images appear in the
 world and the inventory. The source credits for the supplied weapon art
 are listed below.
-The Pistol and Carbine use the original pixel gun icons credited below.
+The Pistol and Carbine use sprites from the Guns pack credited below.
 The stamina and XP meter layers are extracted from the user-supplied
 Health & Stamina 1.2 archive.
 
@@ -45,12 +45,12 @@ https://creativecommons.org/licenses/by/4.0/
 Bloom crops one frame from shotgun_1.png and flips it horizontally to give the
 equipped sprite a right-facing default. The original colors are preserved.
 
-Tiny gun icons (16x16) by congusbongus (2015)
-https://opengameart.org/content/tiny-gun-icons-16x16
-Creative Commons Zero 1.0 Universal
-https://creativecommons.org/publicdomain/zero/1.0/
+Guns by greenpixels_ (2021)
+https://greenpixels.itch.io/pixel-art-assets-7
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
 
-Bloom imports the unchanged jb007.png and poshlinov.png images as the Pistol
+Bloom imports the unchanged Luger.png and AK47.png images as the Pistol
 and Carbine, respectively, using point-filtered Unity sprites.
 
 Optional local repair sprite

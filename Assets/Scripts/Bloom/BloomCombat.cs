@@ -4,6 +4,10 @@ using UnityEngine;
 
 namespace Bloom
 {
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+    internal enum BloomTestTarget { Riser, Skimmer, EliteRiser, EliteSkimmer, RangedDrone, ExplosiveDrone }
+#endif
+
     internal sealed class BloomCombat
     {
         private const float HookTipRadius = .14f;
@@ -169,6 +173,10 @@ namespace Bloom
         private Enemy boss;
         private BloomStopKind stop;
         private StopRules rules;
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+        private bool testSession, pauseTestWaves;
+        private int? testThreat;
+#endif
 
         public int FuelRequired => BloomRoute.FuelFor(stop, settings);
         public int Kills { get; private set; }
@@ -266,6 +274,9 @@ namespace Bloom
 
         public void Reset(int seed)
         {
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+            ResetTestSettings();
+#endif
             nextEliteThreat = 3;
             Kills = 0;
             Level = 1;
@@ -303,7 +314,7 @@ namespace Bloom
             spawned = 0;
             simulationStep = 0;
             reachedTownArea = 0;
-            Threat = ThreatForKills();
+            Threat = DesiredThreat;
             threatPulseTime = 0f;
             Fuel = 0;
             boss = null;
@@ -324,7 +335,16 @@ namespace Bloom
             }
         }
 
-        private int ThreatForKills() => Mathf.Min(MaximumThreat, 1 + Kills / Tuning.KillsPerThreat);
+        private int DesiredThreat
+        {
+            get
+            {
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+                if (testThreat is int level) return level;
+#endif
+                return Mathf.Min(MaximumThreat, 1 + Kills / Tuning.KillsPerThreat);
+            }
+        }
 
         private void ClearFrameEvents()
         {
@@ -488,6 +508,132 @@ namespace Bloom
         public void SetWeaponBoost(float multiplier) => weaponBoost = Mathf.Clamp(multiplier, .5f, 2f);
 
 #if UNITY_EDITOR || BLOOM_PLAYTEST
+        private static readonly float[] TestTargetDistances = { 5.2f, 3.6f, 7f, 2.25f };
+
+        internal int? TestThreatOverride => testThreat;
+        internal bool TestWavesEnabled => !pauseTestWaves;
+
+        internal void StartTestSession()
+        {
+            if (testSession) return;
+            testSession = true;
+            pauseTestWaves = true;
+        }
+
+        internal void EndTestSession()
+        {
+            if (!testSession) return;
+            ClearTestTargets();
+            ResetTestSettings();
+            ApplyThreat(DesiredThreat);
+        }
+
+        private void ResetTestSettings()
+        {
+            testSession = false;
+            pauseTestWaves = false;
+            testThreat = null;
+        }
+
+        internal void SetTestThreat(int? level)
+        {
+            if (!testSession) return;
+            testThreat = level.HasValue ? Mathf.Clamp(level.Value, 1, MaximumThreat) : null;
+            ApplyThreat(DesiredThreat);
+        }
+
+        internal void SetTestWaves(bool enabled)
+        {
+            if (testSession) pauseTestWaves = !enabled;
+        }
+
+        internal bool SpawnTestTarget(BloomTestTarget target)
+        {
+            if (!testSession || player.Health <= 0 || BossDefeated) return false;
+            EnemyKind? kind = target switch
+            {
+                BloomTestTarget.Riser => EnemyKind.Riser,
+                BloomTestTarget.Skimmer => EnemyKind.Skimmer,
+                BloomTestTarget.EliteRiser => EnemyKind.EliteRiser,
+                BloomTestTarget.EliteSkimmer => EnemyKind.EliteSkimmer,
+                BloomTestTarget.RangedDrone => EnemyKind.RangedDrone,
+                BloomTestTarget.ExplosiveDrone => EnemyKind.ExplosiveDrone,
+                _ => null
+            };
+            if (kind is not EnemyKind enemyKind || !FindTestSpawn(enemyKind, out Vector2 location)) return false;
+            enemies.Add(MakeEnemy(enemyKind, location));
+            return true;
+        }
+
+        private bool FindTestSpawn(EnemyKind kind, out Vector2 location)
+        {
+            const int directions = 16;
+            float radius = ThreatRadius(kind);
+            Vector2 origin = player.Position;
+            Vector2 aim = player.Aim.sqrMagnitude > .0001f ? player.Aim.normalized : Vector2.right;
+            int roof = RangedMuzzleRoof(origin);
+            bool grounded = !arena.IsStreetMap && kind is (EnemyKind.Riser or EnemyKind.EliteRiser);
+            foreach (float distance in TestTargetDistances)
+            for (int index = 0; index < directions; index++)
+            {
+                Vector2 candidate = origin + Turn(aim, index * (360f / directions)) * distance;
+                if (grounded) candidate.y = arena.Floor + radius;
+                if (!TestSpawnClear(candidate, radius, roof)) continue;
+                location = candidate;
+                return true;
+            }
+            location = default;
+            return false;
+        }
+
+        private bool TestSpawnClear(Vector2 position, float radius, int roof)
+        {
+            const float gap = .15f;
+            Vector2 origin = player.Position;
+            float playerClearance = radius + BloomPlayer.Radius + gap;
+            if ((position - origin).sqrMagnitude < playerClearance * playerClearance ||
+                ClampAirPosition(position, radius) != position || !ClearShotPath(arena, origin, position, roof))
+                return false;
+            if (arena.IsStreetMap)
+            {
+                if (!arena.Street.Walkable(position, radius)) return false;
+            }
+            else
+            {
+                int area = DividerAreaAt(position.x);
+                if (position.x < AreaLeft(area) + radius || position.x > AreaRight(area) - radius) return false;
+            }
+            foreach (Enemy enemy in enemies)
+            {
+                float enemyClearance = radius + enemy.Radius + gap;
+                if ((position - enemy.Position).sqrMagnitude < enemyClearance * enemyClearance) return false;
+            }
+            return true;
+        }
+
+        internal void ClearTestTargets()
+        {
+            if (!testSession) return;
+            ClearHazards();
+            boss = null;
+            deaths.Clear();
+            sparks.Clear();
+            experiencePops.Clear();
+        }
+
+        internal void RefillTestMagazines()
+        {
+            if (!testSession) return;
+            shotgunMagazine.Reset(shotgunMagazine.Capacity);
+            pistolMagazine.Reset(pistolMagazine.Capacity);
+            carbineMagazine.Reset(carbineMagazine.Capacity);
+        }
+
+        internal void GrantTestLevel()
+        {
+            if (testSession) AwardExperience(ExperienceToNext - Experience);
+        }
+
         internal bool SuppressAutomaticAttacksForTest { get; set; }
         internal Vector2? RangedProjectileOriginForTest => rangedProjectileTime > 0f ? rangedVisualMuzzle : null;
         internal Vector2? ShotgunPelletOriginForTest => rangedWeapon == BloomItem.Shotgun ? RangedProjectileOriginForTest : null;
@@ -624,6 +770,9 @@ namespace Bloom
 
         private void UpdateSpawning(float dt)
         {
+#if UNITY_EDITOR || BLOOM_PLAYTEST
+            if (pauseTestWaves) return;
+#endif
             if (BossIncoming)
             {
                 bossDelay -= dt;
@@ -1408,9 +1557,14 @@ namespace Bloom
 
         private void UpdateThreatAfterKill()
         {
-            int increasedThreat = ThreatForKills();
-            if (increasedThreat <= Threat) return;
-            Threat = increasedThreat;
+            int increasedThreat = DesiredThreat;
+            if (increasedThreat > Threat) ApplyThreat(increasedThreat);
+        }
+
+        private void ApplyThreat(int level)
+        {
+            if (Threat == level) return;
+            Threat = level;
             foreach (Enemy enemy in enemies) FitEnemyRadius(enemy);
             threatPulseTime = ThreatPulseDuration;
             spawnTime = Mathf.Min(spawnTime, NextSpawnInterval);
