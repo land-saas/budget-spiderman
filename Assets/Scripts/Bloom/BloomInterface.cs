@@ -15,10 +15,12 @@ namespace Bloom
             ToolbarCellCount * ToolbarCellPixels + (ToolbarCellCount - 1) * ToolbarGapPixels;
         private const int ToolbarFramePixelsHigh = 35;
         private const float ToolbarPixelScale = 3.5f;
+        private const int ToolbarLabelSize = 17;
+        private const float WeaponHudRowHeight = 25f;
         private static readonly (BloomToolbarAction Action, int Cell, string Key, string ControllerKey)[] ToolbarItems =
         {
-            (BloomToolbarAction.Repair, 0, "1", "DOWN"),
-            (BloomToolbarAction.Pouch, 3, "4", "RIGHT")
+            (BloomToolbarAction.Repair, 0, "1", "DN"),
+            (BloomToolbarAction.Pouch, 3, "4", "RT")
         };
         private Color Dim => game.Theme.Muted;
         private Color Guide => game.Theme.Guide;
@@ -162,8 +164,12 @@ namespace Bloom
             return new Rect((screenWidth - frameWidth) * .5f, screenHeight - 19f - frameHeight, frameWidth, frameHeight);
         }
 
-        private static Rect VitalsBounds(Rect bar) =>
-            new Rect(bar.x, bar.y - 42f, bar.width, 35f);
+        private static Rect VitalsBounds(Rect bar)
+        {
+            const float height = 46f;
+            const float gap = 7f;
+            return new Rect(bar.x, bar.y - height - gap, bar.width, height);
+        }
 
         private bool ToolbarAvailable(BloomToolbarAction action) => action switch
         {
@@ -306,45 +312,49 @@ namespace Bloom
         {
             const float panelWidth = 258f;
             const float padding = 9f;
-            bool hasPassives = game.Gear.PassiveCount > 0;
-            float panelHeight = hasPassives ? 61f : 38f;
-            var panel = new Rect(toolbar.x - panelWidth - 12f, toolbar.yMax - panelHeight, panelWidth, panelHeight);
-            Texture(Texture2D.whiteTexture, panel, background);
-            DrawWeaponHud(new Rect(panel.x + padding, panel.y + 5f, panel.width - 2f * padding, 23f));
-            if (hasPassives)
-                InstalledGear(panel.x + padding, panel.y + 35f, panelWidth - 2f * padding);
-        }
-
-        private void DrawWeaponHud(Rect row)
-        {
             var gear = game.Gear;
             BloomItem? melee = gear.EquippedMelee;
+            BloomItem? ranged = gear.EquippedRanged;
+            bool hasPassives = gear.PassiveCount > 0;
+            float weaponsHeight = (melee.HasValue && ranged.HasValue ? 2f : 1f) * WeaponHudRowHeight;
+            if (ranged.HasValue) weaponsHeight += 3f;
+            float panelHeight = 13f + weaponsHeight + (hasPassives ? 23f : 0f);
+            var panel = new Rect(toolbar.x - panelWidth - 12f, toolbar.yMax - panelHeight, panelWidth, panelHeight);
+            Texture(Texture2D.whiteTexture, panel, background);
+            DrawWeaponHud(new Rect(panel.x + padding, panel.y + 5f, panel.width - 2f * padding, 23f), melee, ranged);
+            if (hasPassives)
+                InstalledGear(panel.x + padding, panel.y + 7f + weaponsHeight, panelWidth - 2f * padding);
+        }
+
+        private void DrawWeaponHud(Rect row, BloomItem? melee, BloomItem? ranged)
+        {
+            var gear = game.Gear;
+            const float labelInset = 25f;
             if (melee is BloomItem item)
             {
                 var icon = new Vector2(row.x + 10f, row.center.y);
                 if (!DrawItemSprite(item, icon, 20f, 1f)) Circle(icon.x, icon.y, 8.5f, Dim, true);
                 string name = BloomGear.Name(item) + (gear.OwnedRank(item) > 1 ? " II" : "");
-                Text(name, row.x + 25f, row.y, 76f, row.height, 15, game.Theme.Text, FontStyle.Bold);
+                ToolbarLabel(name, new Rect(row.x + labelInset, row.y, row.width - labelInset, row.height));
+                row.y += WeaponHudRowHeight;
             }
-            if (gear.EquippedRanged is not BloomItem ranged) return;
+            if (ranged is not BloomItem gun) return;
 
             var combat = game.Combat;
-            Color ready = combat.RangedReloading ? game.Theme.Reward : game.Theme.Accent;
-            float rangedX = melee.HasValue ? row.x + 109f : row.x;
-            float labelX = rangedX + 25f;
-            const float ammoWidth = 42f;
+            float labelX = row.x + labelInset;
+            const float ammoWidth = 58f;
             float ammoX = row.xMax - ammoWidth;
-            var rangedIcon = new Vector2(rangedX + 10f, row.center.y);
-            if (!DrawItemSprite(ranged, rangedIcon, 20f, 1f)) Circle(rangedIcon.x, rangedIcon.y, 8.5f, Dim, true);
-            string rangedName = BloomGear.Name(ranged) + (gear.OwnedRank(ranged) > 1 ? " II" : "");
-            Text(rangedName, labelX, row.y, ammoX - labelX - 6f, row.height, 15, game.Theme.Text, FontStyle.Bold);
-            Text($"{combat.RangedAmmo}/{combat.RangedCapacity}", ammoX, row.y, ammoWidth, row.height, 16, ready,
-                FontStyle.Bold, TextAnchor.MiddleRight);
+            var rangedIcon = new Vector2(row.x + 10f, row.center.y);
+            if (!DrawItemSprite(gun, rangedIcon, 20f, 1f)) Circle(rangedIcon.x, rangedIcon.y, 8.5f, Dim, true);
+            string rangedName = BloomGear.Name(gun) + (gear.OwnedRank(gun) > 1 ? " II" : "");
+            ToolbarLabel(rangedName, new Rect(labelX, row.y, ammoX - labelX - 6f, row.height));
+            ToolbarLabel($"{combat.RangedAmmo}/{combat.RangedCapacity}", new Rect(ammoX, row.y, ammoWidth, row.height),
+                TextAnchor.MiddleRight);
             if (combat.RangedReloading)
             {
                 float reloadWidth = row.xMax - labelX;
                 Rule(labelX, row.yMax + 2f, reloadWidth, 2f, Guide);
-                Rule(labelX, row.yMax + 2f, reloadWidth * combat.RangedReloadProgress, 2f, ready);
+                Rule(labelX, row.yMax + 2f, reloadWidth * combat.RangedReloadProgress, 2f, game.Theme.Reward);
             }
         }
 
@@ -362,7 +372,7 @@ namespace Bloom
                 var icon = new Vector2(itemX + 6, y + 10f);
                 if (!DrawItemSprite(item, icon, 14f, 1f)) Circle(icon.x, icon.y, 8.5f, color, true);
                 Text(BloomGear.Name(item) + suffix, itemX + 16, y, spacing - 16f, 20,
-                    12, color, FontStyle.Bold);
+                    12, game.Theme.Text, FontStyle.Bold);
             }
         }
 
@@ -388,25 +398,26 @@ namespace Bloom
                         button.width - 2f * ToolbarPixelScale, button.height - 2f * ToolbarPixelScale,
                         new Color32(255, 229, 185, 42));
 
-                Color keyColor = enabled ? ToolbarColor(0xFFE7BF) : ToolbarColor(0xCAB598);
                 string key = controller ? slot.ControllerKey : slot.Key;
-                const float labelInset = 6f;
-                const float labelHeight = 16f;
+                const float labelInset = 4f;
+                const float labelHeight = 19f;
                 var labels = new Rect(button.x + labelInset, button.y + labelInset,
                     button.width - 2f * labelInset, labelHeight);
                 Rule(labels.x, labels.y, labels.width, labels.height, ToolbarColor(0x211A17, 196));
                 bool showCount = repair || count > 1;
-                float countWidth = showCount ? 19f : 0f;
-                Text(key, labels.x + 3f, labels.y, labels.width - countWidth - 6f, labels.height,
-                    controller ? 12 : 15, keyColor, FontStyle.Bold);
+                float countWidth = showCount ? 24f : 0f;
+                ToolbarLabel(key, new Rect(labels.x + 3f, labels.y, labels.width - countWidth - 6f, labels.height));
                 if (showCount)
-                    Text($"x{count}", labels.xMax - countWidth - 3f, labels.y, countWidth, labels.height,
-                        12, enabled ? game.Theme.Reward : keyColor, FontStyle.Bold, TextAnchor.MiddleRight);
+                    ToolbarLabel($"×{count}", new Rect(labels.xMax - countWidth - 3f, labels.y, countWidth, labels.height),
+                        TextAnchor.MiddleRight);
 
                 var icon = new Vector2(button.center.x, (labels.yMax + button.yMax - labelInset) * .5f);
-                InventoryGlyph(item, icon, keyColor, enabled ? 1f : .62f, 29f);
+                InventoryGlyph(item, icon, game.Theme.Text, enabled ? 1f : .62f, 29f);
             }
         }
+
+        private void ToolbarLabel(string value, Rect rect, TextAnchor alignment = TextAnchor.MiddleLeft) =>
+            Text(value, rect.x, rect.y, rect.width, rect.height, ToolbarLabelSize, game.Theme.Text, FontStyle.Bold, alignment);
 
         private static Texture2D MakeToolbarTray(float fillOpacity)
         {
@@ -469,40 +480,47 @@ namespace Bloom
 
         private void DrawToolbarVitals(Rect panel)
         {
-            Color background = game.Theme.Background;
-            background.a = .84f;
+            Color background = Color.Lerp(game.Theme.Background, ToolbarColor(0x211A17), .55f);
+            background.a = .85f;
             Texture(Texture2D.whiteTexture, panel, background);
+            Rule(panel.x, panel.y, panel.width, 2f, ToolbarColor(0xB58757, 145));
 
-            const float padding = 10f;
-            const float gap = 12f;
+            const float padding = 11f;
+            const float gap = 18f;
             float barWidth = (panel.width - 2f * padding - 2f * gap) / 3f;
-            float y = panel.y + 1f;
+            float labelY = panel.y + 4f;
+            const float labelHeight = 19f;
             float healthX = panel.x + padding;
             float staminaX = healthX + barWidth + gap;
             float xpX = staminaX + barWidth + gap;
-            const float meterHeight = 13f;
-            float meterY = y + 17f;
+            const float meterHeight = 14f;
+            float meterY = panel.y + 26f;
+            Color divider = ToolbarColor(0xB58757, 85);
+            Rule(staminaX - gap * .5f, panel.y + 7f, 1f, panel.height - 14f, divider);
+            Rule(xpX - gap * .5f, panel.y + 7f, 1f, panel.height - 14f, divider);
 
             var player = game.Player;
-            Text("HP", healthX, y, barWidth, 20f, 14, Dim, FontStyle.Bold);
-            DrawHealthHearts(healthX, meterY - 3f, player.Health, player.MaxHealth);
-            Text("STAMINA", staminaX, y, barWidth, 20f, 14, Dim, FontStyle.Bold);
+            ToolbarLabel("HP", new Rect(healthX, labelY, barWidth, labelHeight));
+            DrawHealthHearts(healthX, meterY + meterHeight * .5f, player.Health, player.MaxHealth);
+            ToolbarLabel("STAMINA", new Rect(staminaX, labelY, barWidth, labelHeight));
             DrawMeter(new Rect(staminaX, meterY, barWidth, meterHeight), player.StaminaFraction,
                 game.Theme.StaminaFill, game.Theme.Muted, player.MaxStamina);
 
             var combat = game.Combat;
             float fraction = Mathf.Clamp01(combat.Experience / (float)Mathf.Max(combat.ExperienceToNext, 1));
-            Text("XP", xpX, y, 34f, 20f, 14, Dim, FontStyle.Bold);
-            Text($"LV {combat.Level}", xpX + 34f, y, barWidth - 34f, 20f, 15, ExperienceColor,
-                FontStyle.Bold, TextAnchor.MiddleRight);
+            const float xpLabelWidth = 36f;
+            ToolbarLabel("XP", new Rect(xpX, labelY, xpLabelWidth, labelHeight));
+            ToolbarLabel($"LV {combat.Level}", new Rect(xpX + xpLabelWidth, labelY, barWidth - xpLabelWidth, labelHeight),
+                TextAnchor.MiddleRight);
             DrawMeter(new Rect(xpX, meterY, barWidth, meterHeight), fraction, game.Theme.ExperienceFill, ExperienceColor);
         }
 
-        private void DrawHealthHearts(float x, float y, int health, int capacity)
+        private void DrawHealthHearts(float x, float centerY, int health, int capacity)
         {
             const float pixelScale = 1.7f;
             float heartWidth = filledHeart.width * pixelScale;
             float heartHeight = filledHeart.height * pixelScale;
+            float y = centerY - heartHeight * .5f;
             const float gap = 4f;
             for (int i = 0; i < capacity; i++)
                 Texture(i < health ? filledHeart : emptyHeart,
