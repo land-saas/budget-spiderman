@@ -1038,7 +1038,13 @@ namespace Bloom
                 "Crosswind can reach its larger twenty-two-enemy cap by the fourth threat tier");
             DefeatRisersForExperience(56 - combat.Kills);
             Check(combat.Threat == 8 && combat.ActiveEnemyLimitForTest == 22 && Mathf.Abs(combat.NextSpawnIntervalForTest - .55f) < .001f,
-                "High-threat waves respect the tier and active-enemy caps and minimum spawn interval");
+                "High-threat waves respect the active-enemy cap and minimum spawn interval");
+            DefeatRisersForExperience(7);
+            Check(combat.Threat == 8 && Mathf.Approximately(combat.ThreatProgress, .875f),
+                "The threat meter keeps filling past the former tier ceiling");
+            DefeatRisersForExperience(17);
+            Check(combat.Kills == 80 && combat.Threat == 11 && combat.ThreatProgress == 0f,
+                "Threat keeps advancing every eight kills and resets the meter at each new tier");
 
             game.StartRun(seed);
             var arena = game.Arena;
@@ -1054,10 +1060,13 @@ namespace Bloom
 
             var first = MeasureFirstWaveInterval(seed, 0);
             var third = MeasureFirstWaveInterval(seed, 16);
+            var late = MeasureFirstWaveInterval(seed, 512);
             Check(Mathf.Abs(first.Interval - threatOneInterval) < .05f && Mathf.Abs(third.Interval - threatThreeInterval) < .05f &&
                 third.Interval < first.Interval,
                 "Actual offscreen spawns arrive faster at higher threat, matching the scheduled intervals");
             Check(!first.EliteFirst && third.EliteFirst, "The first wave at threat three guarantees an elite");
+            Check(combat.Threat == 65 && late.EliteFirst && Mathf.Abs(late.Interval - .55f) < .05f,
+                "Threat 65 continues spawning enemies offscreen at the minimum interval");
         }
 
         private (float Interval, bool EliteFirst) MeasureFirstWaveInterval(int seed, int kills)
@@ -1145,7 +1154,7 @@ namespace Bloom
             var startingShot = MeasureTrackingDrone(seed, 0, hidden);
             var lateShot = MeasureTrackingDrone(seed, 56, hidden);
             Check(startingShot.Damage == 1 && lateShot.Damage == 1,
-                "Tracking shots deal one heart at both the starting and maximum threat");
+                "Tracking shots deal one heart at both threat one and threat eight");
             Check(startingShot.Interval > 0f && lateShot.Interval > 0f &&
                 Mathf.Abs(startingShot.Interval - lateShot.Interval - (2.25f - 2.25f / 1.7f)) < .07f,
                 "Tracking drones repeat their attacks sooner as threat rises");
@@ -1153,7 +1162,7 @@ namespace Bloom
             var startingBlast = MeasureRushDrone(seed, 0, hidden);
             var lateBlast = MeasureRushDrone(seed, 56, hidden);
             Check(startingBlast.Damage == 2 && lateBlast.Damage == 2,
-                "Rush drones deal two hearts at both the starting and maximum threat");
+                "Rush drones deal two hearts at both threat one and threat eight");
             Check(startingBlast.Fuse > .5f && Mathf.Abs(startingBlast.Fuse - lateBlast.Fuse) < Tick * 1.5f,
                 "The stronger rush drone keeps the same warning time for dodging");
         }
@@ -2699,6 +2708,12 @@ namespace Bloom
             Check(spawned && combat.Threat == 8 && combat.TestThreatOverride == 8 && combat.Kills == 0 &&
                 combat.Level == 1 && combat.TestEnemyRadius(0) > baseRadius,
                 "The editor threat override scales a live target without granting kills or levels");
+            game.SetTestThreat(int.MaxValue);
+            Check(spawned && combat.Threat == int.MaxValue && combat.TestThreatOverride == int.MaxValue &&
+                Mathf.Approximately(combat.TestEnemyRadius(0), baseRadius * 1.7f) &&
+                combat.ActiveEnemyLimitForTest == 22 && Mathf.Approximately(combat.NextSpawnIntervalForTest, .55f),
+                "An extreme editor threat leaves enemy size, crowd size and spawn interval usable");
+            game.SetTestThreat(8);
             game.ClearTestTargets();
             bool allTargets = true;
             foreach (BloomTestTarget target in Enum.GetValues(typeof(BloomTestTarget)))

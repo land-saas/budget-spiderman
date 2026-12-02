@@ -142,7 +142,7 @@ internal sealed class BloomTestTools : EditorWindow
         bool followKills = EditorGUILayout.Toggle("Follow kills", !combat.TestThreatOverride.HasValue);
         int tier;
         using (new EditorGUI.DisabledScope(followKills))
-            tier = EditorGUILayout.IntSlider("Threat tier", combat.TestThreatOverride ?? combat.Threat, 1, 8);
+            tier = EditorGUILayout.DelayedIntField("Threat tier", combat.Threat);
         if (EditorGUI.EndChangeCheck()) game.SetTestThreat(followKills ? null : tier);
 
         bool waves = EditorGUILayout.Toggle("Normal enemy waves", combat.TestWavesEnabled);

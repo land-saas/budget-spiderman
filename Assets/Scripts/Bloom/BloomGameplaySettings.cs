@@ -255,8 +255,9 @@ namespace Bloom
             internal float TownSpawnIntervalMultiplier => Bounded(townSpawnIntervalMultiplier, .25f, 2f);
             internal int TownMaximumEnemies => Mathf.Min(24, MaximumEnemies + Mathf.Clamp(townExtraEnemies, 0, 12));
             internal float TownWaveGrowthPerThreat => Bounded(townWaveGrowthPerThreat, 1f, 1.65f);
-            internal float EnemySizeFactor(int threat) => 1f + (threat - 1) * Bounded(enemySizePerThreat, 0f, .10f);
-            internal float EnemyAttackRate(int threat) => 1f + (threat - 1) * Bounded(enemyAttackRatePerThreat, 0f, .25f);
+            // Keep street collisions and attack timings usable in long runs.
+            internal float EnemySizeFactor(int threat) => Mathf.Min(1.7f, 1f + (threat - 1) * Bounded(enemySizePerThreat, 0f, .10f));
+            internal float EnemyAttackRate(int threat) => Mathf.Min(3f, 1f + (threat - 1) * Bounded(enemyAttackRatePerThreat, 0f, .25f));
             internal float DroneSightRange => Bounded(droneSightRange, 2f, 28f);
             internal float DroneAttackRange => Mathf.Min(DroneSightRange, Bounded(droneAttackRange, 1f, 24f));
             internal float DroneShotRecovery => Bounded(droneShotRecovery, .5f, 5f);

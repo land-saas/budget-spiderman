@@ -26,7 +26,8 @@ namespace Bloom
         private const float ExplosiveDroneTrigger = 2.0f;
         private const float ZombieDeathDuration = .52f;
         private const int MaximumDeathVisuals = 28;
-        private const int MaximumThreat = 8;
+        private const int FullThreatTintTier = 8;
+        private const int LateThreatStartsAfter = 8;
         private const float ThreatPulseDuration = 1.3f;
         internal const float ShotgunRange = BloomGameplaySettings.CombatTuning.ShotgunRange;
         private enum EnemyKind { Riser, Skimmer, EliteRiser, EliteSkimmer, Boss, RangedDrone, ExplosiveDrone }
@@ -170,7 +171,7 @@ namespace Bloom
         private int simulationStep;
         private float threatPulseTime;
         private int reachedTownArea;
-        private int nextEliteThreat;
+        private long nextEliteThreat;
         private Enemy boss;
         private BloomStopKind stop;
         private StopRules rules;
@@ -185,8 +186,8 @@ namespace Bloom
         public int Threat { get; private set; }
         public int Experience { get; private set; }
         public int ExperienceToNext => Tuning.ExperienceRequired(Level);
-        internal float ThreatSeverity => (Threat - 1) / (float)(MaximumThreat - 1);
-        internal float ThreatProgress => Threat >= MaximumThreat ? 1f : (Kills % Tuning.KillsPerThreat) / (float)Tuning.KillsPerThreat;
+        internal float ThreatSeverity => Mathf.Clamp01((Threat - 1) / (float)(FullThreatTintTier - 1));
+        internal float ThreatProgress => (Kills % Tuning.KillsPerThreat) / (float)Tuning.KillsPerThreat;
         internal float ThreatPulse => threatPulseTime / ThreatPulseDuration;
         internal IReadOnlyList<ExperiencePop> ExperiencePops => experiencePops;
         public int Fuel { get; private set; }
@@ -344,7 +345,7 @@ namespace Bloom
 #if UNITY_EDITOR || BLOOM_PLAYTEST
                 if (testThreat is int level) return level;
 #endif
-                return Mathf.Min(MaximumThreat, 1 + Kills / Tuning.KillsPerThreat);
+                return 1 + Kills / Tuning.KillsPerThreat;
             }
         }
 
@@ -542,7 +543,7 @@ namespace Bloom
         internal void SetTestThreat(int? level)
         {
             if (!testSession) return;
-            testThreat = level.HasValue ? Mathf.Clamp(level.Value, 1, MaximumThreat) : null;
+            testThreat = level.HasValue ? Mathf.Max(1, level.Value) : null;
             ApplyThreat(DesiredThreat);
         }
 
@@ -799,7 +800,7 @@ namespace Bloom
             if (spawnTime > 0f || enemies.Count >= ActiveEnemyLimit)
                 return;
 
-            bool elite = Threat >= nextEliteThreat || (Threat >= 3 && Next(0f, 1f) < rules.EliteChance);
+            bool elite = Threat >= nextEliteThreat || (Threat >= 3 && Next(0f, 1f) < EliteChance);
             float skimmerChance = rules.SkimmerChance + reachedTownArea * .05f;
             bool ranged = boss != null || spawned >= 1 && (spawned == 2 || Next(0f, 1f) < skimmerChance);
             EnemyKind kind = ranged
@@ -819,16 +820,26 @@ namespace Bloom
             }
             spawnTime = NextSpawnInterval;
             if (Threat >= nextEliteThreat)
-                nextEliteThreat = Threat + (Threat % 2 == 0 ? 1 : 2);
+                nextEliteThreat = (long)Threat + (Threat % 2 == 0 ? 1 : 2);
             enemies.Add(MakeEnemy(kind, spawn));
             spawned++;
+        }
+
+        private float EliteChance
+        {
+            get
+            {
+                // Continue changing the wave mix after spawn cadence and crowd size saturate.
+                float lateTiers = Mathf.Max(0, Threat - LateThreatStartsAfter);
+                return Mathf.Lerp(rules.EliteChance, .55f, lateTiers / (lateTiers + 16f));
+            }
         }
 
         private float TownWaveGrowth => Mathf.Pow(Tuning.TownWaveGrowthPerThreat, Threat - 1);
 
         private int ActiveEnemyLimit => stop == BloomStopKind.Town
-            ? Mathf.FloorToInt(Mathf.Min(Tuning.TownMaximumEnemies, (6 + Threat * 2) * TownWaveGrowth))
-            : Mathf.Min(Tuning.MaximumEnemies, boss != null ? 4 : 4 + Threat * 2);
+            ? Mathf.FloorToInt(Mathf.Min(Tuning.TownMaximumEnemies, (6f + Threat * 2f) * TownWaveGrowth))
+            : Mathf.FloorToInt(Mathf.Min(Tuning.MaximumEnemies, boss != null ? 4f : 4f + Threat * 2f));
 
         private float NextSpawnInterval
         {

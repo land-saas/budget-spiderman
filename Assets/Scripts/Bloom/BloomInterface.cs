@@ -640,7 +640,8 @@ namespace Bloom
             Rule(left, y + 25f, gaugeWidth, 4f, Color.Lerp(game.Theme.Background, Guide, .42f));
             if (combat.ThreatProgress > 0f)
                 Rule(left, y + 25f, gaugeWidth * combat.ThreatProgress, 4f, fill);
-            Text("THREAT " + combat.Threat, left, y, gaugeWidth, 22f, 15, fill,
+            const float labelInset = 77f;
+            Text("THREAT " + combat.Threat, left - labelInset, y, gaugeWidth + labelInset, 22f, 15, fill,
                 FontStyle.Bold, TextAnchor.MiddleRight);
         }
 
