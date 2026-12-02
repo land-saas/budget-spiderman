@@ -31,6 +31,7 @@ public sealed class TwinlineGuide : MonoBehaviour
         "     More charge = farther. Nothing else adds speed.\n\n" +
         "<color=#FFAD14>PERFECT</color>  Let go while swinging <b>up and forward</b>\n" +
         "     with at least half charge. The arc turns gold.\n" +
+        "     Charge on that swing: hold too long and the ring goes red.\n" +
         "     <color=#FFAD14>Gems sit on the perfect path</color> out of each anchor:\n" +
         "     when you grab, they settle onto your swing.\n" +
         "     Line the gold arc up with them and let go.\n" +

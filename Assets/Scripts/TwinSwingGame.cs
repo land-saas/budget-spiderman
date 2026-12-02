@@ -26,6 +26,8 @@ public sealed class TwinSwingGame : MonoBehaviour
     public bool AnchorInReach { get; private set; }
     public bool Charging => Attached && spaceHolding && pumpCharge>0;
     public bool LaunchWouldBePerfect { get; private set; }
+    /// <summary>True when the charge was held too long or across a swing, so it can't be perfect.</summary>
+    public bool ChargeStale { get; private set; }
     /// <summary>How worn the current rope is, 0 when you grab to 1 when it slips.</summary>
     public float RopeWear { get; private set; }
     /// <summary>Seconds left on the "rope slipped" message, counting down from 1.</summary>
@@ -94,6 +96,10 @@ public sealed class TwinSwingGame : MonoBehaviour
     [Tooltip("A launch heading forward and up between these angles, with at least half charge, counts as perfect.")]
     public Vector2 perfectLaunchAngles=new Vector2(20,70);
     [Range(0,1)] public float perfectMinimumCharge=.5f;
+    [Tooltip("Seconds you can keep holding at full charge and still get a perfect. Hold longer and the charge goes stale.")]
+    [Min(0)] public float perfectHoldGrace=.4f;
+    [Tooltip("A perfect needs the charge to start on the same swing you let go on. Holding through a change of swing direction goes stale.")]
+    public bool perfectNeedsSameSwing=true;
     [Tooltip("Gems are worth 1 + streak, up to this extra amount.")]
     [Min(0)] public int maximumStreakBonus=4;
     [Header("Gems on perfect arcs")]
@@ -227,7 +233,8 @@ public sealed class TwinSwingGame : MonoBehaviour
     private readonly Vector3[] arcPoints=new Vector3[48];
     private readonly Vector3[] ringPoints=new Vector3[41];
     private int runSeed;
-    private int halfSwings,lastSwingSign;
+    private int halfSwings,lastSwingSign,chargeStartHalfSwing;
+    private float fullChargeTime;
     private float hangTime;
     private SwingAnchor slippedAnchor;
     // Per-anchor gem arc design: release angle (radians from straight down) and charge.
@@ -416,13 +423,20 @@ public sealed class TwinSwingGame : MonoBehaviour
         float previousAge=spaceHoldAge;
         spaceHoldAge+=Mathf.Max(0,dt);
         float chargingTime=Mathf.Max(0,spaceHoldAge-Mathf.Max(previousAge,chargeHoldDelay));
+        bool starting=pumpCharge<=0 && chargingTime>0;
         pumpCharge=Mathf.MoveTowards(pumpCharge,1f,chargingTime/Mathf.Max(.1f,pumpChargeTime));
+        if(starting) { chargeStartHalfSwing=halfSwings;fullChargeTime=0; }
+        if(pumpCharge>=1) fullChargeTime+=Mathf.Max(0,dt);
+        // Timing matters: sitting on a full charge, or carrying it into the next swing, goes stale.
+        ChargeStale=pumpCharge>0 &&
+            (fullChargeTime>perfectHoldGrace || (perfectNeedsSameSwing && halfSwings!=chargeStartHalfSwing));
     }
 
     private void CancelHeldAction()
     {
         spaceHolding=attachedThisPress=false;
         spaceHoldAge=pumpCharge=0;
+        fullChargeTime=0;ChargeStale=false;
     }
 
     private void OnApplicationFocus(bool focused) { if(!focused) ReleaseSwing(); }
@@ -686,7 +700,7 @@ public sealed class TwinSwingGame : MonoBehaviour
 
     private bool IsPerfect(Vector2 velocity,float charge)
     {
-        if(velocity.x<=0 || charge<perfectMinimumCharge) return false;
+        if(velocity.x<=0 || charge<perfectMinimumCharge || ChargeStale) return false;
         float angle=Mathf.Atan2(velocity.y,velocity.x)*Mathf.Rad2Deg;
         return angle>=perfectLaunchAngles.x && angle<=perfectLaunchAngles.y;
     }
@@ -1090,6 +1104,8 @@ public sealed class TwinSwingGame : MonoBehaviour
             chargeRing.positionCount=count;
             chargeRing.SetPositions(ringPoints);
             Color ring=pumpCharge>=.999f?GemGold:Color.Lerp(Color.white,NodeYellow,pumpCharge);
+            // A stale charge dims to a flickering dull red: let go and try the next swing.
+            if(ChargeStale) ring=new Color(PlayerRed.r*.7f,PlayerRed.g*.7f,PlayerRed.b*.7f,.45f+.35f*Mathf.Abs(Mathf.Sin(Time.time*14)));
             chargeRing.startColor=chargeRing.endColor=ring;
         }
 

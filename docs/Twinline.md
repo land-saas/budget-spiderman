@@ -34,7 +34,7 @@ Don't hang around. Each anchor allows **2 full swings** (or **7 seconds**) befor
 
 ### Perfects and gems
 
-Let go while moving **up and forward** with at least half charge and the arc turns gold: that's a **perfect** launch. Perfects in a row raise your streak, and each gem is worth 1 + streak. A normal launch or a crash resets the streak.
+Let go while moving **up and forward** with at least half charge and the arc turns gold: that's a **perfect** launch. Timing matters: the charge must start on the same swing you let go on, and you can only sit at full charge for about 0.4 s. Hold longer, or carry the charge through a change of swing direction, and the charge ring turns a dull, flickering red. That charge can't be perfect, though it still launches you (tune **Perfect Hold Grace** and **Perfect Needs Same Swing**). Perfects in a row raise your streak, and each gem is worth 1 + streak. A normal launch or a crash resets the streak.
 
 Every anchor's gems are placed before you play, along the path a perfect launch from that anchor would fly. When you grab an anchor, its gems glide once, smoothly, onto that path for your actual rope length, then stay put. Collecting them means matching the timing and charge the path needs; the gold arc shows when you're on it. After a perfect launch, gems within a short distance drift toward you, so a near miss still counts. Past the hand-placed opening, the course uses a new random seed every run, and each anchor's path uses a slightly different launch angle and charge.
 
