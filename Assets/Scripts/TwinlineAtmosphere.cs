@@ -1,8 +1,10 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Presentation only: a dusk sky with a low sun, parallax stars and hills, soft glows
+/// Presentation only: a sky that moves from day through sunset to night and dawn as you
+/// travel, a sun and moon, parallax stars and hills, soft glows
 /// on the player, anchors and gems, a motion trail, and particle bursts for grabs,
 /// launches, gems and crashes. Everything is built at runtime and never touches physics,
 /// so turning "Show Atmosphere" off on the game restores the plain look.
@@ -12,7 +14,20 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
 {
     public TwinSwingGame game;
 
-    [Header("Sky")]
+    [Header("Day and night")]
+    [Tooltip("The sky moves from day to sunset, night and dawn as you travel. Off: a fixed dusk using the Sky colors below.")]
+    public bool dayNightCycle = true;
+    [Tooltip("Metres of travel for one full day.")]
+    [Min(10)] public float cycleDistance = 320f;
+    [Tooltip("Where in the day each run begins: 0 is midday, .38 sunset, .68 midnight, .93 dawn.")]
+    [Range(0, 1)] public float startPhase = .12f;
+    [Tooltip("How quickly the sky catches up with the time of day, including the rewind after a retry.")]
+    [Min(.05f)] public float skyEasing = .8f;
+    /// <summary>Time of day, 0..1 (0 = midday).</summary>
+    public float Phase { get; private set; }
+    /// <summary>0 in full daylight, 1 at night. Read by the soundtrack.</summary>
+    public float Night { get; private set; }
+    [Header("Sky (used when Day and Night is off)")]
     public Color skyTop = new Color(.05f, .04f, .12f);
     public Color skyMiddle = new Color(.17f, .06f, .2f);
     public Color skyHorizon = new Color(.46f, .13f, .17f);
@@ -25,11 +40,46 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
     [Header("Glows")]
     [Range(0, 1)] public float glowStrength = 1f;
     public bool playerTrail = true;
+    [Header("Crash juice")]
+    [Tooltip("Seconds the game freezes on impact.")]
+    [Range(0, .3f)] public float crashHitStop = .09f;
+    [Tooltip("Seconds of slow motion easing back to full speed after the freeze.")]
+    [Range(0, 1)] public float crashSlowMotion = .3f;
+    [Range(0, 1.5f)] public float crashShake = .25f;
+    [Tooltip("How far the camera punches in on impact, as a fraction of its size.")]
+    [Range(0, .2f)] public float crashZoomPunch = .07f;
+    [Range(0, 1)] public float crashFlash = .45f;
+    [Range(0, 1)] public float crashVolume = .45f;
 
     private const float TileWidth = 48f;
     private Material ink;
     private Mesh disc, glow, diamond;
-    private Transform sky, sun;
+    private Transform sky, sun, moon;
+    private Mesh skyMesh;
+    private readonly Color[] skyColors = new Color[6];
+    private MeshRenderer sunHalo, sunCore, moonHalo, moonCore;
+    private Transform[] starLayer, farLayer, nearLayer;
+    private bool phaseStarted;
+
+    /// <summary>One moment of the day: every color the scenery needs.</summary>
+    private struct SkyKey
+    {
+        public float at; public Color top, middle, horizon, far, near, sun; public float sunHeight, stars, moon;
+        public SkyKey(float at, Color top, Color middle, Color horizon, Color far, Color near, Color sun, float sunHeight, float stars, float moon)
+        { this.at = at; this.top = top; this.middle = middle; this.horizon = horizon; this.far = far; this.near = near; this.sun = sun; this.sunHeight = sunHeight; this.stars = stars; this.moon = moon; }
+    }
+
+    private static readonly SkyKey[] Day =
+    {
+        new SkyKey(0f,   new Color(.16f,.38f,.70f), new Color(.40f,.62f,.86f), new Color(.93f,.80f,.62f), new Color(.30f,.42f,.58f), new Color(.15f,.22f,.35f), new Color(1f,.93f,.70f), 3.8f, 0f, 0f),
+        new SkyKey(.22f, new Color(.18f,.32f,.62f), new Color(.55f,.55f,.72f), new Color(1f,.70f,.45f),  new Color(.36f,.32f,.48f), new Color(.18f,.15f,.28f), new Color(1f,.80f,.45f), 1.4f, 0f, 0f),
+        new SkyKey(.38f, new Color(.18f,.11f,.32f), new Color(.62f,.24f,.33f), new Color(1f,.55f,.28f),  new Color(.38f,.13f,.25f), new Color(.17f,.06f,.14f), new Color(1f,.58f,.25f), -1.6f, .15f, 0f),
+        new SkyKey(.50f, new Color(.05f,.04f,.12f), new Color(.17f,.06f,.20f), new Color(.46f,.13f,.17f), new Color(.22f,.07f,.18f), new Color(.10f,.035f,.10f), new Color(1f,.45f,.22f), -4.2f, .6f, .3f),
+        new SkyKey(.68f, new Color(.01f,.01f,.04f), new Color(.03f,.03f,.10f), new Color(.09f,.07f,.18f), new Color(.07f,.06f,.14f), new Color(.025f,.02f,.06f), new Color(1f,.45f,.22f), -6f, 1f, 1f),
+        new SkyKey(.84f, new Color(.03f,.03f,.10f), new Color(.10f,.08f,.22f), new Color(.30f,.16f,.30f), new Color(.12f,.08f,.20f), new Color(.05f,.03f,.09f), new Color(1f,.50f,.40f), -4.4f, .7f, .7f),
+        new SkyKey(.93f, new Color(.12f,.16f,.36f), new Color(.48f,.38f,.58f), new Color(1f,.68f,.55f),  new Color(.32f,.28f,.45f), new Color(.15f,.12f,.24f), new Color(1f,.66f,.48f), -1.0f, .15f, .15f),
+        new SkyKey(1f,   new Color(.16f,.38f,.70f), new Color(.40f,.62f,.86f), new Color(.93f,.80f,.62f), new Color(.30f,.42f,.58f), new Color(.15f,.22f,.35f), new Color(1f,.93f,.70f), 3.8f, 0f, 0f),
+    };
     private readonly List<Transform[]> layers = new List<Transform[]>();
     private readonly List<float> layerParallax = new List<float>();
     private MeshRenderer ceilingBand, floorBand;
@@ -46,6 +96,10 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
     private sealed class Ring { public LineRenderer line; public Vector3 center; public float age = 99, life, radius; public Color color; }
     private readonly List<Ring> rings = new List<Ring>();
     private MaterialPropertyBlock block;
+    private AudioClip crashClip;
+    private MeshRenderer flashQuad;
+    private float baseOrthographicSize, zoomPunch, redFlash;
+    private Coroutine hitStop;
 
     private static readonly Color Red = TwinSwingGame.PlayerRed;
     private static readonly Color Yellow = TwinSwingGame.NodeYellow;
@@ -65,20 +119,27 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
         BuildSky();
         BuildDecorations();
         BuildEffects();
+        BuildCrashJuice();
 
         game.GemCollected += OnGem;
         game.Grabbed += OnGrab;
+        game.Slipped += OnSlip;
         game.Launched += OnLaunch;
         game.Crashed += OnCrash;
         game.RunReset += OnReset;
     }
 
+    private void OnDisable() => Time.timeScale = 1;
+
     private void OnDestroy()
     {
+        Time.timeScale = 1;
+        if (crashClip != null) Destroy(crashClip);
         if (game != null)
         {
             game.GemCollected -= OnGem;
             game.Grabbed -= OnGrab;
+            game.Slipped -= OnSlip;
             game.Launched -= OnLaunch;
             game.Crashed -= OnCrash;
             game.RunReset -= OnReset;
@@ -95,39 +156,103 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = skyTop;
 
-        var skyMesh = new Mesh { name = "Sky gradient" };
+        skyMesh = new Mesh { name = "Sky gradient" };
         skyMesh.vertices = new[] {
             new Vector3(-.5f, -.5f), new Vector3(.5f, -.5f),
             new Vector3(-.5f, -.1f), new Vector3(.5f, -.1f),
             new Vector3(-.5f, .5f), new Vector3(.5f, .5f) };
         skyMesh.colors = new[] { skyHorizon, skyHorizon, skyMiddle, skyMiddle, skyTop, skyTop };
         skyMesh.triangles = new[] { 0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5 };
+        skyMesh.MarkDynamic();
         sky = Renderer("Sky", skyMesh, -100, cam.transform).transform;
         sky.localPosition = new Vector3(0, 0, 15);
 
         sun = new GameObject("Sun").transform;
         sun.SetParent(transform, false);
-        var halo = Renderer("Sun glow", glow, -96, sun); halo.transform.localScale = Vector3.one * 5.5f;
-        Tint(halo, new Color(sunColor.r, sunColor.g * .8f, sunColor.b, .45f));
-        var core = Renderer("Sun", disc, -95, sun); core.transform.localScale = Vector3.one * 1.25f;
-        Tint(core, sunColor);
+        sunHalo = Renderer("Sun glow", glow, -96, sun); sunHalo.transform.localScale = Vector3.one * 5.5f;
+        sunCore = Renderer("Sun", disc, -95, sun); sunCore.transform.localScale = Vector3.one * 1.25f;
 
-        AddLayer("Stars", StarsMesh(), -97, .95f);
-        AddLayer("Far hills", HillsMesh(-3.3f, new[] { 1.0f, .55f, .3f }, new[] { 2, 5, 9 }, farHills, 1), -90, farParallax);
-        AddLayer("Near hills", HillsMesh(-5.0f, new[] { .8f, .4f, .22f }, new[] { 3, 7, 13 }, nearHills, 2), -85, nearParallax);
+        moon = new GameObject("Moon").transform;
+        moon.SetParent(transform, false);
+        moonHalo = Renderer("Moon glow", glow, -96, moon); moonHalo.transform.localScale = Vector3.one * 2.6f;
+        moonCore = Renderer("Moon", disc, -95, moon); moonCore.transform.localScale = Vector3.one * .7f;
+
+        // Hills are baked in light grey and tinted per frame, so they can follow the time of day.
+        var hillShade = new Color(.85f, .85f, .85f);
+        starLayer = AddLayer("Stars", StarsMesh(), -97, .95f);
+        farLayer = AddLayer("Far hills", HillsMesh(-3.3f, new[] { 1.0f, .55f, .3f }, new[] { 2, 5, 9 }, hillShade, 1), -90, farParallax);
+        nearLayer = AddLayer("Near hills", HillsMesh(-5.0f, new[] { .8f, .4f, .22f }, new[] { 3, 7, 13 }, hillShade, 2), -85, nearParallax);
+        ApplySky(SampleDay(startPhase));
 
         ceilingBand = Renderer("Ceiling glow", BandMesh(), 1, transform);
         floorBand = Renderer("Floor glow", BandMesh(), 1, transform);
     }
 
-    private void AddLayer(string name, Mesh mesh, int order, float parallax)
+    private Transform[] AddLayer(string name, Mesh mesh, int order, float parallax)
     {
         var copies = new Transform[3];
         for (int i = 0; i < copies.Length; i++)
             copies[i] = Renderer(name + " " + i, mesh, order, transform).transform;
         layers.Add(copies);
         layerParallax.Add(parallax);
+        return copies;
     }
+
+    // ---------- Day and night ----------
+
+    private SkyKey Fixed() => new SkyKey(0, skyTop, skyMiddle, skyHorizon, farHills, nearHills, sunColor, -1.6f, .6f, 0f);
+
+    private SkyKey SampleDay(float phase)
+    {
+        if (!dayNightCycle) return Fixed();
+        phase = Mathf.Repeat(phase, 1f);
+        int i = 0;
+        while (i < Day.Length - 2 && Day[i + 1].at <= phase) i++;
+        SkyKey a = Day[i], b = Day[i + 1];
+        float k = Mathf.InverseLerp(a.at, b.at, phase);
+        k = k * k * (3 - 2 * k);
+        return new SkyKey(phase,
+            Color.Lerp(a.top, b.top, k), Color.Lerp(a.middle, b.middle, k), Color.Lerp(a.horizon, b.horizon, k),
+            Color.Lerp(a.far, b.far, k), Color.Lerp(a.near, b.near, k), Color.Lerp(a.sun, b.sun, k),
+            Mathf.Lerp(a.sunHeight, b.sunHeight, k), Mathf.Lerp(a.stars, b.stars, k), Mathf.Lerp(a.moon, b.moon, k));
+    }
+
+    private void UpdateDayNight(float dt)
+    {
+        float target = startPhase;
+        if (game.State != TwinSwingGame.Mode.Ready)
+            target += game.DistanceTravelled / Mathf.Max(10, cycleDistance);
+        target = Mathf.Repeat(target, 1f);
+        if (!phaseStarted) { Phase = target; phaseStarted = true; }
+        // Ease along the shortest way round the clock, so a retry rewinds smoothly.
+        float delta = Mathf.Repeat(target - Phase + .5f, 1f) - .5f;
+        Phase = Mathf.Repeat(Phase + delta * (1 - Mathf.Exp(-skyEasing * 4 * dt)), 1f);
+        var key = SampleDay(Phase);
+        Night = Mathf.Clamp01(key.stars);
+        ApplySky(key);
+    }
+
+    private void ApplySky(SkyKey key)
+    {
+        skyColors[0] = skyColors[1] = key.horizon;
+        skyColors[2] = skyColors[3] = key.middle;
+        skyColors[4] = skyColors[5] = key.top;
+        skyMesh.colors = skyColors;
+        game.sharedCamera.backgroundColor = key.top;
+
+        Tint(sunHalo, new Color(key.sun.r, key.sun.g * .85f, key.sun.b, .45f));
+        Tint(sunCore, key.sun);
+        Tint(moonHalo, new Color(.75f, .8f, 1f, .22f * key.moon));
+        Tint(moonCore, new Color(.93f, .94f, 1f, .95f * key.moon));
+        foreach (var star in starLayer) Tint(star.GetComponent<MeshRenderer>(), new Color(1, 1, 1, key.stars));
+        foreach (var hill in farLayer) Tint(hill.GetComponent<MeshRenderer>(), key.far);
+        foreach (var hill in nearLayer) Tint(hill.GetComponent<MeshRenderer>(), key.near);
+        sunHeight = key.sunHeight;
+        moonVisible = key.moon > .01f;
+    }
+
+    private float sunHeight = -1.6f;
+    private bool moonVisible;
 
     private void BuildDecorations()
     {
@@ -206,9 +331,13 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
         float halfHeight = cam.orthographicSize, halfWidth = halfHeight * cam.aspect;
         Vector3 c = cam.transform.position;
         float t = Time.time;
+        UpdateCrashJuice();
 
         sky.localScale = new Vector3(halfWidth * 2 + 2, halfHeight * 2 + 2, 1);
-        sun.position = new Vector3(c.x + halfWidth * .42f, -1.6f, 0);
+        UpdateDayNight(Time.deltaTime);
+        sun.position = new Vector3(c.x + halfWidth * .42f, sunHeight, 0);
+        moon.position = new Vector3(c.x - halfWidth * .38f, 3.9f, 0);
+        moon.gameObject.SetActive(moonVisible);
 
         for (int l = 0; l < layers.Count; l++)
         {
@@ -222,6 +351,7 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
         UpdateBand(floorBand, game.FloorCeilingInnerEdge(false), 1, c.x, halfWidth);
 
         bool flying = game.State == TwinSwingGame.Mode.Flying;
+        UpdateRopeWear(t);
         if (trail != null) trail.emitting = flying || game.State == TwinSwingGame.Mode.Countdown;
 
         // Player: a soft glow that warms to gold as the launch charges.
@@ -236,7 +366,14 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
             var anchor = anchors[i];
             float pulse = 1 + .07f * Mathf.Sin(t * 2.2f + i * 1.7f);
             float scale = .6f; Color color = new Color(Yellow.r, Yellow.g, Yellow.b, .22f);
-            if (anchor == game.ActiveAnchor) { scale = .8f; color = new Color(Gold.r, Gold.g, Gold.b, .4f); }
+            if (anchor == game.ActiveAnchor)
+            {
+                // The held anchor's glow shifts from gold to red as the rope wears out.
+                float wear = game.RopeWear;
+                scale = .8f; color = Color.Lerp(new Color(Gold.r, Gold.g, Gold.b, .4f), new Color(Red.r, Red.g, Red.b, .55f), wear);
+                if (wear > .7f) pulse = 1 + .15f * Mathf.Sin(t * 18);
+            }
+            else if (anchor == game.SlippedAnchor) { scale = .45f; color = new Color(.6f, .6f, .7f, .12f); }
             else if (anchor == game.HighlightedAnchor) { scale = 1.05f; color = new Color(Yellow.r, Yellow.g, Yellow.b, .45f); pulse = 1 + .12f * Mathf.Sin(t * 7); }
             anchorHalos[i].transform.localScale = Vector3.one * scale * pulse;
             Tint(anchorHalos[i], color);
@@ -314,6 +451,25 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
 
     private void OnGrab(Vector3 anchor) => RingAt(anchor, Yellow, .7f, .3f);
 
+    private void OnSlip(Vector3 position)
+    {
+        Burst(position, Red, 10, 2.2f, .08f);
+        RingAt(position, Red, .9f, .35f);
+    }
+
+    /// <summary>The rope fades from yellow to red, thins, and flickers as it wears out.</summary>
+    private void UpdateRopeWear(float t)
+    {
+        if (game.rope == null || !game.Attached) return;
+        float wear = game.RopeWear;
+        Color near = Red, far = Color.Lerp(Yellow, Red, wear);
+        float flicker = wear > .7f ? .55f + .45f * Mathf.Abs(Mathf.Sin(t * 16)) : 1f;
+        near.a = far.a = flicker;
+        game.rope.colorGradient = Gradient2(near, far);
+        game.rope.startWidth = .06f * (1 - .45f * wear);
+        game.rope.endWidth = .035f * (1 - .45f * wear);
+    }
+
     private void OnLaunch(Vector3 position, Vector2 velocity, bool perfect)
     {
         Vector2 back = -velocity.normalized;
@@ -327,13 +483,112 @@ public sealed class TwinlineAtmosphere : MonoBehaviour
 
     private void OnCrash(Vector3 position)
     {
-        Burst(position, Red, 26, 5f, .13f);
-        Burst(position, Gold, 10, 3f, .08f);
-        RingAt(position, Red, 2.2f, .55f);
+        Burst(position, Red, 44, 7f, .16f);
+        Burst(position, Gold, 16, 4.5f, .1f);
+        Burst(position, Color.white, 10, 3f, .07f);
+        RingAt(position, Color.white, 1.2f, .25f);
+        RingAt(position, Red, 2.8f, .6f);
+        game.AddShake(crashShake);
+        zoomPunch = 1;
+        redFlash = 1;
+        if (hitStop != null) StopCoroutine(hitStop);
+        hitStop = StartCoroutine(HitStop());
+    }
+
+    /// <summary>A short freeze on impact, then slow motion easing back to full speed.</summary>
+    private IEnumerator HitStop()
+    {
+        Time.timeScale = .02f;
+        yield return new WaitForSecondsRealtime(crashHitStop);
+        for (float k = 0; k < 1; k += Time.unscaledDeltaTime / Mathf.Max(.01f, crashSlowMotion))
+        {
+            Time.timeScale = Mathf.Lerp(.2f, 1f, k * k);
+            yield return null;
+        }
+        Time.timeScale = 1;
+        hitStop = null;
+    }
+
+    private void BuildCrashJuice()
+    {
+        baseOrthographicSize = game.sharedCamera.orthographicSize;
+        // Swap in a crash sound from the same family as the gem and rope sounds, tuned to
+        // the soundtrack's key. The game plays it through its own sound effect source.
+        crashClip = CrashClip();
+        game.crashSound = crashClip;
+        game.crashVolume = crashVolume;
+
+        var quad = new Mesh { name = "Flash quad" };
+        quad.vertices = new[] { new Vector3(-.5f, -.5f), new Vector3(.5f, -.5f), new Vector3(-.5f, .5f), new Vector3(.5f, .5f) };
+        quad.colors = new[] { Color.white, Color.white, Color.white, Color.white };
+        quad.triangles = new[] { 0, 2, 1, 1, 2, 3 };
+        flashQuad = Renderer("Crash flash", quad, 200, game.sharedCamera.transform);
+        flashQuad.transform.localPosition = new Vector3(0, 0, 1);
+        flashQuad.enabled = false;
+    }
+
+    private void UpdateCrashJuice()
+    {
+        float dt = Time.unscaledDeltaTime;
+        zoomPunch = Mathf.MoveTowards(zoomPunch, 0, dt * 2.5f);
+        float ease = zoomPunch * zoomPunch * (3 - 2 * zoomPunch);
+        game.sharedCamera.orthographicSize = baseOrthographicSize * (1 - crashZoomPunch * ease);
+
+        redFlash = Mathf.MoveTowards(redFlash, 0, dt * 2.8f);
+        flashQuad.enabled = redFlash > 0;
+        if (flashQuad.enabled)
+        {
+            var cam = game.sharedCamera;
+            flashQuad.transform.localScale = new Vector3(cam.orthographicSize * cam.aspect * 2 + 2, cam.orthographicSize * 2 + 2, 1);
+            Tint(flashQuad, new Color(Red.r, Red.g * .6f, Red.b * .6f, crashFlash * redFlash * redFlash));
+        }
+    }
+
+    /// <summary>
+    /// A soft, musical crash in the same style as the other sound effects (smooth sine
+    /// sweeps with a rounded envelope): three notes falling through A minor, E to C to A,
+    /// over the game's original low "thud" sweep, with a short echo like the soundtrack's.
+    /// </summary>
+    private static AudioClip CrashClip()
+    {
+        const int rate = 44100;
+        const float length = 1.05f;
+        var samples = new float[(int)(rate * length)];
+        // start, duration, from Hz, to Hz, gain
+        var tones = new[]
+        {
+            new[] { 0f,   .30f, 150f, 42f,  1.0f },  // the original crash thud
+            new[] { 0f,   .16f, 659f, 523f, .55f },  // E5 sliding to C5
+            new[] { .09f, .18f, 523f, 440f, .55f },  // C5 to A4
+            new[] { .19f, .40f, 330f, 220f, .7f },   // E4 settling on A3
+        };
+        foreach (var tone in tones)
+        {
+            int first = (int)(tone[0] * rate), count = (int)(tone[1] * rate);
+            double phase = 0;
+            for (int n = 0; n < count && first + n < samples.Length; n++)
+            {
+                float u = n / (float)count;
+                phase += Mathf.Lerp(tone[2], tone[3], u) * 2 * Mathf.PI / rate;
+                samples[first + n] += Mathf.Sin((float)phase) * Mathf.Sin(u * Mathf.PI) * Mathf.Exp(-u * 3) * tone[4];
+            }
+        }
+        // A short, quiet echo so it sits in the same space as the music.
+        int delay = (int)(.17f * rate);
+        for (int n = samples.Length - 1; n >= delay; n--) samples[n] += samples[n - delay] * .28f;
+        float peak = 0;
+        foreach (float v in samples) peak = Mathf.Max(peak, Mathf.Abs(v));
+        if (peak > 0) for (int n = 0; n < samples.Length; n++) samples[n] *= .5f / peak;
+        var clip = AudioClip.Create("Crash (musical)", samples.Length, 1, rate, false);
+        clip.SetData(samples, 0);
+        return clip;
     }
 
     private void OnReset()
     {
+        if (hitStop != null) { StopCoroutine(hitStop); hitStop = null; }
+        Time.timeScale = 1;
+        zoomPunch = redFlash = 0;
         if (trail != null) trail.Clear();
         foreach (var spark in sparks) { spark.age = 99; spark.renderer.enabled = false; }
         foreach (var ring in rings) { ring.age = 99; ring.line.enabled = false; }

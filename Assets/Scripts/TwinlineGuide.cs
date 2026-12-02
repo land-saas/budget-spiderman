@@ -13,6 +13,14 @@ public sealed class TwinlineGuide : MonoBehaviour
     public TwinSwingGame game;
     [Tooltip("Prompts stop once the player has grabbed and launched this many times.")]
     [Min(0)] public int promptRepetitions = 3;
+    [Tooltip("Shows the short tips at the bottom of the screen during a run (\"TAP SPACE to grab...\").")]
+    public bool showPrompts = false;
+    [Tooltip("Shows the how-to-play panel on the start screen. It can always be opened with H between runs.")]
+    public bool showHowToPlayOnStart = false;
+    [Tooltip("Shows a tip about what went wrong after a crash.")]
+    public bool showCrashTips = false;
+    [Tooltip("Shows \"ROPE SLIPPED\" when you hang on one anchor too long.")]
+    public bool showSlipMessage = false;
     public KeyCode helpKey = KeyCode.H;
 
     private const string HowToPlay =
@@ -27,7 +35,8 @@ public sealed class TwinlineGuide : MonoBehaviour
         "     when you grab, they settle onto your swing.\n" +
         "     Line the gold arc up with them and let go.\n" +
         "     Perfects in a row make every gem worth more.\n\n" +
-        "Stay between the <color=#FF4738>red lines</color>.";
+        "Don't hang around: after <b>2 swings</b> the rope turns red and slips.\n" +
+        "Stay between the <color=#FF4738>red lines</color>.   <color=#B9A9C9>M · music on/off</color>";
 
     private static readonly Color PanelColor = new Color(.07f, .04f, .12f, .9f);
     private static readonly Color PillColor = new Color(.07f, .04f, .12f, .72f);
@@ -141,21 +150,28 @@ public sealed class TwinlineGuide : MonoBehaviour
         if (Input.GetKeyDown(helpKey) && betweenRuns) helpOpen = !helpOpen;
         if (!betweenRuns) helpOpen = false;
 
-        panel.SetActive(state == TwinSwingGame.Mode.Ready || helpOpen);
+        panel.SetActive((showHowToPlayOnStart && state == TwinSwingGame.Mode.Ready) || helpOpen);
 
         statsText.text = state == TwinSwingGame.Mode.Ready ? "" :
             string.Format(CultureInfo.InvariantCulture, "GEMS <color=#FFAD14>{0}</color>    STREAK <color=#FFAD14>×{1}</color>", game.Score, game.GemValue);
         FitPill(statsPill, statsText);
 
-        promptText.text = Prompt(state);
+        promptText.text = showPrompts ? Prompt(state) : "";
         FitPill(promptPill, promptText);
 
         float popup = game.PerfectPopup;
         popupText.text = popup > 0 ? (game.Streak > 1 ? $"PERFECT ×{game.Streak}" : "PERFECT!") : "";
         popupText.color = new Color(1f, .68f, .08f, Mathf.Clamp01(popup * 1.5f));
         popupText.rectTransform.localScale = Vector3.one * (1f + .25f * popup * popup);
+        if (showSlipMessage && game.SlipPopup > 0)
+        {
+            float slip = game.SlipPopup;
+            popupText.text = "ROPE SLIPPED";
+            popupText.color = new Color(1f, .28f, .22f, Mathf.Clamp01(slip * 1.5f));
+            popupText.rectTransform.localScale = Vector3.one * (1f + .15f * slip * slip);
+        }
 
-        tipText.text = state == TwinSwingGame.Mode.Crashed && !helpOpen ? CrashTip() + "\n<size=21><color=#B9A9C9>H · how to play</color></size>" : "";
+        tipText.text = showCrashTips && state == TwinSwingGame.Mode.Crashed && !helpOpen ? CrashTip() + "\n<size=21><color=#B9A9C9>H · how to play</color></size>" : "";
         tipPill.gameObject.SetActive(tipText.text.Length > 0);
         if (tipPill.gameObject.activeSelf)
             tipPill.sizeDelta = new Vector2(Mathf.Min(1100, tipText.preferredWidth + 70), tipText.preferredHeight + 40);
