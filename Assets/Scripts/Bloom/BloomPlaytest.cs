@@ -1008,18 +1008,18 @@ namespace Bloom
         {
             game.StartRun(seed);
             var combat = game.Combat;
-            int threatOneLimit = combat.ActiveEnemyLimitForTest;
+            int threatOneLimit = combat.ActiveEnemyLimit;
             float threatOneInterval = combat.NextSpawnIntervalForTest;
             DefeatRisersForExperience(7);
             Check(combat.Threat == 1, "Seven kills leave Crosswind at the starting threat");
             DefeatRisersForExperience(1);
-            int threatTwoLimit = combat.ActiveEnemyLimitForTest;
+            int threatTwoLimit = combat.ActiveEnemyLimit;
             float threatTwoInterval = combat.NextSpawnIntervalForTest;
             Check(combat.Kills == 8 && combat.Level == 1 && combat.Threat == 2,
                 "Eight kills advance threat independently of XP level");
             yield return Capture("Bloom-threat-two.png");
             DefeatRisersForExperience(8);
-            int threatThreeLimit = combat.ActiveEnemyLimitForTest;
+            int threatThreeLimit = combat.ActiveEnemyLimit;
             float threatThreeInterval = combat.NextSpawnIntervalForTest;
             // Divide out the base threat interval to isolate the additional per-tier multiplier.
             float normalizedOne = threatOneInterval / (3.23f - .24f);
@@ -1034,17 +1034,18 @@ namespace Bloom
                 "An XP level-up between kill milestones leaves threat at its current tier");
 
             DefeatRisersForExperience(24 - combat.Kills);
-            Check(combat.Threat == 4 && combat.ActiveEnemyLimitForTest == 22,
-                "Crosswind can reach its larger twenty-two-enemy cap by the fourth threat tier");
+            Check(combat.Threat == 4 && combat.ActiveEnemyLimit == 22,
+                "Crosswind can field 22 enemies at threat four");
             DefeatRisersForExperience(56 - combat.Kills);
-            Check(combat.Threat == 8 && combat.ActiveEnemyLimitForTest == 22 && Mathf.Abs(combat.NextSpawnIntervalForTest - .55f) < .001f,
-                "High-threat waves respect the active-enemy cap and minimum spawn interval");
+            Check(combat.Threat == 8 && combat.ActiveEnemyLimit == 42 && Mathf.Approximately(combat.NextSpawnIntervalForTest, .55f),
+                "Threat eight can field 42 enemies with a .55 second spawn interval");
             DefeatRisersForExperience(7);
             Check(combat.Threat == 8 && Mathf.Approximately(combat.ThreatProgress, .875f),
                 "The threat meter keeps filling past the former tier ceiling");
             DefeatRisersForExperience(17);
-            Check(combat.Kills == 80 && combat.Threat == 11 && combat.ThreatProgress == 0f,
-                "Threat keeps advancing every eight kills and resets the meter at each new tier");
+            Check(combat.Kills == 80 && combat.Threat == 11 && combat.ThreatProgress == 0f &&
+                combat.ActiveEnemyLimit == 57 && combat.NextSpawnIntervalForTest < .55f,
+                "Threat eleven resets the meter, fields 57 enemies and spawns faster than threat eight");
 
             game.StartRun(seed);
             var arena = game.Arena;
@@ -1065,8 +1066,23 @@ namespace Bloom
                 third.Interval < first.Interval,
                 "Actual offscreen spawns arrive faster at higher threat, matching the scheduled intervals");
             Check(!first.EliteFirst && third.EliteFirst, "The first wave at threat three guarantees an elite");
-            Check(combat.Threat == 65 && late.EliteFirst && Mathf.Abs(late.Interval - .55f) < .05f,
-                "Threat 65 continues spawning enemies offscreen at the minimum interval");
+            Check(combat.Threat == 65 && late.EliteFirst && Mathf.Abs(late.Interval - .25f) < .05f,
+                "Threat 65 continues spawning enemies offscreen at a quarter-second interval");
+
+            Vector2 center = game.View.transform.position;
+            var halfView = new Vector2(game.View.orthographicSize * game.View.aspect, game.View.orthographicSize);
+            var cameraBounds = new Rect(center - halfView, 2f * halfView);
+            int peak = combat.EnemyCount;
+            for (int i = 0; i < Mathf.CeilToInt(75f / Tick) && peak < combat.ActiveEnemyLimit; i++)
+            {
+                // Keep the player stationary and alive so the normal spawn loop can fill the budget.
+                combat.Step(Tick, cameraBounds, melee: null);
+                player.Restore(player.MaxHealth);
+                peak = Mathf.Max(peak, combat.EnemyCount);
+            }
+            Check(peak == 96, $"Threat 65 fills the larger wave with {peak} simultaneous enemies");
+            combat.Render();
+            yield return Capture("Bloom-threat-65-crowd.png", playerZoom: 8f);
         }
 
         private (float Interval, bool EliteFirst) MeasureFirstWaveInterval(int seed, int kills)
@@ -2711,7 +2727,7 @@ namespace Bloom
             game.SetTestThreat(int.MaxValue);
             Check(spawned && combat.Threat == int.MaxValue && combat.TestThreatOverride == int.MaxValue &&
                 Mathf.Approximately(combat.TestEnemyRadius(0), baseRadius * 1.7f) &&
-                combat.ActiveEnemyLimitForTest == 22 && Mathf.Approximately(combat.NextSpawnIntervalForTest, .55f),
+                combat.ActiveEnemyLimit == 96 && Mathf.Approximately(combat.NextSpawnIntervalForTest, .25f),
                 "An extreme editor threat leaves enemy size, crowd size and spawn interval usable");
             game.SetTestThreat(8);
             game.ClearTestTargets();

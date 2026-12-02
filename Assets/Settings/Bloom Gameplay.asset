@@ -70,6 +70,9 @@ MonoBehaviour:
     townSpawnIntervalMultiplier: 0.78
     townExtraEnemies: 8
     townWaveGrowthPerThreat: 1.2
+    townEnemiesPerLateTier: 5
+    townMaximumActiveEnemies: 96
+    townLateSpawnInterval: 0.25
     enemySizePerThreat: 0.05
     enemyAttackRatePerThreat: 0.1
     droneHealth: 2

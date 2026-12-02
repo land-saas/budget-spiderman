@@ -147,6 +147,7 @@ internal sealed class BloomTestTools : EditorWindow
 
         bool waves = EditorGUILayout.Toggle("Normal enemy waves", combat.TestWavesEnabled);
         if (waves != combat.TestWavesEnabled) game.SetTestWaves(waves);
+        EditorGUILayout.LabelField("Active enemies", $"{combat.EnemyCount} / {combat.ActiveEnemyLimit}");
         target = (BloomTestTarget)EditorGUILayout.EnumPopup("Enemy", target);
         using (new EditorGUILayout.HorizontalScope())
         {

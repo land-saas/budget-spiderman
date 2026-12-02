@@ -164,9 +164,16 @@ namespace Bloom
             [SerializeField, Range(4, 40), Tooltip("Enemy kills required for each new threat tier.")]
             private int killsPerThreat = 8;
             [SerializeField, Range(.25f, 2f)] private float townSpawnIntervalMultiplier = .78f;
-            [SerializeField, Range(0, 12)] private int townExtraEnemies = 8;
+            [SerializeField, Range(0, 12), Tooltip("Extra slots above Maximum Enemies during the first four town threat tiers.")]
+            private int townExtraEnemies = 8;
             [FormerlySerializedAs("townWaveGrowthPerLevel"), SerializeField, Range(1f, 1.65f)]
             private float townWaveGrowthPerThreat = 1.20f;
+            [SerializeField, Range(1, 12), Tooltip("Additional enemy slots per threat tier after tier 4.")]
+            private int townEnemiesPerLateTier = 5;
+            [SerializeField, Range(24, 160), Tooltip("Maximum number of enemies Crosswind can simulate at once.")]
+            private int townMaximumActiveEnemies = 96;
+            [SerializeField, Range(.2f, .55f), Tooltip("Fastest interval between town spawns, reached at threat 26.")]
+            private float townLateSpawnInterval = .25f;
             [SerializeField, Range(0f, .10f)] private float enemySizePerThreat = .05f;
             [SerializeField, Range(0f, .25f)] private float enemyAttackRatePerThreat = .10f;
 
@@ -253,7 +260,17 @@ namespace Bloom
             }
             internal int KillsPerThreat => Mathf.Clamp(killsPerThreat, 4, 40);
             internal float TownSpawnIntervalMultiplier => Bounded(townSpawnIntervalMultiplier, .25f, 2f);
-            internal int TownMaximumEnemies => Mathf.Min(24, MaximumEnemies + Mathf.Clamp(townExtraEnemies, 0, 12));
+            internal float TownEnemyBudget(int threat)
+            {
+                int openingSlots = Mathf.Min(24, MaximumEnemies + Mathf.Clamp(townExtraEnemies, 0, 12));
+                float lateTiers = Mathf.Max(0, threat - 4);
+                float slots = openingSlots + lateTiers * Mathf.Clamp(townEnemiesPerLateTier, 1, 12);
+                return Mathf.Min(slots, Mathf.Clamp(townMaximumActiveEnemies, 24, 160));
+            }
+
+            internal float TownMinimumSpawnInterval(int threat) =>
+                Mathf.Lerp(.55f, Bounded(townLateSpawnInterval, .2f, .55f), (threat - 8) / 18f);
+
             internal float TownWaveGrowthPerThreat => Bounded(townWaveGrowthPerThreat, 1f, 1.65f);
             // Keep street collisions and attack timings usable in long runs.
             internal float EnemySizeFactor(int threat) => Mathf.Min(1.7f, 1f + (threat - 1) * Bounded(enemySizePerThreat, 0f, .10f));

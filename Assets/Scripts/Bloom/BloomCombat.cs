@@ -642,7 +642,6 @@ namespace Bloom
         internal bool SuppressAutomaticAttacksForTest { get; set; }
         internal Vector2? RangedProjectileOriginForTest => rangedProjectileTime > 0f ? rangedVisualMuzzle : null;
         internal Vector2? ShotgunPelletOriginForTest => rangedWeapon == BloomItem.Shotgun ? RangedProjectileOriginForTest : null;
-        internal int ActiveEnemyLimitForTest => ActiveEnemyLimit;
         internal float NextSpawnIntervalForTest => NextSpawnInterval;
 
         internal void AddTestRiser(Vector2 position, bool elite = false)
@@ -837,8 +836,8 @@ namespace Bloom
 
         private float TownWaveGrowth => Mathf.Pow(Tuning.TownWaveGrowthPerThreat, Threat - 1);
 
-        private int ActiveEnemyLimit => stop == BloomStopKind.Town
-            ? Mathf.FloorToInt(Mathf.Min(Tuning.TownMaximumEnemies, (6f + Threat * 2f) * TownWaveGrowth))
+        internal int ActiveEnemyLimit => stop == BloomStopKind.Town
+            ? Mathf.FloorToInt(Mathf.Min(Tuning.TownEnemyBudget(Threat), (6f + Threat * 2f) * TownWaveGrowth))
             : Mathf.FloorToInt(Mathf.Min(Tuning.MaximumEnemies, boss != null ? 4f : 4f + Threat * 2f));
 
         private float NextSpawnInterval
@@ -848,7 +847,8 @@ namespace Bloom
                 float interval = (boss != null ? rules.Interval : Mathf.Max(1.12f, rules.Interval - Threat * .24f))
                     * Tuning.SpawnIntervalMultiplier;
                 if (stop == BloomStopKind.Town)
-                    interval = Mathf.Max(.55f, interval * Tuning.TownSpawnIntervalMultiplier / TownWaveGrowth);
+                    interval = Mathf.Max(Tuning.TownMinimumSpawnInterval(Threat),
+                        interval * Tuning.TownSpawnIntervalMultiplier / TownWaveGrowth);
                 return StopCleared ? interval * 1.28f : interval;
             }
         }
