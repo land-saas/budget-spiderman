@@ -55,15 +55,17 @@ Find the Shotgun in a chest farther into town. It uses two hands and two backpac
 
 ## Edit the Unity project
 
-Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity Hub with **6000.6.9f1**. In Unity, choose **Bloom → Open Game Scene**.
+Open the folder containing `Assets`, `Packages`, and `ProjectSettings` in Unity Hub with **6000.6.9f1**. In Unity, choose **Bloom → Open Game Scene**, then expand **Bloom → Crosswind** in the Hierarchy. The pixel map appears in Scene view before Play Mode.
 
-- **Bloom → Edit Town Layout** opens Crosswind’s layout asset and Scene view tools. Drag its handles to edit roads, the lake, authored houses, spawn, transport, and candidate chest sites. Press **Cmd/Ctrl+Z** to undo scene handle edits.
-- **Bloom → Edit Gameplay Settings** opens the balance asset. **Combat** contains XP, threat, wave, and drone settings. **Supply** contains the chest cap and gear odds. **Fuel** contains the extraction quota and enemy drop chance. **Backpack** contains the starting grid, bag patch footprint and limits, module footprints, and rank and link bonuses.
-- **Bloom → Edit Theme** opens the visual asset. Set the menu and HUD fonts, camera color, interface colors, and **Backpack Palette**. Expand a named slot such as **Player**, **Riser**, **Grip**, or **Closed Case** to edit its primitive or assign a visual prefab. Use **Prefab Scale** to fit the art.
+- Select a road point, house, chest site, **Player Spawn**, or **Transport** in the Hierarchy or Scene view. Use Unity’s **Move**, **Rotate**, and **Scale** tools. For houses, change X and Y scale for the footprint and Z rotation for the angle. Use **Cmd/Ctrl+S** to save the scene and **Cmd/Ctrl+Z** to undo an edit.
+- **Bloom → Edit Town Layout** selects and frames Crosswind. **Bloom → Bake Generated Houses** turns the current preview’s procedural houses into editable scene objects. This freezes the house layout while chest placement and loot still use the run’s seed.
+- **Bloom → Edit Gameplay Settings** opens XP, threat, supply, fuel, and backpack tuning. **Bloom → Edit Theme** opens the fonts, colors, sprites, and visual prefabs. **Bloom → Edit Town Asset** opens the reusable town asset editor.
 
-The full outline of every house in Crosswind is grappleable. Suggested aim points are visible in the town editor. For hand-placed houses, disable **Generate Frontages**, or bake the currently previewed houses before adjusting them. The layout window can also bake guides as extra point anchors. Use **Assign to Game** for a new layout, then save the layout asset and the scene before entering Play mode.
+The full outline of every house in Crosswind is grappleable. Scene edits are loaded when Play Mode starts. To test the same layout as the preview, select **Bloom** and enable **Start At Town In Editor**. The **Editor Run Seed** matches the preview. Run **Bloom → Validate Town Layout** after moving boundaries, cases, or hooks.
 
-To iterate on a repeatable layout, select the **Bloom** object in the scene and enable **Start At Town In Editor**. Use the same run seed in the town editor. Run **Bloom → Validate Town Layout** after moving boundaries, cases, or hooks.
+For a scene based on another town asset, assign that asset to the **Bloom Game** component before using **Bloom → Set Up Scene Layout**.
+
+In the Project window, **Scenes** contains the playable scene, **Settings** contains the gameplay, theme, and world assets, and **Prefabs/Enemies** contains reusable enemy objects. **Art** groups character, world, item, and UI assets. Item art separates weapons, gear, containers, and effects. Runtime shaders live in **Resources/Shaders** and shipped credits are in **StreamingAssets**.
 
 For gameplay testing, open **Bloom → Test Tools** in Unity, enter Play Mode, and click **Start Test Run**. The editor window equips any weapon, sets threat, controls natural waves, spawns targets, and supplies health, gear, fuel, XP, and airdrops. Test runs use Crosswind and leave regular unlocks untouched. The window and its controls are excluded from player builds.
 

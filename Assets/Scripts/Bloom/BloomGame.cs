@@ -25,7 +25,7 @@ namespace Bloom
         [Header("Project Assets")]
         [SerializeField, Tooltip("Edit the theme asset to change colors and visual prefabs.")]
         private BloomTheme theme;
-        [SerializeField, Tooltip("Crosswind's roads, houses, hooks, and placements. Use Bloom > Edit Town Layout for scene handles.")]
+        [SerializeField, Tooltip("Fallback Crosswind layout used when scene authoring is disabled.")]
         private BloomTownDefinition townDefinition;
         [SerializeField, Tooltip("Movement, combat, fuel, and encounter tuning for the trip.")]
         private BloomGameplaySettings gameplaySettings;
@@ -37,6 +37,7 @@ namespace Bloom
         private int editorRunSeed = 28417;
 
         private bool ownsTheme;
+        private BloomTownDefinition sceneTownDefinition;
         private Camera view;
         private BloomPaint paint;
         private BloomAudio sound;
@@ -57,6 +58,9 @@ namespace Bloom
         private readonly System.Random seeds = new System.Random();
 
         internal BloomTheme Theme { get; private set; }
+        internal BloomTownDefinition TownAsset => townDefinition;
+        internal int EditorRunSeed => editorRunSeed;
+        internal BloomTownScene SceneTown => GetComponentInChildren<BloomTownScene>(true);
         internal BloomArena Arena { get; private set; }
         internal BloomPlayer Player { get; private set; }
         internal BloomCombat Combat { get; private set; }
@@ -144,7 +148,10 @@ namespace Bloom
             view.farClipPlane = 50f;
 
             paint = new BloomPaint(transform, Theme);
-            Arena = new BloomArena(paint, townDefinition);
+            BloomTownScene sceneTown = SceneTown;
+            if (sceneTown != null && sceneTown.isActiveAndEnabled)
+                sceneTownDefinition = sceneTown.Capture(townDefinition, transform);
+            Arena = new BloomArena(paint, sceneTownDefinition != null ? sceneTownDefinition : townDefinition);
             Player = new BloomPlayer(paint, gameplaySettings);
             Combat = new BloomCombat(paint, Arena, Player, gameplaySettings);
             Fuel = new BloomFuel(paint, Arena, Player, Combat, gameplaySettings);
@@ -862,6 +869,7 @@ namespace Bloom
             if (sound != null) sound.Dispose();
             if (ui != null) ui.Dispose();
             if (ownsTheme && Theme != null) Destroy(Theme);
+            if (sceneTownDefinition != null) Destroy(sceneTownDefinition);
         }
     }
 }

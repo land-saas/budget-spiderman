@@ -19,6 +19,14 @@ namespace Bloom
             artwork.Build(plane, street);
         }
 
+#if UNITY_EDITOR
+        internal static Texture2D MakePreviewTexture(BloomStreetLayout street)
+        {
+            var raster = new StreetRaster(street);
+            return MakeTexture("Crosswind scene preview", raster.Width, raster.Height, raster.Render());
+        }
+#endif
+
         private void Build(Transform plane, BloomStreetLayout street)
         {
             layout = street;

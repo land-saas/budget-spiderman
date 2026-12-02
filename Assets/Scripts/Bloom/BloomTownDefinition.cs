@@ -6,7 +6,7 @@ namespace Bloom
     [CreateAssetMenu(menuName = "Bloom/Town Definition", fileName = "Crosswind")]
     public sealed class BloomTownDefinition : ScriptableObject
     {
-        public const string AssetPath = "Assets/Crosswind.asset";
+        public const string AssetPath = "Assets/Settings/World/Crosswind.asset";
 
         [Serializable]
         public struct Road

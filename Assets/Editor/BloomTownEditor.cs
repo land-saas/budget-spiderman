@@ -3,11 +3,11 @@ using Bloom;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 internal sealed class BloomTownEditor : EditorWindow
 {
-    private const string GameScene = "Assets/Scenes/Bloom.unity";
     private const int InitialRunSeed = 28417;
 
     private enum Group { Roads, Water, Hillside, Buildings, Hooks, Spawn, Exit, Cases = 8, Landmarks }
@@ -33,6 +33,20 @@ internal sealed class BloomTownEditor : EditorWindow
 
     [MenuItem("Bloom/Edit Town Layout")]
     private static void Open()
+    {
+        var game = SceneGame();
+        var layout = game == null ? null : game.SceneTown;
+        if (layout != null && layout.isActiveAndEnabled)
+        {
+            Selection.activeGameObject = layout.gameObject;
+            BloomTownSceneEditor.FrameTown(game);
+            return;
+        }
+        OpenAssetEditor();
+    }
+
+    [MenuItem("Bloom/Edit Town Asset")]
+    private static void OpenAssetEditor()
     {
         var window = GetWindow<BloomTownEditor>("Bloom Town");
         if (Selection.activeObject is BloomTownDefinition selected)
@@ -97,6 +111,9 @@ internal sealed class BloomTownEditor : EditorWindow
         if (town == null) return;
         EditorGUILayout.SelectableLabel(AssetDatabase.GetAssetPath(town), EditorStyles.miniLabel, GUILayout.Height(15f));
         BloomGame sceneGame = SceneGame();
+        if (sceneGame != null && sceneGame.SceneTown is { isActiveAndEnabled: true })
+            EditorGUILayout.HelpBox("The scene is using the Crosswind hierarchy. Assign an asset to switch to asset authoring.",
+                MessageType.Info);
         using (new EditorGUILayout.HorizontalScope())
         {
             if (GUILayout.Button("Frame Town")) FrameTown();
@@ -115,7 +132,7 @@ internal sealed class BloomTownEditor : EditorWindow
             {
                 if (GUILayout.Button("Select Game Component"))
                     Selection.activeGameObject = sceneGame.gameObject;
-                if (GUILayout.Button("Assign to Game"))
+                if (GUILayout.Button("Assign as Layout"))
                     AssignToGame(sceneGame);
             }
         }
@@ -360,6 +377,8 @@ internal sealed class BloomTownEditor : EditorWindow
     {
         if (town == null || EditorApplication.isPlayingOrWillChangePlaymode)
             return;
+        var game = SceneGame();
+        if (game != null && game.SceneTown is { isActiveAndEnabled: true }) return;
 
         RefreshPreview();
         using (new Handles.DrawingScope(SceneMatrix()))
@@ -546,18 +565,7 @@ internal sealed class BloomTownEditor : EditorWindow
         if (preview == null) return;
         var roofs = new BloomTownDefinition.Building[preview.Buildings.Length];
         for (int i = 0; i < roofs.Length; i++)
-        {
-            var building = preview.Buildings[i];
-            Vector2 along = building.Outline[3] - building.Outline[0];
-            Vector2 across = building.Outline[1] - building.Outline[0];
-            roofs[i] = new BloomTownDefinition.Building
-            {
-                Center = (building.Outline[0] + building.Outline[2]) * .5f,
-                Size = new Vector2(along.magnitude, across.magnitude),
-                Rotation = Mathf.Atan2(along.y, along.x) * Mathf.Rad2Deg,
-                Style = building.Style
-            };
-        }
+            roofs[i] = BloomTownSceneSetup.ReadHouse(preview.Buildings[i]);
         Undo.RecordObject(town, "Bake Town Roofs");
         town.Buildings = roofs;
         town.GenerateFrontages = false;
@@ -630,13 +638,23 @@ internal sealed class BloomTownEditor : EditorWindow
     {
         var data = new SerializedObject(game);
         var property = data.FindProperty("townDefinition");
-        if (property == null || property.objectReferenceValue == town) return;
+        if (property == null) return;
 
         Undo.SetCurrentGroupName("Assign Bloom Town Layout");
         property.objectReferenceValue = town;
-        if (!data.ApplyModifiedProperties()) return;
+        bool changed = data.ApplyModifiedProperties();
+        var sceneLayout = game.SceneTown;
+        if (sceneLayout != null && sceneLayout.enabled)
+        {
+            Undo.RecordObject(sceneLayout, "Switch to Bloom Town Asset");
+            sceneLayout.enabled = false;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(sceneLayout);
+            changed = true;
+        }
+        if (!changed) return;
 
         EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
+        InvalidatePreview();
         ShowNotification(new GUIContent("Layout assigned. Save the Bloom scene to keep it."));
     }
 
@@ -672,8 +690,9 @@ internal sealed class BloomTownEditor : EditorWindow
 
     private static BloomGame SceneGame()
     {
+        Scene active = SceneManager.GetActiveScene();
         foreach (var game in Object.FindObjectsByType<BloomGame>(FindObjectsInactive.Include))
-            if (game.gameObject.scene.path == GameScene)
+            if (game.gameObject.scene == active)
                 return game;
         return null;
     }

@@ -74,13 +74,13 @@ namespace Bloom
         {
             Theme = theme;
             Root = Group(root, "Bloom World");
-            var shader = Resources.Load<Shader>("FlatInk");
+            var shader = Resources.Load<Shader>("Shaders/FlatInk");
             if (shader == null) throw new InvalidOperationException("Bloom requires the FlatInk shader.");
             flat = new Material(shader) { name = "Bloom Geometry", hideFlags = HideFlags.HideAndDontSave };
-            var primitiveShader = Resources.Load<Shader>("BloomPrimitive");
+            var primitiveShader = Resources.Load<Shader>("Shaders/BloomPrimitive");
             if (primitiveShader == null) throw new InvalidOperationException("Bloom requires the primitive shader.");
             primitiveFlat = new Material(primitiveShader) { name = "Bloom Primitive", hideFlags = HideFlags.HideAndDontSave };
-            var chestShader = Resources.Load<Shader>("BloomChestOutline");
+            var chestShader = Resources.Load<Shader>("Shaders/BloomChestOutline");
             if (chestShader != null && chestShader.isSupported)
                 chestOutline = new Material(chestShader) { name = "Bloom Chest Outline", hideFlags = HideFlags.HideAndDontSave };
             line = Polygon("Line", new[] { new Vector2(-.5f, -.5f), new Vector2(.5f, -.5f),

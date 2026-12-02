@@ -11,8 +11,8 @@ using UnityEngine.SceneManagement;
 public static class BloomRelease
 {
     internal const string ScenePath = "Assets/Scenes/Bloom.unity";
-    private const string ThemePath = "Assets/Bloom Theme.asset";
-    private const string GameplayPath = "Assets/Bloom Gameplay.asset";
+    private const string ThemePath = "Assets/Settings/Bloom Theme.asset";
+    private const string GameplayPath = "Assets/Settings/Bloom Gameplay.asset";
 
     [InitializeOnLoadMethod]
     private static void ScheduleDefaultScene()
@@ -29,7 +29,7 @@ public static class BloomRelease
         var scene = SceneManager.GetActiveScene();
         if (!scene.isDirty && string.IsNullOrEmpty(scene.path) &&
             AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) != null)
-            EditorSceneManager.OpenScene(ScenePath);
+            OpenAndFrameBloomScene();
     }
 
     [MenuItem("Bloom/Open Game Scene")]
@@ -39,7 +39,18 @@ public static class BloomRelease
             return;
         EnsureScene();
         EditorSceneManager.playModeStartScene = null;
+        OpenAndFrameBloomScene();
+    }
+
+    private static void OpenAndFrameBloomScene()
+    {
         EditorSceneManager.OpenScene(ScenePath);
+        if (Application.isBatchMode) return;
+        var game = UnityEngine.Object.FindAnyObjectByType<BloomGame>();
+        var layout = game == null ? null : game.SceneTown;
+        if (layout == null || !layout.isActiveAndEnabled) return;
+        Selection.activeGameObject = layout.gameObject;
+        BloomTownSceneEditor.FrameTown(game);
     }
 
     [MenuItem("Bloom/Edit Theme")]
