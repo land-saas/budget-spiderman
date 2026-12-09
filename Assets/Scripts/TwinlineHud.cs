@@ -17,10 +17,17 @@ public sealed class TwinlineHud : MonoBehaviour
     public Image flashImage;
     public CanvasGroup readyGroup;
     public CanvasGroup flashGroup;
+    [Tooltip("The pause button, shown only during a run.")]
+    public CanvasGroup pauseGroup;
+    [Tooltip("The dimmed \"PAUSED\" overlay.")]
+    public CanvasGroup pausedGroup;
 
     [Header("Editable interface text")]
-    public string beginText = "SPACE · BEGIN";
-    public string retryText = "SPACE · RETRY";
+    public string beginText = "PRESS SPACE TO BEGIN";
+    public string retryText = "PRESS SPACE TO RETRY";
+    [Tooltip("Shown during a run until the first anchor has been grabbed.")]
+    public string hookText = "PRESS SPACE TO HOOK";
+    public string resumeText = "PRESS SPACE TO RESUME";
     public string distanceFormat = "DIST {0:000}m";
 
     private void OnEnable() => Refresh();
@@ -34,17 +41,31 @@ public sealed class TwinlineHud : MonoBehaviour
             distanceText.text = string.Format(CultureInfo.InvariantCulture, distanceFormat,
                 Mathf.FloorToInt(game.DistanceTravelled));
 
-        bool actionVisible = game.State == TwinSwingGame.Mode.Ready || game.State == TwinSwingGame.Mode.Crashed;
+        bool running = game.State == TwinSwingGame.Mode.Flying || game.State == TwinSwingGame.Mode.Countdown;
+        bool paused = game.Paused;
+        // The prompt doubles as a button between runs and while paused. During a run it is
+        // only a hint, and it goes away for good after the first grab.
+        // The results screen has its own Retry button, so the prompt steps aside for it.
+        bool actionVisible = (!running || paused) && !game.ResultsOpen;
+        bool hintVisible = running && !paused && game.TotalGrabs == 0 && !string.IsNullOrEmpty(hookText);
         if (readyGroup != null)
         {
-            readyGroup.alpha = actionVisible ? 1f : 0f;
+            readyGroup.alpha = actionVisible || hintVisible ? 1f : 0f;
             readyGroup.interactable = actionVisible;
             readyGroup.blocksRaycasts = actionVisible;
         }
         else if (actionButton != null) actionButton.gameObject.SetActive(actionVisible);
         if (actionButton != null) actionButton.interactable = actionVisible;
         if (actionLabel != null)
-            actionLabel.text = game.State == TwinSwingGame.Mode.Crashed ? retryText : beginText;
+            actionLabel.text = paused ? resumeText : running ? hookText :
+                game.State == TwinSwingGame.Mode.Crashed ? retryText : beginText;
+
+        if (pauseGroup != null)
+        {
+            pauseGroup.alpha = running ? 1f : .5f; // dimmed between runs, when there is nothing to pause
+            pauseGroup.interactable = pauseGroup.blocksRaycasts = running;
+        }
+        if (pausedGroup != null) pausedGroup.alpha = paused ? 1f : 0f;
 
         if (countdownText != null)
         {
@@ -63,5 +84,11 @@ public sealed class TwinlineHud : MonoBehaviour
     public void PressAction()
     {
         if (game != null) game.PressAction();
+    }
+
+    /// <summary>Called by the pause button.</summary>
+    public void PressPause()
+    {
+        if (game != null) game.TogglePause();
     }
 }

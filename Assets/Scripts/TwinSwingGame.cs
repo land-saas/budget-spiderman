@@ -30,6 +30,12 @@ public sealed class TwinSwingGame : MonoBehaviour
     public bool ChargeStale { get; private set; }
     /// <summary>How worn the current rope is, 0 when you grab to 1 when it slips.</summary>
     public float RopeWear { get; private set; }
+    /// <summary>How fast the whole game is running: 1 is normal. Gems raise it and it falls back without them.</summary>
+    public float SpeedMultiplier { get; private set; }=1f;
+    /// <summary>Seconds left on the "speed up" text, counting down from Speed Popup Time.</summary>
+    public float SpeedPopup { get; private set; }
+    /// <summary>3, 2 or 1 in the last seconds before the rope slips; 0 the rest of the time.</summary>
+    public int SlipCountdown { get; private set; }
     /// <summary>Seconds left on the "rope slipped" message, counting down from 1.</summary>
     public float SlipPopup { get; private set; }
     public event Action<Vector3> Slipped;
@@ -59,7 +65,7 @@ public sealed class TwinSwingGame : MonoBehaviour
     [HideInInspector] public float scrollSpeed=2.1f; // Legacy serialized value; the course no longer scrolls.
     [Tooltip("Legacy generated-world half-height. In the saved scene, edit the camera Orthographic Size and boundary collider positions directly.")]
     public float corridorHalfHeight=6.1f;
-    public float anchorSpacing=6.2f;
+    [HideInInspector] public float anchorSpacing=6.2f; // Legacy: only the opening anchors use it now. See Anchor Spacing Range.
     [HideInInspector] public float gemSpacing=4.6f; // Legacy: gems now follow each anchor's perfect arc.
     [Tooltip("Minimum resting rope length. The elastic spring may compress or stretch around it.")]
     public float minRopeLength=.75f;
@@ -102,7 +108,7 @@ public sealed class TwinSwingGame : MonoBehaviour
     public bool perfectNeedsSameSwing=true;
     [Tooltip("Gems are worth 1 + streak, up to this extra amount.")]
     [Min(0)] public int maximumStreakBonus=4;
-    [Header("Gems on perfect arcs")]
+    [Header("Coins on perfect arcs")]
     [Tooltip("Each anchor gets this many gems, placed along the path a perfect launch from that anchor would fly.")]
     [Range(1,6)] public int gemsPerAnchor=3;
     [Tooltip("Rope lengths the gem arcs are designed for. Each anchor picks one at random.")]
@@ -126,6 +132,17 @@ public sealed class TwinSwingGame : MonoBehaviour
     [Min(.2f)] public float launchArcSeconds=1.1f;
     public bool showChargeRing=true;
     public bool showBoundaryLines=true;
+    [Header("Speed")]
+    [Tooltip("Every gem speeds the whole game up by this much (0.05 = 5%).")]
+    [Min(0)] public float speedPerGem=.05f;
+    [Tooltip("The fastest the game can get. 1.5 is one and a half times normal speed.")]
+    [Min(1)] public float maximumSpeed=1.5f;
+    [Tooltip("Seconds without a gem before the speed starts to fall back.")]
+    [Min(0)] public float speedHoldTime=2.5f;
+    [Tooltip("How much speed is lost each second once it starts falling.")]
+    [Min(0)] public float speedLossPerSecond=.04f;
+    [Tooltip("Seconds the \"1.05x Speed!\" text stays on screen after a gem.")]
+    [Min(0)] public float speedPopupTime=.2f;
     [Header("No hanging around")]
     [Tooltip("Full back-and-forth swings allowed on one anchor before the rope slips and you drop. 0 turns this off.")]
     [Min(0)] public float swingsBeforeSlip=2f;
@@ -133,6 +150,8 @@ public sealed class TwinSwingGame : MonoBehaviour
     [Min(0)] public float secondsBeforeSlip=7f;
     [Tooltip("Adds the on-screen how-to-play panel, prompts, gem counter and streak popups.")]
     public bool showGuide=true;
+    [Tooltip("After a crash, shows the final distance, asks for a name when the run makes the top 10, and lists the top 10 with a Retry button.")]
+    public bool showLeaderboard=true;
     [Tooltip("Adds the dusk sky, parallax hills, glows, player trail and particle bursts.")]
     public bool showAtmosphere=true;
     [Header("Rope appearance")]
@@ -142,12 +161,40 @@ public sealed class TwinSwingGame : MonoBehaviour
     [HideInInspector] public float ropeVisualDamping=.97f; // Legacy strand setting.
     public float ChargeAmount => pumpCharge;
     public Vector2 AnchorWorldPosition => anchorWorldPosition;
+    /// <summary>The color given to an anchor when it was last placed.</summary>
+    public Color AnchorColor(int index)
+    {
+        if(anchorColors==null || anchorColors.Length==0 || index<0 || index>=anchorColorIndex.Length) return NodeYellow;
+        return anchorColors[anchorColorIndex[index]%anchorColors.Length];
+    }
+    public Color ActiveAnchorColor => AnchorColor(anchors.IndexOf(activeAnchor));
     public const int Seed=4173;
     [Header("Course generation")]
     public int courseSeed=Seed;
     [Tooltip("Pick a new seed every run so the endless course past the opening is different each time.")]
     public bool randomizeCourseEachRun=true;
     public Vector2 anchorHeightRange=new Vector2(-1.6f,4.6f);
+    [Tooltip("The gap to the next anchor is picked at random in this range.")]
+    public Vector2 anchorSpacingRange=new Vector2(5f,7.6f);
+    [Tooltip("The course is built in stretches of this many anchors. Each stretch is either a wander, a run along the bottom, or a run along the top.")]
+    public Vector2Int anchorsPerStretch=new Vector2Int(3,5);
+    [Tooltip("Wander: each anchor's height is the previous one's, moved up or down by up to this much.")]
+    [Min(0)] public float anchorHeightStep=2.6f;
+    [Tooltip("Chance that the stretch after a wander is a run hugging the bottom or the top. Dropping into a bottom run is what makes you fly over the anchors.")]
+    [Range(0,1)] public float anchorRunChance=.55f;
+    [Tooltip("How much the height and spacing still wobble inside a bottom or top run. 0 is a dead-straight line.")]
+    [Range(0,1)] public float anchorRunRandomness=.25f;
+    [Tooltip("With a hand-placed course, only this many opening anchors keep their saved positions. The rest are generated fresh every run.")]
+    [Min(0)] public int authoredOpeningAnchors=3;
+    [Tooltip("Each anchor takes one of these colors, never the same as the one before it.")]
+    public Color[] anchorColors=
+    {
+        new Color(1f,.87f,.2f),   // yellow
+        new Color(.25f,.88f,1f),  // cyan
+        new Color(1f,.45f,.78f),  // pink
+        new Color(.5f,.95f,.4f),  // lime
+        new Color(.72f,.58f,1f),  // violet
+    };
     [HideInInspector] public Vector2 gemHeightRange=new Vector2(-4f,4f); // Legacy.
     [HideInInspector] public float openingSlowDuration=5f;
     [HideInInspector] public float openingScrollMultiplier=.5f;
@@ -169,13 +216,36 @@ public sealed class TwinSwingGame : MonoBehaviour
     public TwinlineHud hud;
     public float CountdownRemaining => countdown;
     public float FlashOpacity => flash*.35f;
-    public void PressAction() => HandleSpacePressed();
+    public void PressAction() { if(ResultsOpen) return; if(Paused) SetPaused(false); else HandleSpacePressed(); }
+    /// <summary>True while the results screen owns the keyboard, so Space and Escape don't act on the game.</summary>
+    public bool ResultsOpen { get; set; }
+    /// <summary>True while the player is typing a name, so letter shortcuts such as M and H are ignored.</summary>
+    public bool TextEntryOpen { get; set; }
+    /// <summary>Starts a fresh run from the results screen.</summary>
+    public void Retry()
+    {
+        ResultsOpen=TextEntryOpen=false;
+        if(State==Mode.Crashed) { ResetRun();StartRun(); }
+    }
+    /// <summary>True while a run is frozen by the pause button or the pause key.</summary>
+    public bool Paused { get; private set; }
+    public KeyCode pauseKey=KeyCode.Escape;
+    public void TogglePause() => SetPaused(!Paused);
+    public void SetPaused(bool paused)
+    {
+        if(paused==Paused) return;
+        if(paused && State!=Mode.Flying && State!=Mode.Countdown) return;
+        Paused=paused;
+        Time.timeScale=paused?0:1;
+        // A key let go while paused never reached the game: finish that release now.
+        if(!paused && spaceHolding && !Input.GetKey(actionKey)) HandleSpaceReleased();
+    }
     /// <summary>Kicks the camera shake up to at least this strength (world units).</summary>
     public void AddShake(float amount) => shake=Mathf.Max(shake,amount);
-    public static readonly Color PlayerRed=new Color(1f,.28f,.22f);
-    public static readonly Color NodeYellow=new Color(1f,.88f,.18f);
-    public static readonly Color GemGold=new Color(1f,.68f,.08f);
-    public static readonly Color RopeTint=new Color(1f,.92f,.42f);
+    public static readonly Color PlayerRed=new Color(1f,.24f,.36f);
+    public static readonly Color NodeYellow=new Color(1f,.87f,.2f);
+    public static readonly Color GemGold=new Color(1f,.76f,.12f);
+    public static readonly Color RopeTint=new Color(1f,.95f,.7f);
     private static readonly Color Dark=Color.black;
     private static readonly Color HudPaper=new Color(.95f,.95f,.95f);
 
@@ -190,6 +260,14 @@ public sealed class TwinSwingGame : MonoBehaviour
     public AudioSource audioSource;
     [Header("Sound library")]
     public AudioClip attachSound,releaseSound,gemSound,crashSound;
+    [Tooltip("Played when the ball is shot off the rope. Loudness is Pump Volume.")]
+    public AudioClip launchSound;
+    [Tooltip("Played on top of the shot when the launch is a perfect.")]
+    public AudioClip perfectSound;
+    [Tooltip("Played with the gem sound each time a gem raises the speed.")]
+    public AudioClip speedSound;
+    [Range(0,1)] public float speedVolume=.3f;
+    [Range(0,1)] public float perfectVolume=.55f;
     [Range(0,1)] public float attachVolume=.22f;
     [Range(0,1)] public float releaseVolume=.18f;
     [Range(0,1)] public float gemVolume=.24f;
@@ -234,6 +312,11 @@ public sealed class TwinSwingGame : MonoBehaviour
     private readonly Vector3[] ringPoints=new Vector3[41];
     private int runSeed;
     private int halfSwings,lastSwingSign,chargeStartHalfSwing;
+    private float lastSwingTurnTime,halfSwingDuration,speedIdle;
+    private enum Stretch { Wander,Low,High }
+    private Stretch stretch;
+    private int stretchLeft,lastAnchorColor;
+    private int[] anchorColorIndex=new int[0];
     private float fullChargeTime;
     private float hangTime;
     private SwingAnchor slippedAnchor;
@@ -249,6 +332,8 @@ public sealed class TwinSwingGame : MonoBehaviour
         BuildGuides();
         if(showGuide && Application.isPlaying && GetComponent<TwinlineGuide>()==null)
             gameObject.AddComponent<TwinlineGuide>().game=this;
+        if(showLeaderboard && Application.isPlaying && GetComponent<TwinlineLeaderboard>()==null)
+            gameObject.AddComponent<TwinlineLeaderboard>().game=this;
         if(showAtmosphere && Application.isPlaying && GetComponent<TwinlineAtmosphere>()==null)
             gameObject.AddComponent<TwinlineAtmosphere>().game=this;
         if(Application.isPlaying) StartMusic();
@@ -366,12 +451,15 @@ public sealed class TwinSwingGame : MonoBehaviour
 
     public void ResetRun()
     {
+        if(Paused) { Paused=false;Time.timeScale=1; }
         State=Mode.Ready;Score=0;DistanceTravelled=0;runTime=0;nextAnchor=0;nextGem=0;
         Best=PlayerPrefs.GetInt("TwinSwingBest",0);
         rng=new System.Random(runSeed!=0?runSeed:courseSeed);
         countdown=crashAge=flash=shake=attachPulse=spaceHoldAge=pumpCharge=0;
         Streak=0;PerfectPopup=0;LastLaunchPerfect=false;magnetTimer=0;
+        SpeedMultiplier=1f;SpeedPopup=0;speedIdle=0;
         RopeWear=0;SlipPopup=0;slippedAnchor=null;halfSwings=0;hangTime=0;
+        SlipCountdown=0;lastSwingTurnTime=halfSwingDuration=0;
         for(int i=0;i<gemGlideAge.Length;i++) gemGlideAge[i]=-1;
         spaceHolding=false;
         ReleaseSwing();
@@ -380,11 +468,7 @@ public sealed class TwinSwingGame : MonoBehaviour
         player.linearVelocity=Vector2.zero;player.angularVelocity=0;
         player.gravityScale=0;
         cameraCenter=CameraTarget();sharedCamera.transform.position=cameraCenter;
-        // Advance the same seeded sequence even for a hand-placed first course.
         LayoutCourse(0f);
-        if(useSceneObjects && useAuthoredCourse)
-            for(int i=0;i<anchors.Count;i++)
-                anchors[i].transform.position=anchors[i].body.position=initialAnchorPositions[i];
         // Gems are always derived from the anchors, so they sit on each anchor's perfect arc.
         for(int i=0;i<anchors.Count;i++) PlaceGemsForAnchor(i);
         for(int i=0;i<boundaries.Count;i++) boundaries[i].transform.position=initialBoundaryPositions[i];
@@ -404,8 +488,18 @@ public sealed class TwinSwingGame : MonoBehaviour
 
     private void Update()
     {
-        if(Input.GetKeyDown(actionKey)) HandleSpacePressed();
-        if(Input.GetKeyUp(actionKey)) HandleSpaceReleased();
+        if(!ResultsOpen)
+        {
+            if(Input.GetKeyDown(pauseKey)) TogglePause();
+            if(Paused)
+            {
+                if(Input.GetKeyDown(actionKey)) SetPaused(false);
+                return;
+            }
+            if(Input.GetKeyDown(actionKey)) HandleSpacePressed();
+            if(Input.GetKeyUp(actionKey)) HandleSpaceReleased();
+        }
+        UpdateSpeed(Time.unscaledDeltaTime);
         UpdateHoldCharge(Time.deltaTime);
         if(State==Mode.Crashed) crashAge+=Time.unscaledDeltaTime;
         flash=Mathf.MoveTowards(flash,0,Time.unscaledDeltaTime*2.8f);
@@ -523,6 +617,7 @@ public sealed class TwinSwingGame : MonoBehaviour
         TotalGrabs++;
         RetargetGemsOnGrab();
         halfSwings=0;lastSwingSign=0;hangTime=0;RopeWear=0;slippedAnchor=null;
+        SlipCountdown=0;lastSwingTurnTime=halfSwingDuration=0;
         Grabbed?.Invoke(anchorWorldPosition);
         Play(attachSound,attachVolume);
     }
@@ -556,6 +651,25 @@ public sealed class TwinSwingGame : MonoBehaviour
         flash=.08f;
         GemCollected?.Invoke(gem.transform.position);
         Play(gemSound,gemVolume);
+        if(speedPerGem>0)
+        {
+            SpeedMultiplier=Mathf.Min(Mathf.Max(1f,maximumSpeed),SpeedMultiplier+speedPerGem);
+            speedIdle=0;SpeedPopup=speedPopupTime;
+            Play(speedSound,speedVolume);
+        }
+    }
+
+    /// <summary>
+    /// Runs the whole game faster as gems come in, by scaling time, so swings, launch arcs
+    /// and gem paths keep their shape. Without gems the speed holds briefly, then eases back.
+    /// </summary>
+    private void UpdateSpeed(float realSeconds)
+    {
+        SpeedPopup=Mathf.Max(0,SpeedPopup-realSeconds);
+        if(State!=Mode.Flying) return;
+        speedIdle+=realSeconds;
+        if(speedIdle>speedHoldTime) SpeedMultiplier=Mathf.MoveTowards(SpeedMultiplier,1f,speedLossPerSecond*realSeconds);
+        Time.timeScale=SpeedMultiplier;
     }
 
     public void Crash(string reason)
@@ -563,6 +677,8 @@ public sealed class TwinSwingGame : MonoBehaviour
         if(State!=Mode.Flying) return;
         State=Mode.Crashed;crashAge=0;
         LastCrashReason=reason;LastCrashWasHigh=player.position.y>0;
+        // Back to normal time before the crash effects take over the clock.
+        SpeedMultiplier=1f;SpeedPopup=0;Time.timeScale=1f;
         Crashed?.Invoke(player.position);
         Streak=0;
         spaceHolding=false;spaceHoldAge=pumpCharge=0;
@@ -628,7 +744,7 @@ public sealed class TwinSwingGame : MonoBehaviour
     /// </summary>
     private bool UpdateRopeWear(float dt)
     {
-        if(!Attached) { RopeWear=0;return false; }
+        if(!Attached) { RopeWear=0;SlipCountdown=0;return false; }
         hangTime+=dt;
         Vector2 radial=player.position-anchorWorldPosition;
         if(radial.sqrMagnitude>.0001f)
@@ -638,13 +754,20 @@ public sealed class TwinSwingGame : MonoBehaviour
             if(Mathf.Abs(along)>.3f)
             {
                 int sign=along>0?1:-1;
-                if(lastSwingSign!=0 && sign!=lastSwingSign) halfSwings++;
+                if(lastSwingSign!=0 && sign!=lastSwingSign)
+                {
+                    // The stretch before the first turn starts mid-swing, so only time full half-swings.
+                    if(halfSwings>0) halfSwingDuration=hangTime-lastSwingTurnTime;
+                    lastSwingTurnTime=hangTime;
+                    halfSwings++;
+                }
                 lastSwingSign=sign;
             }
         }
         float bySwings=swingsBeforeSlip>0?halfSwings/(swingsBeforeSlip*2):0;
         float byTime=secondsBeforeSlip>0?hangTime/secondsBeforeSlip:0;
         RopeWear=Mathf.Clamp01(Mathf.Max(bySwings,byTime));
+        UpdateSlipCountdown();
         if(RopeWear<1) return false;
 
         var anchor=activeAnchor;
@@ -654,6 +777,25 @@ public sealed class TwinSwingGame : MonoBehaviour
         slippedAnchor=anchor;
         Slipped?.Invoke(player.position);
         return true;
+    }
+
+    /// <summary>
+    /// Estimates the seconds left before the rope slips, from the time limit and from the
+    /// swings left at the pace of the last swing, and turns the final three into 3, 2, 1.
+    /// </summary>
+    private void UpdateSlipCountdown()
+    {
+        float left=float.PositiveInfinity;
+        if(secondsBeforeSlip>0) left=secondsBeforeSlip-hangTime;
+        if(swingsBeforeSlip>0)
+        {
+            float half=halfSwingDuration>0?halfSwingDuration:Mathf.PI*Mathf.Sqrt(attachRopeLength/Mathf.Max(.01f,gravity));
+            left=Mathf.Min(left,(swingsBeforeSlip*2-halfSwings)*half-(hangTime-lastSwingTurnTime));
+        }
+        if(left>3f) return;
+        int count=Mathf.Clamp(Mathf.CeilToInt(left),1,3);
+        // Only ever count down: a swing that runs long must not make the number climb back.
+        SlipCountdown=SlipCountdown>0?Mathf.Min(SlipCountdown,count):count;
     }
 
     /// <summary>The swing direction: the way you are already moving, or forward when nearly still.</summary>
@@ -719,7 +861,10 @@ public sealed class TwinSwingGame : MonoBehaviour
         flash=Mathf.Max(flash,.045f+charge*.055f);
         shake=Mathf.Max(shake,.02f+charge*.025f);
         attachPulse=.25f;
-        Play(attachSound,pumpVolume);
+        // The attach clip is the hook catching an anchor, so the shot has its own sound.
+        if(launchSound==null) launchSound=Tone(420,520,.08f);
+        Play(launchSound,pumpVolume);
+        if(LastLaunchPerfect) Play(perfectSound,perfectVolume);
         pumpCharge=0;
     }
 
@@ -738,9 +883,11 @@ public sealed class TwinSwingGame : MonoBehaviour
             if(anchor==activeAnchor) continue;
             if(anchor.body.position.x<RecycleBehindX() && GemsBehind(i))
             {
-                float furthest=player.position.x+sharedCamera.orthographicSize*sharedCamera.aspect;
-                foreach(var other in anchors) furthest=Mathf.Max(furthest,other.body.position.x);
-                PlaceAnchor(anchor,furthest+anchorSpacing);
+                // Continue from the anchor furthest ahead, and never place one inside the view.
+                Vector2 last=anchor.body.position;
+                foreach(var other in anchors) if(other.body.position.x>last.x) last=other.body.position;
+                last.x=Mathf.Max(last.x,player.position.x+sharedCamera.orthographicSize*sharedCamera.aspect);
+                PlaceAnchor(i,last.x,last.y);
                 PlaceGemsForAnchor(i);
             }
         }
@@ -903,23 +1050,86 @@ public sealed class TwinSwingGame : MonoBehaviour
 
     private void LayoutCourse(float startX)
     {
-        float anchorX=startX+2.4f;
-        for(int i=0;i<anchors.Count;i++,anchorX+=anchorSpacing) PlaceAnchor(anchors[i],anchorX);
+        stretch=Stretch.Wander;stretchLeft=0;lastAnchorColor=-1;
+        if(anchorColorIndex.Length!=anchors.Count) anchorColorIndex=new int[anchors.Count];
+        bool authored=useSceneObjects && useAuthoredCourse;
+        for(int i=0;i<anchors.Count;i++)
+        {
+            if(authored && i<authoredOpeningAnchors && i<initialAnchorPositions.Length)
+            {
+                MoveAnchor(i,initialAnchorPositions[i]);
+                nextAnchor++;
+            }
+            else if(i==0) PlaceAnchor(i,startX+2.4f-anchorSpacing,0);
+            else PlaceAnchor(i,anchors[i-1].body.position.x,anchors[i-1].body.position.y);
+        }
     }
 
-    private void PlaceAnchor(SwingAnchor anchor,float x)
+    /// <summary>
+    /// Puts an anchor ahead of the previous one. The first few are a fixed, gentle
+    /// opening. After that the course comes in stretches: a wander, where each height is
+    /// a random step from the last, or a run that hugs the bottom or the top with very
+    /// little randomness. A bottom run after high anchors makes you fly over the top.
+    /// </summary>
+    private void PlaceAnchor(int index,float previousX,float previousY)
     {
-        float y=nextAnchor switch
+        float low=Mathf.Min(anchorHeightRange.x,anchorHeightRange.y),high=Mathf.Max(anchorHeightRange.x,anchorHeightRange.y);
+        float near=Mathf.Min(anchorSpacingRange.x,anchorSpacingRange.y),far=Mathf.Max(anchorSpacingRange.x,anchorSpacingRange.y);
+        float x,y;
+        if(nextAnchor<4)
         {
-            0=>2.4f,
-            1=>1.1f,
-            2=>2.8f,
-            3=>0.4f,
-            _=>Mathf.Lerp(anchorHeightRange.x,anchorHeightRange.y,(float)rng.NextDouble())
-        };
-        anchor.body.position=new Vector2(x,y);
-        anchor.body.transform.position=new Vector3(x,y,0);
+            y=nextAnchor switch { 0=>2.4f,1=>1.1f,2=>2.8f,_=>0.4f };
+            x=previousX+anchorSpacing;
+        }
+        else
+        {
+            if(stretchLeft<=0)
+            {
+                // A run always follows a wander, and a wander always follows a run.
+                bool run=stretch==Stretch.Wander && rng.NextDouble()<anchorRunChance;
+                stretch=!run?Stretch.Wander:rng.NextDouble()<.5?Stretch.Low:Stretch.High;
+                int shortest=Mathf.Max(1,Mathf.Min(anchorsPerStretch.x,anchorsPerStretch.y));
+                stretchLeft=rng.Next(shortest,Mathf.Max(shortest,Mathf.Max(anchorsPerStretch.x,anchorsPerStretch.y))+1);
+            }
+            stretchLeft--;
+            float roll=(float)rng.NextDouble(),gap=(float)rng.NextDouble();
+            if(stretch==Stretch.Wander)
+            {
+                // Always a visible step, and it turns back when it would leave the range.
+                float step=anchorHeightStep*Mathf.Lerp(.35f,1f,roll);
+                bool up=rng.NextDouble()<.5;
+                if(previousY+step>high) up=false;
+                else if(previousY-step<low) up=true;
+                y=previousY+(up?step:-step);
+            }
+            else
+            {
+                float wobble=(high-low)*.5f*anchorRunRandomness*roll;
+                y=stretch==Stretch.Low?low+wobble:high-wobble;
+                gap=Mathf.Lerp(.5f,gap,anchorRunRandomness);
+            }
+            y=Mathf.Clamp(y,low,high);
+            x=previousX+Mathf.Lerp(near,far,gap);
+            // A big change of height is hard enough without also being a long reach.
+            if(Mathf.Abs(y-previousY)>3.5f) x=Mathf.Min(x,previousX+(near+far)*.5f);
+        }
+        MoveAnchor(index,new Vector3(x,y,0));
         nextAnchor++;
+    }
+
+    private void MoveAnchor(int index,Vector3 position)
+    {
+        var anchor=anchors[index];
+        anchor.body.position=position;
+        anchor.body.transform.position=new Vector3(position.x,position.y,0);
+        if(anchorColors!=null && anchorColors.Length>0)
+        {
+            int color=rng.Next(anchorColors.Length);
+            if(color==lastAnchorColor && anchorColors.Length>1) color=(color+1+rng.Next(anchorColors.Length-1))%anchorColors.Length;
+            anchorColorIndex[index]=lastAnchorColor=color;
+            var sprite=anchor.ring!=null?anchor.ring.GetComponent<SpriteRenderer>():null;
+            if(sprite!=null) sprite.color=anchorColors[color];
+        }
     }
 
     private SwingAnchor CreateAnchor(int index)
@@ -1121,7 +1331,8 @@ public sealed class TwinSwingGame : MonoBehaviour
             line.SetPosition(0,new Vector3(x-halfWidth,y,0));
             line.SetPosition(1,new Vector3(x+halfWidth,y,0));
             float danger=Mathf.Clamp01(1-Mathf.Abs(player.position.y-y)/2.5f);
-            Color c=PlayerRed;c.a=Mathf.Lerp(.35f,1f,danger);
+            // Hidden while safe (the spikes mark the edge), turning red as the player drifts toward it.
+            Color c=PlayerRed;c.a=danger;
             line.startColor=line.endColor=c;
         }
     }

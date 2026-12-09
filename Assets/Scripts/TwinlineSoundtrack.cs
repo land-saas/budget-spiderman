@@ -4,8 +4,7 @@ using UnityEngine;
 /// A generated, looping background soundtrack: a warm pad over an Am–F–C–G progression,
 /// a soft bass, a plucked arpeggio with an echo, and light drums. It reacts to play:
 /// quiet on the start screen, fuller while flying, drums join as your perfect streak
-/// grows, a filter opens while you charge, a chime plays on each perfect launch, and
-/// it mellows at night. No audio files are needed.
+/// grows, a filter opens while you charge, and it mellows at night. No audio files are needed.
 /// </summary>
 [RequireComponent(typeof(AudioSource))]
 public sealed class TwinlineSoundtrack : MonoBehaviour
@@ -14,7 +13,7 @@ public sealed class TwinlineSoundtrack : MonoBehaviour
     public TwinlineAtmosphere atmosphere;
     [Range(0, 1)] public float volume = .55f;
     [Range(60, 140)] public float tempo = 88f;
-    [Tooltip("How much echo follows the plucked notes and chime. 0 is fully dry, 1 is the original long echo.")]
+    [Tooltip("How much echo follows the plucked notes. 0 is fully dry, 1 is the original long echo.")]
     [Range(0, 1)] public float echo = .25f;
     public KeyCode muteKey = KeyCode.M;
 
@@ -32,19 +31,16 @@ public sealed class TwinlineSoundtrack : MonoBehaviour
 
     // Written by the main thread, read by the audio thread.
     private volatile float targetPad = 1, targetArp, targetBass, targetKick, targetHat, targetBright = .5f, targetMaster;
-    private volatile bool chimeQueued;
 
     // Audio-thread state.
     private double sampleRate = 48000;
     private long sampleIndex;
     private readonly double[,] padPhase = new double[4, 8];
-    private double arpPhase, bassPhase, kickPhase, chimePhase;
+    private double arpPhase, bassPhase, kickPhase;
     private float pad = 1, arp, bass, kick, hat, bright = .5f, master;
     private float lowLeft, lowRight, hatLow;
     private float[] delayLeft, delayRight;
     private int delayIndex;
-    private double chimeStart = -1;
-    private int chimeChord;
     private uint noise = 22222;
     private bool muted;
     private float duck;
@@ -58,24 +54,19 @@ public sealed class TwinlineSoundtrack : MonoBehaviour
         var source = GetComponent<AudioSource>();
         source.playOnAwake = false; source.loop = true; source.spatialBlend = 0; source.volume = 1;
         source.Play();
-        if (game != null) { game.Launched += OnLaunch; game.Crashed += OnCrash; }
+        if (game != null) game.Crashed += OnCrash;
     }
 
     private void OnCrash(Vector3 position) => duck = 1;
 
     private void OnDestroy()
     {
-        if (game != null) { game.Launched -= OnLaunch; game.Crashed -= OnCrash; }
-    }
-
-    private void OnLaunch(Vector3 position, Vector2 velocity, bool perfect)
-    {
-        if (perfect) chimeQueued = true;
+        if (game != null) game.Crashed -= OnCrash;
     }
 
     private void Update()
     {
-        if (Input.GetKeyDown(muteKey)) muted = !muted;
+        if (Input.GetKeyDown(muteKey) && (game == null || !game.TextEntryOpen)) muted = !muted;
         if (game == null) return;
         var state = game.State;
         bool playing = state == TwinSwingGame.Mode.Flying || state == TwinSwingGame.Mode.Countdown;
@@ -108,8 +99,6 @@ public sealed class TwinlineSoundtrack : MonoBehaviour
         double twoPi = System.Math.PI * 2, dt = 1.0 / sampleRate;
         double beatsPerSecond = tempo / 60.0;
         float smooth = (float)(1 - System.Math.Exp(-dt / .4)); // ~0.4 s parameter glide
-        bool startChime = chimeQueued;
-        if (startChime) chimeQueued = false;
 
         for (int i = 0; i < data.Length; i += channels)
         {
@@ -123,7 +112,6 @@ public sealed class TwinlineSoundtrack : MonoBehaviour
             int bar = (int)(beats / 4);
             int chord = bar % 4, previous = (chord + 3) % 4;
             double barBeat = beats - bar * 4;
-            if (startChime && i == 0) { chimeStart = time; chimeChord = chord; }
 
             // Pad: crossfade from the previous chord over the first beat and a bit.
             float fade = Mathf.Clamp01((float)(barBeat / 1.3));
@@ -173,32 +161,16 @@ public sealed class TwinlineSoundtrack : MonoBehaviour
             hatLow += .3f * (white - hatLow);
             float hatSample = (eighth & 1) == 1 ? (white - hatLow) * (float)System.Math.Exp(-sinceEighth * 45) : 0;
 
-            // Chime: three rising notes when a perfect launch happens.
-            float chimeSample = 0;
-            if (chimeStart >= 0)
-            {
-                double since = time - chimeStart;
-                if (since > 1.6) chimeStart = -1;
-                else
-                {
-                    int step = System.Math.Min(2, (int)(since / .085));
-                    double stepSince = since - step * .085;
-                    int note = Chords[chimeChord][1 + step] + 24;
-                    chimePhase += twoPi * Midi(note) * dt; if (chimePhase > twoPi) chimePhase -= twoPi;
-                    chimeSample = (float)((System.Math.Sin(chimePhase) + .3 * System.Math.Sin(3 * chimePhase)) * System.Math.Exp(-stepSince * 5) * System.Math.Min(1, stepSince * 400));
-                }
-            }
-
-            // Ping-pong echo on the arpeggio and chime.
+            // Ping-pong echo on the arpeggio.
             float echoAmount = echo, feedback = .45f * echoAmount;
-            float send = arpSample * arp * .5f + chimeSample * .4f;
+            float send = arpSample * arp * .5f;
             float echoL = delayLeft[delayIndex], echoR = delayRight[delayIndex];
             delayLeft[delayIndex] = send + echoR * feedback;
             delayRight[delayIndex] = echoL * feedback;
             delayIndex = (delayIndex + 1) % delayLeft.Length;
 
             float dry = padSample * pad * .9f + arpSample * arp * .55f + bassSample * bass * .55f
-                      + kickSample * kick * .6f + hatSample * hat * .08f + chimeSample * .45f;
+                      + kickSample * kick * .6f + hatSample * hat * .08f;
             float left = dry + echoL * .5f * echoAmount, right = dry + echoR * .5f * echoAmount;
 
             // Gentle low-pass: darker at night and after a crash, opens while charging.

@@ -183,6 +183,9 @@ public static class TwinlineInterfaceAuthoring
         hud.flashGroup.interactable = false;
         hud.flashGroup.blocksRaycasts = false;
 
+        // A newly built HUD gets the current look (pills, key cap, pause button).
+        TwinlineSkyStyle.StyleHud(root);
+
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, HudPrefab);
         UnityEngine.Object.DestroyImmediate(root);
         if (prefab == null) throw new InvalidOperationException("GameHud.prefab could not be saved.");

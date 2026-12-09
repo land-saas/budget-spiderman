@@ -21,30 +21,34 @@ public sealed class TwinlineGuide : MonoBehaviour
     public bool showCrashTips = false;
     [Tooltip("Shows \"ROPE SLIPPED\" when you hang on one anchor too long.")]
     public bool showSlipMessage = false;
+    [Tooltip("Counts 3, 2, 1 above the ball in the last seconds before the rope slips and you drop.")]
+    public bool showSlipCountdown = true;
     public KeyCode helpKey = KeyCode.H;
 
     private const string HowToPlay =
-        "<color=#FFE02E>1  TAP SPACE</color>  to grab the glowing anchor.\n" +
+        "<color=#FFE45C>1  TAP SPACE</color>  to grab the glowing anchor.\n" +
         "     The rope keeps your speed and turns it into a swing.\n\n" +
-        "<color=#FFE02E>2  HOLD SPACE</color>  to charge. The ring around you fills.\n\n" +
-        "<color=#FFE02E>3  LET GO</color>  to launch. The arc shows where you will fly.\n" +
+        "<color=#FFE45C>2  HOLD SPACE</color>  to charge. The ring around you fills.\n\n" +
+        "<color=#FFE45C>3  LET GO</color>  to launch. The arc shows where you will fly.\n" +
         "     More charge = farther. Nothing else adds speed.\n\n" +
-        "<color=#FFAD14>PERFECT</color>  Let go while swinging <b>up and forward</b>\n" +
+        "<color=#FFD140>PERFECT</color>  Let go while swinging <b>up and forward</b>\n" +
         "     with at least half charge. The arc turns gold.\n" +
         "     Charge on that swing: hold too long and the ring goes red.\n" +
-        "     <color=#FFAD14>Gems sit on the perfect path</color> out of each anchor:\n" +
+        "     <color=#FFD140>Coins sit on the perfect path</color> out of each anchor:\n" +
         "     when you grab, they settle onto your swing.\n" +
         "     Line the gold arc up with them and let go.\n" +
-        "     Perfects in a row make every gem worth more.\n\n" +
+        "     Perfects in a row make every coin worth more.\n\n" +
         "Don't hang around: after <b>2 swings</b> the rope turns red and slips.\n" +
-        "Stay between the <color=#FF4738>red lines</color>.   <color=#B9A9C9>M · music on/off</color>";
+        "Stay between the <color=#FF6B8A>red lines</color>.   <color=#C6D2FF>M · music on/off</color>";
 
-    private static readonly Color PanelColor = new Color(.07f, .04f, .12f, .9f);
-    private static readonly Color PillColor = new Color(.07f, .04f, .12f, .72f);
-    private static readonly Color Accent = new Color(1f, .68f, .08f);
+    private static readonly Color PanelColor = new Color(.12f, .19f, .5f, .94f);
+    private static readonly Color PillColor = new Color(.15f, .26f, .62f, .86f);
+    private static readonly Color Accent = new Color(1f, .82f, .25f);
 
     private Canvas canvas;
-    private Text panelText, promptText, statsText, popupText, tipText;
+    private Text panelText, promptText, statsText, popupText, tipText, slipCountText, speedText;
+    private int shownSlipCount;
+    private float slipCountAge;
     private GameObject panel;
     private RectTransform promptPill, statsPill, tipPill;
     private Sprite rounded;
@@ -86,12 +90,20 @@ public sealed class TwinlineGuide : MonoBehaviour
         promptText = Label(promptPill, font, 28, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(1200, 58));
         statsPill = Box(root.transform, "Stats", Vector2.zero, new Vector2(360, 58), PillColor);
         statsPill.anchorMin = statsPill.anchorMax = statsPill.pivot = new Vector2(1, 1);
-        statsPill.anchoredPosition = new Vector2(-24, -20);
-        statsText = Label(statsPill, font, 28, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(600, 58));
+        statsPill.anchoredPosition = new Vector2(-104, -22); // left of the HUD's pause button
+        statsText = Label(statsPill, font, 26, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(600, 58));
+        statsText.fontStyle = FontStyle.Bold;
         tipPill = Box(root.transform, "Crash tip", new Vector2(0, 120), new Vector2(900, 110), PanelColor);
         tipText = Label(tipPill, font, 27, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(1100, 110));
         popupText = Label(root.transform, font, 60, TextAnchor.MiddleCenter, new Vector2(0, 230), new Vector2(900, 100));
         popupText.fontStyle = FontStyle.Bold;
+        speedText = Label(root.transform, font, 52, TextAnchor.MiddleCenter, new Vector2(0, 150), new Vector2(900, 80));
+        speedText.fontStyle = FontStyle.Bold;
+        slipCountText = Label(root.transform, font, 84, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(200, 120));
+        slipCountText.fontStyle = FontStyle.Bold;
+        var slipOutline = slipCountText.GetComponent<Outline>();
+        slipOutline.effectColor = new Color(.25f, 0f, .05f, .9f);
+        slipOutline.effectDistance = new Vector2(3, -3);
     }
 
     private RectTransform Box(Transform parent, string name, Vector2 position, Vector2 size, Color color)
@@ -108,9 +120,9 @@ public sealed class TwinlineGuide : MonoBehaviour
     }
 
     /// <summary>A small rounded-rectangle texture, nine-sliced so any box keeps crisp corners.</summary>
-    private static Sprite RoundedSprite()
+    internal static Sprite RoundedSprite()
     {
-        const int size = 64, radius = 18;
+        const int size = 64, radius = 29;
         var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "Rounded" };
         var pixels = new Color32[size * size];
         for (int y = 0; y < size; y++)
@@ -136,10 +148,10 @@ public sealed class TwinlineGuide : MonoBehaviour
         rect.anchoredPosition = position;
         var text = obj.GetComponent<Text>();
         text.font = font; text.fontSize = size; text.alignment = align;
-        text.supportRichText = true; text.color = new Color(.95f, .95f, .95f);
+        text.supportRichText = true; text.color = new Color(.97f, .98f, 1f);
         text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
         text.raycastTarget = false;
-        obj.GetComponent<Outline>().effectColor = new Color(0, 0, 0, .8f);
+        obj.GetComponent<Outline>().effectColor = new Color(.06f, .1f, .36f, .45f);
         return text;
     }
 
@@ -148,13 +160,13 @@ public sealed class TwinlineGuide : MonoBehaviour
         if (game == null || canvas == null) return;
         var state = game.State;
         bool betweenRuns = state == TwinSwingGame.Mode.Ready || state == TwinSwingGame.Mode.Crashed;
-        if (Input.GetKeyDown(helpKey) && betweenRuns) helpOpen = !helpOpen;
+        if (Input.GetKeyDown(helpKey) && betweenRuns && !game.TextEntryOpen) helpOpen = !helpOpen;
         if (!betweenRuns) helpOpen = false;
 
         panel.SetActive((showHowToPlayOnStart && state == TwinSwingGame.Mode.Ready) || helpOpen);
 
         statsText.text = state == TwinSwingGame.Mode.Ready ? "" :
-            string.Format(CultureInfo.InvariantCulture, "GEMS <color=#FFAD14>{0}</color>    STREAK <color=#FFAD14>×{1}</color>", game.Score, game.GemValue);
+            string.Format(CultureInfo.InvariantCulture, "COINS <color=#FFD140>{0}</color>    SPEED <color=#FFD140>x{1:0.##}</color>", game.Score, game.SpeedMultiplier);
         FitPill(statsPill, statsText);
 
         promptText.text = showPrompts ? Prompt(state) : "";
@@ -162,20 +174,57 @@ public sealed class TwinlineGuide : MonoBehaviour
 
         float popup = game.PerfectPopup;
         popupText.text = popup > 0 ? (game.Streak > 1 ? $"PERFECT ×{game.Streak}" : "PERFECT!") : "";
-        popupText.color = new Color(1f, .68f, .08f, Mathf.Clamp01(popup * 1.5f));
+        popupText.color = new Color(1f, .86f, .3f, Mathf.Clamp01(popup * 1.5f));
         popupText.rectTransform.localScale = Vector3.one * (1f + .25f * popup * popup);
         if (showSlipMessage && game.SlipPopup > 0)
         {
             float slip = game.SlipPopup;
             popupText.text = "ROPE SLIPPED";
-            popupText.color = new Color(1f, .28f, .22f, Mathf.Clamp01(slip * 1.5f));
+            popupText.color = new Color(1f, .42f, .52f, Mathf.Clamp01(slip * 1.5f));
             popupText.rectTransform.localScale = Vector3.one * (1f + .15f * slip * slip);
         }
 
-        tipText.text = showCrashTips && state == TwinSwingGame.Mode.Crashed && !helpOpen ? CrashTip() + "\n<size=21><color=#B9A9C9>H · how to play</color></size>" : "";
+        // A quick gold flash of the new speed each time a gem raises it.
+        bool speedUp = state == TwinSwingGame.Mode.Flying && game.SpeedPopup > 0;
+        speedText.text = speedUp ? string.Format(CultureInfo.InvariantCulture, "{0:0.##}x Speed!", game.SpeedMultiplier) : "";
+        if (speedUp)
+        {
+            float fresh = game.speedPopupTime > 0 ? Mathf.Clamp01(game.SpeedPopup / game.speedPopupTime) : 0;
+            speedText.color = new Color(1f, .82f, .25f);
+            speedText.rectTransform.localScale = Vector3.one * (1f + .2f * fresh);
+        }
+
+        UpdateSlipCountdown(state);
+
+        tipText.text = showCrashTips && state == TwinSwingGame.Mode.Crashed && !helpOpen ? CrashTip() + "\n<size=21><color=#C6D2FF>H · how to play</color></size>" : "";
         tipPill.gameObject.SetActive(tipText.text.Length > 0);
         if (tipPill.gameObject.activeSelf)
             tipPill.sizeDelta = new Vector2(Mathf.Min(1100, tipText.preferredWidth + 70), tipText.preferredHeight + 40);
+    }
+
+    /// <summary>A red 3, 2, 1 that follows the ball and pops on each new number as the rope is about to slip.</summary>
+    private void UpdateSlipCountdown(TwinSwingGame.Mode state)
+    {
+        int count = showSlipCountdown && state == TwinSwingGame.Mode.Flying && game.Attached ? game.SlipCountdown : 0;
+        var view = game.sharedCamera != null ? game.sharedCamera : Camera.main;
+        if (count <= 0 || view == null || game.player == null)
+        {
+            slipCountText.text = ""; shownSlipCount = 0;
+            return;
+        }
+        if (count != shownSlipCount) { shownSlipCount = count; slipCountAge = 0; }
+        slipCountAge += Time.unscaledDeltaTime;
+
+        Vector3 screen = view.WorldToScreenPoint((Vector3)game.player.position + Vector3.up * 1.05f);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)canvas.transform, screen, null, out Vector2 local);
+        slipCountText.rectTransform.anchoredPosition = local;
+
+        float pop = Mathf.Clamp01(1 - slipCountAge / .22f);
+        slipCountText.text = count.ToString(CultureInfo.InvariantCulture);
+        // Each number lands big and settles; the last one stays hotter and keeps pulsing.
+        float pulse = count == 1 ? .08f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 16)) : 0;
+        slipCountText.rectTransform.localScale = Vector3.one * (1 + .7f * pop * pop + pulse);
+        slipCountText.color = Color.Lerp(new Color(1f, .22f, .3f), Color.white, pop * .8f);
     }
 
     /// <summary>Sizes a pill to its text and hides it when there is nothing to say.</summary>
@@ -194,7 +243,7 @@ public sealed class TwinlineGuide : MonoBehaviour
         {
             if (game.TotalChargedLaunches >= promptRepetitions && !game.Charging) return "";
             if (game.Charging)
-                return game.LaunchWouldBePerfect ? "<color=#FFAD14>Gold arc: line it up with the gems and let go</color>"
+                return game.LaunchWouldBePerfect ? "<color=#FFD140>Gold arc: line it up with the coins and let go</color>"
                                                  : "Let go to launch along the arc";
             return "HOLD SPACE to charge your launch";
         }

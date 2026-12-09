@@ -1272,7 +1272,7 @@ Camera:
   m_Enabled: 1
   serializedVersion: 2
   m_ClearFlags: 2
-  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 1}
+  m_BackGroundColor: {r: 0.21, g: 0.39, b: 0.79, a: 1}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0
@@ -2526,12 +2526,60 @@ MonoBehaviour:
   maximumHoldStretch: 0.1
   releaseRecoilStrength: 0.25
   maximumReleaseRecoil: 1.2
+  maximumSwingSpeed: 9
+  swingAssist: 3.5
+  swingAssistSpeed: 4.5
+  minimumLaunchSpeed: 5
+  maximumLaunchSpeed: 10.5
+  launchLift: 0.35
+  perfectLaunchAngles: {x: 20, y: 70}
+  perfectMinimumCharge: 0.5
+  perfectHoldGrace: 0.4
+  perfectNeedsSameSwing: 1
+  maximumStreakBonus: 4
+  gemsPerAnchor: 3
+  gemArcRopeLength: {x: 2.4, y: 3.8}
+  gemArcCharge: {x: 0.6, y: 1}
+  gemArcStart: 0.2
+  gemArcSpacing: 0.15
+  gemGlideTime: 0.5
+  gemMagnetRadius: 0.75
+  gemMagnetSpeed: 5
+  gemMagnetTime: 0.9
+  gemTouchRadius: 0.42
+  showLaunchArc: 1
+  launchArcSeconds: 1.1
+  showChargeRing: 1
+  showBoundaryLines: 1
+  speedPerGem: 0.05
+  maximumSpeed: 1.5
+  speedHoldTime: 2.5
+  speedLossPerSecond: 0.04
+  speedPopupTime: 0.2
+  swingsBeforeSlip: 2
+  secondsBeforeSlip: 7
+  showGuide: 1
+  showLeaderboard: 1
+  showAtmosphere: 1
   ropeSegments: 24
   ropeVisualSlack: 0.005
   ropeVisualGravity: 4
   ropeVisualDamping: 0.97
   courseSeed: 4173
+  randomizeCourseEachRun: 1
   anchorHeightRange: {x: -1.6, y: 4.6}
+  anchorSpacingRange: {x: 5, y: 7.6}
+  anchorsPerStretch: {x: 3, y: 5}
+  anchorHeightStep: 2.6
+  anchorRunChance: 0.55
+  anchorRunRandomness: 0.25
+  authoredOpeningAnchors: 3
+  anchorColors:
+  - {r: 1, g: 0.87, b: 0.2, a: 1}
+  - {r: 0.25, g: 0.88, b: 1, a: 1}
+  - {r: 1, g: 0.45, b: 0.78, a: 1}
+  - {r: 0.5, g: 0.95, b: 0.4, a: 1}
+  - {r: 0.72, g: 0.58, b: 1, a: 1}
   gemHeightRange: {x: -4, y: 4}
   openingSlowDuration: 5
   openingScrollMultiplier: 0.5
@@ -2540,10 +2588,13 @@ MonoBehaviour:
   cameraFollowSpeed: 6
   cameraMaximumLead: 2.8
   cameraLeadInset: 2.2
+  cameraVelocityLead: 0.35
+  cameraEdgeMargin: 2.5
   anchorHighlightScale: 1.35
   chargeVisualGrowth: 0
   actionKey: 32
   hud: {fileID: 733745540}
+  pauseKey: 27
   useSceneObjects: 1
   useAuthoredCourse: 1
   sceneAnchors:
@@ -2572,12 +2623,20 @@ MonoBehaviour:
   releaseSound: {fileID: 8300000, guid: 22eeadfd059584ef7b5c0a781d1ae215, type: 3}
   gemSound: {fileID: 8300000, guid: 1f97f3dfdf1a649e98696a2e56e74587, type: 3}
   crashSound: {fileID: 8300000, guid: 7720b6cdd691e4d0b956aca9dd76b527, type: 3}
-  attachVolume: 0.22
+  launchSound: {fileID: 8300000, guid: c15e5ca0c43154477a3ea51ab578ddf1, type: 3}
+  perfectSound: {fileID: 0}
+  speedSound: {fileID: 0}
+  speedVolume: 0.3
+  perfectVolume: 0.55
+  attachVolume: 0.5
   releaseVolume: 0.18
   gemVolume: 0.24
   crashVolume: 0.35
-  pumpVolume: 0.24
+  pumpVolume: 0.45
   musicSource: {fileID: 491570214}
+  playGeneratedSoundtrack: 1
+  soundtrackVolume: 0.55
+  soundtrackEcho: 0.25
 --- !u!4 &2072849264
 Transform:
   m_ObjectHideFlags: 0

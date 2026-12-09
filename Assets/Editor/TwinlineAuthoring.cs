@@ -26,10 +26,10 @@ public static class TwinlineAuthoring
     private const int SpriteSupersampling = 4;
     private const float PixelsPerUnit = 128f;
 
-    private static readonly Color PlayerRed = new Color(1f, .28f, .22f);
-    private static readonly Color NodeYellow = new Color(1f, .88f, .18f);
-    private static readonly Color GemGold = new Color(1f, .68f, .08f);
-    private static readonly Color RopeTint = new Color(1f, .92f, .42f);
+    private static readonly Color PlayerRed = TwinSwingGame.PlayerRed;
+    private static readonly Color NodeYellow = TwinSwingGame.NodeYellow;
+    private static readonly Color GemGold = TwinSwingGame.GemGold;
+    private static readonly Color RopeTint = TwinSwingGame.RopeTint;
 
     private sealed class AuthoredAssets
     {
