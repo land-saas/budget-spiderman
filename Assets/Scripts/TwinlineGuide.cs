@@ -205,7 +205,8 @@ public sealed class TwinlineGuide : MonoBehaviour
     /// <summary>A red 3, 2, 1 that follows the ball and pops on each new number as the rope is about to slip.</summary>
     private void UpdateSlipCountdown(TwinSwingGame.Mode state)
     {
-        int count = showSlipCountdown && state == TwinSwingGame.Mode.Flying && game.Attached ? game.SlipCountdown : 0;
+        bool numbers = showSlipCountdown && game.slipWarning != TwinSwingGame.SlipWarningStyle.AnchorRing;
+        int count = numbers && state == TwinSwingGame.Mode.Flying && game.Attached ? game.SlipCountdown : 0;
         var view = game.sharedCamera != null ? game.sharedCamera : Camera.main;
         if (count <= 0 || view == null || game.player == null)
         {

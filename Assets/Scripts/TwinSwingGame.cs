@@ -157,6 +157,15 @@ public sealed class TwinSwingGame : MonoBehaviour
     [Min(0)] public float swingsBeforeSlip=2f;
     [Tooltip("Seconds on one anchor before the rope slips, however you swing. 0 turns this off.")]
     [Min(0)] public float secondsBeforeSlip=7f;
+    public enum SlipWarningStyle { AnchorRing, Numbers, Both }
+    [Tooltip("How the run-up to a rope slip is shown. Anchor Ring: a thin ring hugging the held anchor, one segment per half swing, easing away as you swing. Numbers: the red 3, 2, 1 above the ball. Both: the two together, for comparing.")]
+    public SlipWarningStyle slipWarning=SlipWarningStyle.AnchorRing;
+    [Tooltip("Thickness of the anchor ring, in world units.")]
+    [Min(.01f)] public float slipRingWidth=.11f;
+    [Tooltip("Ring color by stage: with all segments left, then each stage after (with 4 segments: 4, 3, 2 and 1 left).")]
+    public Color[] slipStageColors={new Color(1f,.97f,.88f),new Color(1f,.97f,.88f),new Color(1f,.62f,.18f),new Color(1f,.28f,.36f)};
+    [Tooltip("How far outside the anchor's own ring the slip ring sits, in world units.")]
+    public float slipRingGap=.12f;
     [Tooltip("Adds the on-screen how-to-play panel, prompts, gem counter and streak popups.")]
     public bool showGuide=true;
     [Tooltip("After a crash, shows the final distance, asks for a name when the run makes the top 10, and lists the top 10 with a Retry button.")]
@@ -344,6 +353,14 @@ public sealed class TwinSwingGame : MonoBehaviour
     private Vector2[] traceCenters=new Vector2[0];
     private float[] traceReach=new float[0];
     private LineRenderer hazardDot,hazardRing;
+    private const int MaxSlipSegments=8;
+    private readonly List<LineRenderer> slipSegments=new List<LineRenderer>();
+    private readonly Vector3[] slipArcPoints=new Vector3[24];
+    private int slipSegmentsLeft;
+    private float slipShown,slipRingAppear,slipRingRadius=.35f;
+    private Vector2 slipRingCenter;
+    private Color slipRingColor=Color.white;
+    private float slipSwell;
     private readonly Vector3[] hazardDotPoints=new Vector3[24],hazardRingPoints=new Vector3[32];
 
     private void Awake()
@@ -479,7 +496,7 @@ public sealed class TwinSwingGame : MonoBehaviour
         Streak=0;PerfectPopup=0;LastLaunchPerfect=false;magnetTimer=0;
         SpeedMultiplier=1f;SpeedPopup=0;speedIdle=0;
         RopeWear=0;SlipPopup=0;slippedAnchor=null;halfSwings=0;hangTime=0;
-        SlipCountdown=0;lastSwingTurnTime=halfSwingDuration=0;
+        SlipCountdown=0;lastSwingTurnTime=halfSwingDuration=0;slipRingAppear=0;
         for(int i=0;i<gemGlideAge.Length;i++) gemGlideAge[i]=-1;
         spaceHolding=false;
         ReleaseSwing();
@@ -634,6 +651,8 @@ public sealed class TwinSwingGame : MonoBehaviour
         RetargetGemsOnGrab();
         halfSwings=0;lastSwingSign=0;hangTime=0;RopeWear=0;slippedAnchor=null;
         SlipCountdown=0;lastSwingTurnTime=halfSwingDuration=0;
+        slipSegmentsLeft=SlipSegmentCount();slipShown=slipSegmentsLeft;slipRingAppear=0;slipSwell=0;
+        slipRingColor=SlipStageColor(slipSegmentsLeft,slipSegmentsLeft);
         Grabbed?.Invoke(anchorWorldPosition);
         Play(attachSound,attachVolume);
     }
@@ -1555,6 +1574,86 @@ public sealed class TwinSwingGame : MonoBehaviour
         // Drawn on top of the anchor's star: a filled red dot the size of its deadly center, and a pulsing ring.
         hazardDot=GuideLine("Hazard center",hazardDotPoints.Length,.1f,11);hazardDot.loop=true;
         hazardRing=GuideLine("Hazard ring",hazardRingPoints.Length,.05f,11);hazardRing.loop=true;
+        for(int i=0;i<MaxSlipSegments;i++)
+        {
+            var segment=GuideLine("Slip ring segment "+i,slipArcPoints.Length,slipRingWidth,9);
+            segment.numCapVertices=5;
+            slipSegments.Add(segment);
+        }
+    }
+
+    /// <summary>The ring's color with this many segments left (of count), from Slip Stage Colors.</summary>
+    private Color SlipStageColor(int count,int left)
+    {
+        if(slipStageColors==null || slipStageColors.Length==0) return Color.white;
+        if(count<=1) { count=4; }
+        int stage=Mathf.Clamp(Mathf.RoundToInt((count-left)/(float)count*slipStageColors.Length),0,slipStageColors.Length-1);
+        return slipStageColors[stage];
+    }
+
+    /// <summary>One ring segment per half swing allowed; a single smooth ring when only the time limit applies.</summary>
+    private int SlipSegmentCount()
+    {
+        int halves=Mathf.RoundToInt(swingsBeforeSlip*2);
+        return halves>=1 && halves<=MaxSlipSegments?halves:1;
+    }
+
+    /// <summary>
+    /// A thin ring hugging the held anchor, in the anchor's own soft color, shows how long the
+    /// grip lasts: one rounded segment per half swing. When you change swing direction the last
+    /// segment eases away along its arc. The final segment warms to red and breathes slowly
+    /// until the rope slips. The ring fades in on grabbing and out on letting go.
+    /// </summary>
+    private void UpdateSlipRing()
+    {
+        if(slipSegments.Count==0) return;
+        float dt=Time.unscaledDeltaTime,t=Time.unscaledTime;
+        bool show=slipWarning!=SlipWarningStyle.Numbers && (swingsBeforeSlip>0 || secondsBeforeSlip>0) &&
+            State==Mode.Flying && Attached && activeAnchor!=null;
+        int count=SlipSegmentCount();
+        float left=1-RopeWear;
+        if(show)
+        {
+            int whole=Mathf.CeilToInt(left*count-.001f);
+            // Each segment that goes makes the ring swell briefly, so the change is felt.
+            if(whole<slipSegmentsLeft) slipSwell=1;
+            slipSegmentsLeft=whole;
+            // Segments ease away instead of vanishing; a smooth time-limit drain is followed closely.
+            slipShown=Mathf.MoveTowards(slipShown,left*count,dt*3.5f);
+            slipRingCenter=anchorWorldPosition;
+            var ringRenderer=activeAnchor.ring!=null?activeAnchor.ring.GetComponent<Renderer>():null;
+            slipRingRadius=(ringRenderer!=null?ringRenderer.bounds.extents.x:.25f)+slipRingGap;
+            Color stage=SlipStageColor(count,count>1?whole:Mathf.CeilToInt(left*4-.001f));
+            slipRingColor=Color.Lerp(slipRingColor,stage,1-Mathf.Exp(-dt*12));
+            slipRingColor.a=1;
+        }
+        slipSwell=Mathf.MoveTowards(slipSwell,0,dt/.35f);
+        slipRingAppear=Mathf.MoveTowards(slipRingAppear,show?1:0,dt*(show?6f:8f));
+        float span=360f/count,gap=count>1?16f:0f;
+        Color color=slipRingColor;color.a*=slipRingAppear;
+        bool lastOne=count>1?slipShown<=1.001f:RopeWear>.75f;
+        // The final segment breathes until the rope slips.
+        if(lastOne) color.a*=.55f+.45f*(.5f+.5f*Mathf.Sin(t*7f));
+        float width=slipRingWidth*(1+.6f*Mathf.SmoothStep(0,1,slipSwell));
+        for(int k=0;k<slipSegments.Count;k++)
+        {
+            var line=slipSegments[k];
+            // The last segment clockwise goes first, so what is left always starts at the top.
+            float fill=slipRingAppear>0 && k<count?Mathf.Clamp01(slipShown-k):0;
+            line.enabled=fill>.02f;
+            if(!line.enabled) continue;
+            float from=k*span+gap*.5f,to=from+(span-gap)*fill;
+            int points=Mathf.Clamp(Mathf.CeilToInt(slipArcPoints.Length*fill),2,slipArcPoints.Length);
+            for(int i=0;i<points;i++)
+            {
+                float angle=(90f-Mathf.Lerp(from,to,i/(float)(points-1)))*Mathf.Deg2Rad;
+                slipArcPoints[i]=(Vector3)slipRingCenter+new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0)*slipRingRadius;
+            }
+            line.positionCount=points;
+            line.SetPositions(slipArcPoints);
+            line.startWidth=line.endWidth=width;
+            line.startColor=line.endColor=color;
+        }
     }
 
     /// <summary>
@@ -1629,6 +1728,7 @@ public sealed class TwinSwingGame : MonoBehaviour
             }
         }
         UpdateHazardMarker();
+        UpdateSlipRing();
 
         // Charge ring: fills clockwise as you hold Space.
         chargeRing.enabled=showChargeRing && flying && Charging;
