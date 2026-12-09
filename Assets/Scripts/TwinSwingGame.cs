@@ -26,6 +26,8 @@ public sealed class TwinSwingGame : MonoBehaviour
     public bool AnchorInReach { get; private set; }
     public bool Charging => Attached && spaceHolding && pumpCharge>0;
     public bool LaunchWouldBePerfect { get; private set; }
+    /// <summary>The anchor whose center the launch arc runs into right now, or null. Letting go now would crash into it.</summary>
+    public SwingAnchor LaunchHazard { get; private set; }
     /// <summary>True when the charge was held too long or across a swing, so it can't be perfect.</summary>
     public bool ChargeStale { get; private set; }
     /// <summary>How worn the current rope is, 0 when you grab to 1 when it slips.</summary>
@@ -99,9 +101,14 @@ public sealed class TwinSwingGame : MonoBehaviour
     [Min(0)] public float maximumLaunchSpeed=10.5f;
     [Tooltip("Tilts every launch slightly upward so releasing at the bottom of a swing still carries you forward.")]
     [Range(0,1)] public float launchLift=.35f;
-    [Tooltip("A launch heading forward and up between these angles, with at least half charge, counts as perfect.")]
+    [Tooltip("Each anchor's coin path leaves heading forward and up at an angle inside this range.")]
     public Vector2 perfectLaunchAngles=new Vector2(20,70);
+    [Tooltip("A perfect needs at least this much charge, as well as an arc through the coins.")]
     [Range(0,1)] public float perfectMinimumCharge=.5f;
+    [Tooltip("A launch is perfect only when its arc passes this close to every coin of the anchor, so a perfect always collects them all.")]
+    [Min(0)] public float perfectCoinTolerance=.4f;
+    [Tooltip("Room a perfect arc keeps from the floor, the ceiling and every anchor center, so a perfect can never crash. Coin paths are built with the same room.")]
+    [Min(0)] public float perfectSafetyMargin=.15f;
     [Tooltip("Seconds you can keep holding at full charge and still get a perfect. Hold longer and the charge goes stale.")]
     [Min(0)] public float perfectHoldGrace=.4f;
     [Tooltip("A perfect needs the charge to start on the same swing you let go on. Holding through a change of swing direction goes stale.")]
@@ -132,6 +139,8 @@ public sealed class TwinSwingGame : MonoBehaviour
     [Min(.2f)] public float launchArcSeconds=1.1f;
     public bool showChargeRing=true;
     public bool showBoundaryLines=true;
+    [Tooltip("Flashes an anchor's center red while the launch arc runs into it, warning that letting go now would crash.")]
+    public bool showLaunchHazard=true;
     [Header("Speed")]
     [Tooltip("Every gem speeds the whole game up by this much (0.05 = 5%).")]
     [Min(0)] public float speedPerGem=.05f;
@@ -295,8 +304,11 @@ public sealed class TwinSwingGame : MonoBehaviour
     private readonly List<BoxCollider2D> boundaries=new List<BoxCollider2D>();
     private readonly List<Vector3> initialBoundaryPositions=new List<Vector3>();
     private SwingAnchor activeAnchor;
-    private Collider2D attachedPlayerCollider,attachedAnchorCollider;
-    private bool previousAnchorCollisionIgnored;
+    // Anchors the player passes through, with each pair's earlier ignore setting: every anchor
+    // while on a rope, and after letting go, any anchor still overlapping until the player is clear.
+    private readonly Dictionary<Collider2D,bool> passThroughAnchors=new Dictionary<Collider2D,bool>();
+    private readonly List<Collider2D> clearedAnchors=new List<Collider2D>();
+    private Collider2D playerCollider;
     private Mesh disc;
     private Material ink;
     private System.Random rng;
@@ -325,6 +337,14 @@ public sealed class TwinSwingGame : MonoBehaviour
     private Vector3[] gemGlideFrom=new Vector3[0],gemGlideTo=new Vector3[0];
     private float[] gemGlideAge=new float[0];
     private float magnetTimer;
+    // Where each anchor's coins sit on its perfect path (collected or not), and that path's launch.
+    private Vector3[] coinTargets=new Vector3[0];
+    private Vector2[] coinPathStart=new Vector2[0],coinPathVelocity=new Vector2[0];
+    private readonly Vector3[] traceScratch=new Vector3[48];
+    private Vector2[] traceCenters=new Vector2[0];
+    private float[] traceReach=new float[0];
+    private LineRenderer hazardDot,hazardRing;
+    private readonly Vector3[] hazardDotPoints=new Vector3[24],hazardRingPoints=new Vector3[32];
 
     private void Awake()
     {
@@ -473,6 +493,8 @@ public sealed class TwinSwingGame : MonoBehaviour
         for(int i=0;i<anchors.Count;i++) PlaceGemsForAnchor(i);
         for(int i=0;i<boundaries.Count;i++) boundaries[i].transform.position=initialBoundaryPositions[i];
         Physics2D.SyncTransforms();
+        RestoreAnchorCollisions(true);
+        LaunchHazard=null;
         RunReset?.Invoke();
     }
 
@@ -603,14 +625,8 @@ public sealed class TwinSwingGame : MonoBehaviour
         swingJoint.maxDistanceOnly=false;
         swingJoint.enableCollision=false;
         swingJoint.breakForce=Mathf.Infinity;
-        // A world-connected joint cannot automatically suppress player/pivot collisions.
-        attachedPlayerCollider=player.GetComponent<Collider2D>();
-        attachedAnchorCollider=nearest.GetComponent<Collider2D>();
-        if(attachedPlayerCollider!=null && attachedAnchorCollider!=null)
-        {
-            previousAnchorCollisionIgnored=Physics2D.GetIgnoreCollision(attachedPlayerCollider,attachedAnchorCollider);
-            Physics2D.IgnoreCollision(attachedPlayerCollider,attachedAnchorCollider,true);
-        }
+        // On a rope you can't crash into any anchor: a long swing may sweep through the next one.
+        PassThroughAllAnchors();
         rope.enabled=true;
         ResetRopeVisual();
         attachPulse=.35f;
@@ -624,9 +640,8 @@ public sealed class TwinSwingGame : MonoBehaviour
 
     public void ReleaseSwing()
     {
-        if(attachedPlayerCollider!=null && attachedAnchorCollider!=null)
-            Physics2D.IgnoreCollision(attachedPlayerCollider,attachedAnchorCollider,previousAnchorCollisionIgnored);
-        attachedPlayerCollider=attachedAnchorCollider=null;
+        // Anchors become solid again, except one you are still inside: it stays passable until you are clear of it.
+        RestoreAnchorCollisions(false);
         activeAnchor=null;
         CancelHeldAction();
         ropePositions=null;
@@ -639,6 +654,62 @@ public sealed class TwinSwingGame : MonoBehaviour
             Play(releaseSound,releaseVolume);
         }
         if(rope!=null) rope.enabled=false;
+    }
+
+    private Collider2D PlayerCollider
+    {
+        get { if(playerCollider==null && player!=null) playerCollider=player.GetComponent<Collider2D>(); return playerCollider; }
+    }
+
+    /// <summary>Lets the player pass through every anchor, remembering each pair's earlier setting.</summary>
+    private void PassThroughAllAnchors()
+    {
+        var own=PlayerCollider;
+        if(own==null) return;
+        foreach(var anchor in anchors)
+        {
+            var collider=anchor.GetComponent<Collider2D>();
+            if(collider==null || passThroughAnchors.ContainsKey(collider)) continue;
+            passThroughAnchors[collider]=Physics2D.GetIgnoreCollision(own,collider);
+            Physics2D.IgnoreCollision(own,collider,true);
+        }
+    }
+
+    /// <summary>
+    /// Makes pass-through anchors solid again. Unless all is set, an anchor the player still
+    /// overlaps stays passable, so letting go inside one never crashes on the spot.
+    /// </summary>
+    private void RestoreAnchorCollisions(bool all)
+    {
+        if(passThroughAnchors.Count==0) return;
+        var own=PlayerCollider;
+        clearedAnchors.Clear();
+        foreach(var pair in passThroughAnchors)
+        {
+            var collider=pair.Key;
+            if(all || collider==null || own==null ||
+               ((Vector2)collider.transform.position-player.position).magnitude>ContactDistance(collider)+.05f)
+                clearedAnchors.Add(collider);
+        }
+        foreach(var collider in clearedAnchors)
+        {
+            if(collider!=null && own!=null) Physics2D.IgnoreCollision(own,collider,passThroughAnchors[collider]);
+            passThroughAnchors.Remove(collider);
+        }
+    }
+
+    /// <summary>Distance between the player's and an anchor's centers at which they touch.</summary>
+    private float ContactDistance(Collider2D anchorCollider) => ColliderRadius(anchorCollider)+ColliderRadius(PlayerCollider);
+
+    private static float ColliderRadius(Collider2D collider)
+    {
+        if(collider==null) return 0;
+        if(collider is CircleCollider2D circle)
+        {
+            Vector3 scale=circle.transform.lossyScale;
+            return circle.radius*Mathf.Max(Mathf.Abs(scale.x),Mathf.Abs(scale.y));
+        }
+        return Mathf.Max(collider.bounds.extents.x,collider.bounds.extents.y);
     }
 
     public void CollectGem(SwingGemPickup gem)
@@ -710,6 +781,7 @@ public sealed class TwinSwingGame : MonoBehaviour
         }
         if(State!=Mode.Flying) return;
         if(spaceHolding && !Attached) TryAttach();
+        if(!Attached) RestoreAnchorCollisions(false);
         ApplySwingAssist(dt);
         UpdateRopeWear(dt);
         player.linearVelocity=Vector2.ClampMagnitude(player.linearVelocity,
@@ -840,11 +912,93 @@ public sealed class TwinSwingGame : MonoBehaviour
         return direction*Mathf.Min(speed,Mathf.Max(maximumLaunchSpeed,1),maximumPlayerSpeed);
     }
 
-    private bool IsPerfect(Vector2 velocity,float charge)
+    /// <summary>
+    /// A launch is perfect when its arc runs through every coin of the anchor you hold and
+    /// crashes into nothing on the way: a perfect always collects them all and is always safe.
+    /// It also needs a fresh charge of at least Perfect Minimum Charge.
+    /// </summary>
+    private bool IsPerfect(Vector2 start,Vector2 velocity,float charge)
     {
         if(velocity.x<=0 || charge<perfectMinimumCharge || ChargeStale) return false;
-        float angle=Mathf.Atan2(velocity.y,velocity.x)*Mathf.Rad2Deg;
-        return angle>=perfectLaunchAngles.x && angle<=perfectLaunchAngles.y;
+        int anchorIndex=anchors.IndexOf(activeAnchor);
+        int per=Mathf.Max(1,gemsPerAnchor);
+        if(anchorIndex<0 || (anchorIndex+1)*per>coinTargets.Length) return false;
+        int used=TraceLaunch(start,velocity,launchArcSeconds,traceScratch,perfectSafetyMargin,out var hazard,out bool hitsEdge);
+        if(hazard!=null || hitsEdge) return false;
+        for(int j=0;j<per;j++)
+            if(DistanceToPath(traceScratch,used,coinTargets[anchorIndex*per+j])>perfectCoinTolerance) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Follows a launch the way the arc preview draws it, writing the path into points. Stops
+    /// where it would crash: the floor or ceiling, or an anchor center the player isn't already
+    /// inside. Margin adds room around both. Returns how many points were written.
+    /// </summary>
+    private int TraceLaunch(Vector2 start,Vector2 velocity,float seconds,Vector3[] points,float margin,out SwingAnchor hazard,out bool hitsEdge)
+    {
+        hazard=null;hitsEdge=false;
+        float radius=ColliderRadius(PlayerCollider);
+        float ceiling=FloorCeilingInnerEdge(true)-radius-margin,floor=FloorCeilingInnerEdge(false)+radius+margin;
+        Vector2 g=new Vector2(0,-gravity);
+        float step=seconds/(points.Length-1);
+        // Each anchor's center and reach, once per trace. An anchor the player is already inside
+        // stays passable after letting go (see RestoreAnchorCollisions), so it is left out.
+        if(traceCenters.Length<anchors.Count) { traceCenters=new Vector2[anchors.Count];traceReach=new float[anchors.Count]; }
+        for(int a=0;a<anchors.Count;a++)
+        {
+            var collider=anchors[a].GetComponent<Collider2D>();
+            traceCenters[a]=anchors[a].body.position;
+            float contact=ContactDistance(collider);
+            bool inside=collider==null || (start-traceCenters[a]).magnitude<=contact+.05f;
+            traceReach[a]=inside?-1:contact+margin;
+        }
+        Vector2 p=start;
+        points[0]=p;
+        for(int i=1;i<points.Length;i++)
+        {
+            Vector2 next=p+velocity*step+.5f*g*step*step;velocity+=g*step;
+            // The first anchor center this stretch of the path touches, nearest first.
+            float firstT=float.MaxValue;
+            for(int a=0;a<anchors.Count;a++)
+            {
+                if(traceReach[a]<0) continue;
+                float t=SegmentHitTime(p,next,traceCenters[a],traceReach[a]);
+                if(t<firstT) { firstT=t;hazard=anchors[a]; }
+            }
+            if(hazard!=null) { points[i]=Vector2.Lerp(p,next,firstT);return i+1; }
+            points[i]=next;
+            if(next.y>=ceiling || next.y<=floor) { hitsEdge=true;return i+1; }
+            p=next;
+        }
+        return points.Length;
+    }
+
+    /// <summary>How far along a→b (0 to 1) the segment first comes within reach of center, or MaxValue.</summary>
+    private static float SegmentHitTime(Vector2 a,Vector2 b,Vector2 center,float reach)
+    {
+        Vector2 d=b-a,f=a-center;
+        float A=Vector2.Dot(d,d),B=2*Vector2.Dot(f,d),C=Vector2.Dot(f,f)-reach*reach;
+        if(C<=0) return 0;
+        if(A<1e-8f) return float.MaxValue;
+        float disc=B*B-4*A*C;
+        if(disc<0) return float.MaxValue;
+        float t=(-B-Mathf.Sqrt(disc))/(2*A);
+        return t>=0 && t<=1?t:float.MaxValue;
+    }
+
+    /// <summary>The closest the first count points of a path come to a point.</summary>
+    private static float DistanceToPath(Vector3[] points,int count,Vector2 target)
+    {
+        float best=float.MaxValue;
+        for(int i=0;i<count;i++)
+        {
+            Vector2 a=points[i],b=i+1<count?(Vector2)points[i+1]:a;
+            Vector2 ab=b-a;
+            float t=ab.sqrMagnitude>1e-8f?Mathf.Clamp01(Vector2.Dot(target-a,ab)/ab.sqrMagnitude):0;
+            best=Mathf.Min(best,(a+ab*t-target).magnitude);
+        }
+        return best;
     }
 
     private void Launch()
@@ -852,9 +1006,9 @@ public sealed class TwinSwingGame : MonoBehaviour
         if(!Attached || activeAnchor==null) return;
         float charge=pumpCharge;
         Vector2 velocity=PredictLaunchVelocity();
+        LastLaunchPerfect=IsPerfect(player.position,velocity,charge);
         player.linearVelocity=velocity;
-        LastLaunchPerfect=IsPerfect(velocity,charge);
-        if(LastLaunchPerfect) { Streak++;PerfectPopup=1f;flash=Mathf.Max(flash,.12f);magnetTimer=gemMagnetTime; }
+        if(LastLaunchPerfect) { Streak++;PerfectPopup=1f;flash=Mathf.Max(flash,.12f);magnetTimer=gemMagnetTime;SettleCoins(); }
         else Streak=0;
         if(charge>0) TotalChargedLaunches++;
         Launched?.Invoke(player.position,velocity,LastLaunchPerfect);
@@ -866,6 +1020,23 @@ public sealed class TwinSwingGame : MonoBehaviour
         Play(launchSound,pumpVolume);
         if(LastLaunchPerfect) Play(perfectSound,perfectVolume);
         pumpCharge=0;
+    }
+
+    /// <summary>
+    /// A perfect is judged against where the held anchor's coins belong, so any coin still
+    /// gliding there finishes at once: a quick perfect release still collects them all.
+    /// </summary>
+    private void SettleCoins()
+    {
+        int anchorIndex=anchors.IndexOf(activeAnchor),per=Mathf.Max(1,gemsPerAnchor);
+        if(anchorIndex<0) return;
+        for(int j=0;j<per;j++)
+        {
+            int k=anchorIndex*per+j;
+            if(k>=gems.Count || k>=coinTargets.Length || gems[k].collected) continue;
+            gems[k].transform.position=coinTargets[k];
+            if(k<gemGlideAge.Length) gemGlideAge[k]=-1;
+        }
     }
 
     private float RecycleBehindX()
@@ -888,9 +1059,54 @@ public sealed class TwinSwingGame : MonoBehaviour
                 foreach(var other in anchors) if(other.body.position.x>last.x) last=other.body.position;
                 last.x=Mathf.Max(last.x,player.position.x+sharedCamera.orthographicSize*sharedCamera.aspect);
                 PlaceAnchor(i,last.x,last.y);
+                MoveOffCoinPaths(i);
                 PlaceGemsForAnchor(i);
             }
         }
+    }
+
+    /// <summary>
+    /// A newly placed anchor must not sit on another anchor's coin path, or following those
+    /// coins would crash into it. Tries nearby heights until it is clear; keeps its place if none is.
+    /// </summary>
+    private void MoveOffCoinPaths(int anchorIndex)
+    {
+        if(!BlocksCoinPath(anchorIndex)) return;
+        var anchor=anchors[anchorIndex];
+        Vector2 original=anchor.body.position;
+        float low=Mathf.Min(anchorHeightRange.x,anchorHeightRange.y),high=Mathf.Max(anchorHeightRange.x,anchorHeightRange.y);
+        foreach(float offset in new[]{1.2f,-1.2f,2.4f,-2.4f,3.6f,-3.6f})
+        {
+            SetAnchorPosition(anchor,new Vector2(original.x,Mathf.Clamp(original.y+offset,low,high)));
+            if(!BlocksCoinPath(anchorIndex)) return;
+        }
+        SetAnchorPosition(anchor,original);
+    }
+
+    private bool BlocksCoinPath(int anchorIndex)
+    {
+        var anchor=anchors[anchorIndex];
+        float reach=ContactDistance(anchor.GetComponent<Collider2D>())+perfectSafetyMargin;
+        Vector2 center=anchor.body.position;
+        for(int k=0;k<coinPathStart.Length && k<anchors.Count;k++)
+        {
+            if(k==anchorIndex) continue;
+            Vector2 p=coinPathStart[k],v=coinPathVelocity[k];
+            float step=launchArcSeconds/(traceScratch.Length-1);
+            for(int i=0;i<traceScratch.Length;i++)
+            {
+                traceScratch[i]=p;
+                p+=v*step+.5f*new Vector2(0,-gravity)*step*step;v+=new Vector2(0,-gravity)*step;
+            }
+            if(DistanceToPath(traceScratch,traceScratch.Length,center)<reach) return true;
+        }
+        return false;
+    }
+
+    private static void SetAnchorPosition(SwingAnchor anchor,Vector2 position)
+    {
+        anchor.body.position=position;
+        anchor.body.transform.position=new Vector3(position.x,position.y,0);
     }
 
     /// <summary>An anchor only moves ahead once its gems are collected or offscreen behind.</summary>
@@ -911,6 +1127,8 @@ public sealed class TwinSwingGame : MonoBehaviour
     /// forward on a rope of a typical length, let go moving up and forward with a solid
     /// charge. The rope length, charge and angle vary per anchor, so lining the gold
     /// launch arc up with the gems is the skill, and perfects are how you collect them.
+    /// A path that would crash (into an anchor center, the floor or the ceiling) is
+    /// rerolled, so following the coins is always safe.
     /// </summary>
     private void PlaceGemsForAnchor(int anchorIndex)
     {
@@ -920,22 +1138,16 @@ public sealed class TwinSwingGame : MonoBehaviour
             gemArcDesignCharge=new float[anchors.Count];
         }
         float Pick(Vector2 range)=>Mathf.Lerp(range.x,range.y,(float)rng.NextDouble());
-        float ropeLength=Mathf.Clamp(Pick(gemArcRopeLength),minRopeLength,maxRopeLength);
-        gemArcDesignCharge[anchorIndex]=Mathf.Clamp(Pick(gemArcCharge),perfectMinimumCharge,1f);
-        float lowAngle=Mathf.Min(perfectLaunchAngles.x+10,perfectLaunchAngles.y);
-        float highAngle=Mathf.Max(perfectLaunchAngles.y-10,lowAngle);
-        float targetAngle=Mathf.Lerp(lowAngle,highAngle,(float)rng.NextDouble());
-
-        // Find where on the forward upswing a release heads off at the target angle.
-        float bestTheta=0,bestError=float.MaxValue;
-        for(float theta=0;theta<=85f;theta+=.5f)
+        LaunchAngleRange(out float lowAngle,out float highAngle);
+        float ropeLength=0;
+        for(int attempt=0;attempt<12;attempt++)
         {
-            float r=theta*Mathf.Deg2Rad;
-            float angle=Mathf.Atan2(Mathf.Sin(r)+launchLift,Mathf.Cos(r))*Mathf.Rad2Deg;
-            float error=Mathf.Abs(angle-targetAngle);
-            if(error<bestError) { bestError=error;bestTheta=r; }
+            ropeLength=Mathf.Clamp(Pick(gemArcRopeLength),minRopeLength,maxRopeLength);
+            gemArcDesignCharge[anchorIndex]=Mathf.Clamp(Pick(gemArcCharge),perfectMinimumCharge,1f);
+            gemArcTheta[anchorIndex]=ThetaForLaunchAngle(Mathf.Lerp(lowAngle,highAngle,(float)rng.NextDouble()));
+            if(CoinPathIsSafe(anchorIndex,ropeLength,0)) break;
         }
-        gemArcTheta[anchorIndex]=bestTheta;
+        SetCoinPath(anchorIndex,ropeLength,0);
 
         int per=Mathf.Max(1,gemsPerAnchor);
         for(int j=0;j<per;j++)
@@ -946,10 +1158,43 @@ public sealed class TwinSwingGame : MonoBehaviour
             gem.collected=false;
             gem.pickupCollider.enabled=true;
             gem.visual.gameObject.SetActive(true);
-            gem.transform.position=DesignedGemPosition(anchorIndex,j,ropeLength,0);
+            gem.transform.position=coinTargets[k];
             if(k<gemGlideAge.Length) gemGlideAge[k]=-1;
             gem.index=nextGem++;
         }
+    }
+
+    /// <summary>The launch angles coin paths use: inside Perfect Launch Angles, 10 degrees in from each end.</summary>
+    private void LaunchAngleRange(out float low,out float high)
+    {
+        low=Mathf.Min(perfectLaunchAngles.x+10,perfectLaunchAngles.y);
+        high=Mathf.Max(perfectLaunchAngles.y-10,low);
+    }
+
+    /// <summary>Where on the forward upswing (radians from straight down) a release heads off at this angle.</summary>
+    private float ThetaForLaunchAngle(float targetAngle)
+    {
+        float bestTheta=0,bestError=float.MaxValue;
+        for(float theta=0;theta<=85f;theta+=.5f)
+        {
+            float r=theta*Mathf.Deg2Rad;
+            float angle=Mathf.Atan2(Mathf.Sin(r)+launchLift,Mathf.Cos(r))*Mathf.Rad2Deg;
+            float error=Mathf.Abs(angle-targetAngle);
+            if(error<bestError) { bestError=error;bestTheta=r; }
+        }
+        return bestTheta;
+    }
+
+    /// <summary>The release point and launch velocity of an anchor's designed perfect.</summary>
+    private void DesignedLaunch(int anchorIndex,float ropeLength,float swingSpeed,out Vector2 release,out Vector2 velocity)
+    {
+        float theta=gemArcTheta[anchorIndex];
+        Vector2 anchor=anchors[anchorIndex].body.position;
+        release=anchor+new Vector2(Mathf.Sin(theta),-Mathf.Cos(theta))*ropeLength;
+        Vector2 direction=new Vector2(Mathf.Cos(theta),Mathf.Sin(theta)+launchLift).normalized;
+        float speed=Mathf.Max(swingSpeed,Mathf.Lerp(minimumLaunchSpeed,maximumLaunchSpeed,gemArcDesignCharge[anchorIndex]));
+        speed=Mathf.Min(speed,maximumLaunchSpeed,maximumPlayerSpeed);
+        velocity=direction*speed;
     }
 
     /// <summary>
@@ -958,13 +1203,38 @@ public sealed class TwinSwingGame : MonoBehaviour
     /// </summary>
     private Vector3 DesignedGemPosition(int anchorIndex,int j,float ropeLength,float swingSpeed)
     {
-        float theta=gemArcTheta[anchorIndex];
-        Vector2 anchor=anchors[anchorIndex].body.position;
-        Vector2 release=anchor+new Vector2(Mathf.Sin(theta),-Mathf.Cos(theta))*ropeLength;
-        Vector2 direction=new Vector2(Mathf.Cos(theta),Mathf.Sin(theta)+launchLift).normalized;
-        float speed=Mathf.Max(swingSpeed,Mathf.Lerp(minimumLaunchSpeed,maximumLaunchSpeed,gemArcDesignCharge[anchorIndex]));
-        speed=Mathf.Min(speed,maximumLaunchSpeed,maximumPlayerSpeed);
-        return ArcPoint(release,direction*speed,gemArcStart+j*gemArcSpacing);
+        DesignedLaunch(anchorIndex,ropeLength,swingSpeed,out var release,out var velocity);
+        return ArcPoint(release,velocity,gemArcStart+j*gemArcSpacing);
+    }
+
+    /// <summary>
+    /// True when an anchor's designed perfect path keeps clear of every anchor center, the
+    /// floor and the ceiling for the length of the launch arc, and no coin on it has to be
+    /// pushed off the path to stay on screen.
+    /// </summary>
+    private bool CoinPathIsSafe(int anchorIndex,float ropeLength,float swingSpeed)
+    {
+        DesignedLaunch(anchorIndex,ropeLength,swingSpeed,out var release,out var velocity);
+        float low=FloorCeilingInnerEdge(false)+.5f,high=FloorCeilingInnerEdge(true)-.5f;
+        int per=Mathf.Max(1,gemsPerAnchor);
+        for(int j=0;j<per;j++)
+        {
+            float t=gemArcStart+j*gemArcSpacing;
+            float y=release.y+velocity.y*t-.5f*gravity*t*t;
+            if(y<low || y>high) return false;
+        }
+        TraceLaunch(release,velocity,launchArcSeconds,traceScratch,perfectSafetyMargin,out var hazard,out bool hitsEdge);
+        return hazard==null && !hitsEdge;
+    }
+
+    /// <summary>Records an anchor's coin path and where each of its coins belongs on it.</summary>
+    private void SetCoinPath(int anchorIndex,float ropeLength,float swingSpeed)
+    {
+        int per=Mathf.Max(1,gemsPerAnchor);
+        if(coinTargets.Length!=anchors.Count*per) coinTargets=new Vector3[anchors.Count*per];
+        if(coinPathStart.Length!=anchors.Count) { coinPathStart=new Vector2[anchors.Count];coinPathVelocity=new Vector2[anchors.Count]; }
+        DesignedLaunch(anchorIndex,ropeLength,swingSpeed,out coinPathStart[anchorIndex],out coinPathVelocity[anchorIndex]);
+        for(int j=0;j<per;j++) coinTargets[anchorIndex*per+j]=DesignedGemPosition(anchorIndex,j,ropeLength,swingSpeed);
     }
 
     private Vector3 ArcPoint(Vector2 start,Vector2 velocity,float t)
@@ -972,6 +1242,32 @@ public sealed class TwinSwingGame : MonoBehaviour
         Vector2 p=start+velocity*t+.5f*new Vector2(0,-gravity)*t*t;
         p.y=Mathf.Clamp(p.y,FloorCeilingInnerEdge(false)+.5f,FloorCeilingInnerEdge(true)-.5f);
         return new Vector3(p.x,p.y,0);
+    }
+
+    /// <summary>Swing speed at an anchor's designed release point, from your speed and height on grabbing.</summary>
+    private float SwingSpeedAtRelease(int anchorIndex,float ropeLength)
+    {
+        float releaseHeight=anchorWorldPosition.y-Mathf.Cos(gemArcTheta[anchorIndex])*ropeLength;
+        float speedSquared=player.linearVelocity.sqrMagnitude+2*gravity*(player.position.y-releaseHeight);
+        return Mathf.Min(Mathf.Sqrt(Mathf.Max(0,speedSquared)),maximumSwingSpeed);
+    }
+
+    /// <summary>
+    /// When the anchor's coin path is unsafe for the rope you actually grabbed, tries other
+    /// launch angles and charges until one is safe. Keeps the original if none is.
+    /// </summary>
+    private void FindSafeCoinPath(int anchorIndex,float ropeLength)
+    {
+        float theta=gemArcTheta[anchorIndex],charge=gemArcDesignCharge[anchorIndex];
+        LaunchAngleRange(out float lowAngle,out float highAngle);
+        for(int a=0;a<5;a++)
+            for(int c=0;c<3;c++)
+            {
+                gemArcTheta[anchorIndex]=ThetaForLaunchAngle(Mathf.Lerp(lowAngle,highAngle,a/4f));
+                gemArcDesignCharge[anchorIndex]=Mathf.Clamp(Mathf.Lerp(gemArcCharge.x,gemArcCharge.y,c/2f),perfectMinimumCharge,1f);
+                if(CoinPathIsSafe(anchorIndex,ropeLength,SwingSpeedAtRelease(anchorIndex,ropeLength))) return;
+            }
+        gemArcTheta[anchorIndex]=theta;gemArcDesignCharge[anchorIndex]=charge;
     }
 
     /// <summary>
@@ -990,18 +1286,16 @@ public sealed class TwinSwingGame : MonoBehaviour
         int anchorIndex=anchors.IndexOf(activeAnchor);
         if(anchorIndex<0 || anchorIndex>=gemArcTheta.Length) return;
         float ropeLength=swingJoint.distance;
-        // Speed you'd have at the designed release point, from energy conservation.
-        float theta=gemArcTheta[anchorIndex];
-        float releaseHeight=anchorWorldPosition.y-Mathf.Cos(theta)*ropeLength;
-        float speedSquared=player.linearVelocity.sqrMagnitude+2*gravity*(player.position.y-releaseHeight);
-        float swingSpeed=Mathf.Min(Mathf.Sqrt(Mathf.Max(0,speedSquared)),maximumSwingSpeed);
+        if(!CoinPathIsSafe(anchorIndex,ropeLength,SwingSpeedAtRelease(anchorIndex,ropeLength)))
+            FindSafeCoinPath(anchorIndex,ropeLength);
+        SetCoinPath(anchorIndex,ropeLength,SwingSpeedAtRelease(anchorIndex,ropeLength));
         int per=Mathf.Max(1,gemsPerAnchor);
         for(int j=0;j<per;j++)
         {
             int k=anchorIndex*per+j;
             if(k>=gems.Count || gems[k].collected) continue;
             gemGlideFrom[k]=gems[k].transform.position;
-            gemGlideTo[k]=DesignedGemPosition(anchorIndex,j,ropeLength,swingSpeed);
+            gemGlideTo[k]=coinTargets[k];
             gemGlideAge[k]=0;
         }
     }
@@ -1258,6 +1552,44 @@ public sealed class TwinSwingGame : MonoBehaviour
         launchArc=GuideLine("Launch arc",arcPoints.Length,.05f,10);
         chargeRing=GuideLine("Charge ring",ringPoints.Length,.06f,13);
         for(int i=0;i<2;i++) boundaryLines.Add(GuideLine(i==0?"Ceiling line":"Floor line",2,.045f,2));
+        // Drawn on top of the anchor's star: a filled red dot the size of its deadly center, and a pulsing ring.
+        hazardDot=GuideLine("Hazard center",hazardDotPoints.Length,.1f,11);hazardDot.loop=true;
+        hazardRing=GuideLine("Hazard ring",hazardRingPoints.Length,.05f,11);hazardRing.loop=true;
+    }
+
+    /// <summary>
+    /// While the launch arc runs into an anchor's center, that center flashes red: letting go
+    /// now would crash into it. It goes away as soon as the arc moves off it.
+    /// </summary>
+    private void UpdateHazardMarker()
+    {
+        if(hazardDot==null) return;
+        var anchor=showLaunchHazard?LaunchHazard:null;
+        hazardDot.enabled=hazardRing.enabled=anchor!=null;
+        if(anchor==null) return;
+        var collider=anchor.GetComponent<Collider2D>();
+        float deadly=Mathf.Max(.05f,ColliderRadius(collider));
+        Vector3 center=anchor.body.position;
+        // A loop of half the radius drawn at the full radius in width fills the whole disc.
+        hazardDot.startWidth=hazardDot.endWidth=deadly;
+        Circle(hazardDotPoints,center,deadly*.5f);
+        hazardDot.SetPositions(hazardDotPoints);
+        float flash=Mathf.Abs(Mathf.Sin(Time.unscaledTime*14));
+        float ringRadius=deadly+.1f+.06f*flash;
+        Circle(hazardRingPoints,center,ringRadius);
+        hazardRing.SetPositions(hazardRingPoints);
+        Color red=new Color(1f,.16f,.26f);
+        hazardDot.startColor=hazardDot.endColor=new Color(red.r,red.g,red.b,.75f+.25f*flash);
+        hazardRing.startColor=hazardRing.endColor=new Color(red.r,red.g,red.b,.35f+.55f*flash);
+    }
+
+    private static void Circle(Vector3[] points,Vector3 center,float radius)
+    {
+        for(int i=0;i<points.Length;i++)
+        {
+            float a=i/(float)points.Length*Mathf.PI*2;
+            points[i]=center+new Vector3(Mathf.Cos(a),Mathf.Sin(a),0)*radius;
+        }
     }
 
     private LineRenderer GuideLine(string name,int count,float width,int order)
@@ -1277,28 +1609,26 @@ public sealed class TwinSwingGame : MonoBehaviour
 
         // Launch arc: where you would fly if you let go right now.
         LaunchWouldBePerfect=false;
-        launchArc.enabled=showLaunchArc && flying && Attached;
-        if(launchArc.enabled)
+        LaunchHazard=null;
+        bool aiming=flying && Attached;
+        launchArc.enabled=showLaunchArc && aiming;
+        if(aiming)
         {
+            // The arc ends where letting go now would crash: the floor, the ceiling or an anchor center.
             Vector2 velocity=PredictLaunchVelocity();
-            LaunchWouldBePerfect=IsPerfect(velocity,pumpCharge);
-            Vector2 g=Physics2D.gravity*player.gravityScale;
-            Vector2 p=player.position;
-            float step=launchArcSeconds/(arcPoints.Length-1);
-            float ceiling=FloorCeilingInnerEdge(true),floor=FloorCeilingInnerEdge(false);
-            int used=arcPoints.Length;
-            for(int i=0;i<arcPoints.Length;i++)
+            int used=TraceLaunch(player.position,velocity,launchArcSeconds,arcPoints,0,out var hazard,out _);
+            LaunchHazard=hazard;
+            LaunchWouldBePerfect=hazard==null && IsPerfect(player.position,velocity,pumpCharge);
+            if(launchArc.enabled)
             {
-                arcPoints[i]=p;
-                if(p.y>=ceiling || p.y<=floor) { used=i+1;break; }
-                p+=velocity*step+.5f*g*step*step;velocity+=g*step;
+                launchArc.positionCount=used;
+                launchArc.SetPositions(arcPoints);
+                Color tint=LaunchWouldBePerfect?GemGold:Color.white;
+                float alpha=Mathf.Lerp(.25f,.7f,pumpCharge);
+                launchArc.colorGradient=Fade(tint,alpha);
             }
-            launchArc.positionCount=used;
-            launchArc.SetPositions(arcPoints);
-            Color tint=LaunchWouldBePerfect?GemGold:Color.white;
-            float alpha=Mathf.Lerp(.25f,.7f,pumpCharge);
-            launchArc.colorGradient=Fade(tint,alpha);
         }
+        UpdateHazardMarker();
 
         // Charge ring: fills clockwise as you hold Space.
         chargeRing.enabled=showChargeRing && flying && Charging;

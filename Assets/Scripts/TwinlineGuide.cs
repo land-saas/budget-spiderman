@@ -31,12 +31,12 @@ public sealed class TwinlineGuide : MonoBehaviour
         "<color=#FFE45C>2  HOLD SPACE</color>  to charge. The ring around you fills.\n\n" +
         "<color=#FFE45C>3  LET GO</color>  to launch. The arc shows where you will fly.\n" +
         "     More charge = farther.\n\n" +
-        "<color=#FFD140>PERFECT</color>  Let go while swinging <b>up and forward</b>\n" +
-        "     with at least half charge. The arc turns gold.\n" +
+        "<color=#FFD140>PERFECT</color>  Charge at least halfway and let go when the\n" +
+        "     arc runs through the <color=#FFD140>coins</color>. The arc turns gold.\n" +
+        "     A perfect collects every coin and is always safe.\n" +
         "     Charge on that swing: hold too long and the ring goes red.\n" +
-        "     <color=#FFD140>Coins sit on the perfect path</color> out of each anchor:\n" +
-        "     when you grab, they settle onto your swing.\n" +
-        "     Line the gold arc up with them and let go.\n" +
+        "     An anchor's center flashes <color=#FF6B8A>red</color> if your arc would hit it.\n" +
+        "     On a rope, you can swing through other anchors safely.\n" +
         "     Perfect streaks raise coin value. Coins speed up the game.\n\n" +
         "Don't hang around: after <b>2 swings</b> the rope turns red and slips.\n" +
         "Stay between the <color=#FF6B8A>red lines</color>.   <color=#C6D2FF>M · music on/off</color>";
@@ -243,8 +243,9 @@ public sealed class TwinlineGuide : MonoBehaviour
         {
             if (game.TotalChargedLaunches >= promptRepetitions && !game.Charging) return "";
             if (game.Charging)
-                return game.LaunchWouldBePerfect ? "<color=#FFD140>Gold arc: line it up with the coins and let go</color>"
-                                                 : "Let go to launch along the arc";
+                return game.LaunchWouldBePerfect ? "<color=#FFD140>Gold arc: let go now for every coin</color>"
+                     : game.LaunchHazard != null ? "<color=#FF6B8A>Red: letting go now hits that anchor</color>"
+                     : "Let go when the arc runs through the coins";
             return "HOLD SPACE to charge your launch";
         }
         if (game.TotalGrabs < promptRepetitions)
@@ -258,6 +259,6 @@ public sealed class TwinlineGuide : MonoBehaviour
             return game.LastCrashWasHigh
                 ? "Too high. Use less charge, or let go a little earlier in the upswing."
                 : "Fell too low. Grab the next glowing anchor sooner, or charge longer for more distance.";
-        return "Hit something. Watch the arc before you let go.";
+        return "Hit an anchor's center. Let go when the arc is gold, never when an anchor flashes red.";
     }
 }
