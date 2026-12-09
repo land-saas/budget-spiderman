@@ -99,11 +99,11 @@ public sealed class TwinlineGuide : MonoBehaviour
         popupText.fontStyle = FontStyle.Bold;
         speedText = Label(root.transform, font, 52, TextAnchor.MiddleCenter, new Vector2(0, 150), new Vector2(900, 80));
         speedText.fontStyle = FontStyle.Bold;
-        slipCountText = Label(root.transform, font, 84, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(200, 120));
+        slipCountText = Label(root.transform, font, 54, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(140, 90));
         slipCountText.fontStyle = FontStyle.Bold;
         var slipOutline = slipCountText.GetComponent<Outline>();
         slipOutline.effectColor = new Color(.25f, 0f, .05f, .9f);
-        slipOutline.effectDistance = new Vector2(3, -3);
+        slipOutline.effectDistance = new Vector2(2, -2);
     }
 
     private RectTransform Box(Transform parent, string name, Vector2 position, Vector2 size, Color color)
@@ -215,7 +215,7 @@ public sealed class TwinlineGuide : MonoBehaviour
         if (count != shownSlipCount) { shownSlipCount = count; slipCountAge = 0; }
         slipCountAge += Time.unscaledDeltaTime;
 
-        Vector3 screen = view.WorldToScreenPoint((Vector3)game.player.position + Vector3.up * 1.05f);
+        Vector3 screen = view.WorldToScreenPoint((Vector3)game.player.position + Vector3.up * .9f);
         RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)canvas.transform, screen, null, out Vector2 local);
         slipCountText.rectTransform.anchoredPosition = local;
 
@@ -223,7 +223,7 @@ public sealed class TwinlineGuide : MonoBehaviour
         slipCountText.text = count.ToString(CultureInfo.InvariantCulture);
         // Each number lands big and settles; the last one stays hotter and keeps pulsing.
         float pulse = count == 1 ? .08f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 16)) : 0;
-        slipCountText.rectTransform.localScale = Vector3.one * (1 + .7f * pop * pop + pulse);
+        slipCountText.rectTransform.localScale = Vector3.one * (1 + .35f * pop * pop + pulse);
         slipCountText.color = Color.Lerp(new Color(1f, .22f, .3f), Color.white, pop * .8f);
     }
 
