@@ -30,14 +30,14 @@ public sealed class TwinlineGuide : MonoBehaviour
         "     The rope keeps your speed and turns it into a swing.\n\n" +
         "<color=#FFE45C>2  HOLD SPACE</color>  to charge. The ring around you fills.\n\n" +
         "<color=#FFE45C>3  LET GO</color>  to launch. The arc shows where you will fly.\n" +
-        "     More charge = farther. Nothing else adds speed.\n\n" +
+        "     More charge = farther.\n\n" +
         "<color=#FFD140>PERFECT</color>  Let go while swinging <b>up and forward</b>\n" +
         "     with at least half charge. The arc turns gold.\n" +
         "     Charge on that swing: hold too long and the ring goes red.\n" +
         "     <color=#FFD140>Coins sit on the perfect path</color> out of each anchor:\n" +
         "     when you grab, they settle onto your swing.\n" +
         "     Line the gold arc up with them and let go.\n" +
-        "     Perfects in a row make every coin worth more.\n\n" +
+        "     Perfect streaks raise coin value. Coins speed up the game.\n\n" +
         "Don't hang around: after <b>2 swings</b> the rope turns red and slips.\n" +
         "Stay between the <color=#FF6B8A>red lines</color>.   <color=#C6D2FF>M · music on/off</color>";
 
